@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import ProductGrid from '../components/store/ProductGrid.jsx';
 import useDebounce from '../hooks/useDebounce.js';
 import useStoreCategories, { flattenCategories } from '../hooks/useStoreCategories.js';
@@ -16,6 +17,9 @@ const SORTS = [
 ];
 
 const formatRs = (n) => `Rs ${Number(n).toLocaleString('en-PK')}`;
+
+// Shown before the first list arrives
+const EMPTY_RESULT = { products: [], pagination: { page: 1, pages: 1, total: 0 }, priceRange: null };
 
 function Shop() {
   const [params, setParams] = useSearchParams();
@@ -46,9 +50,6 @@ function Shop() {
   const [searchInput, setSearchInput] = useState(filters.search);
   const debouncedSearch = useDebounce(searchInput, 400);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [result, setResult] = useState({ products: [], pagination: { page: 1, pages: 1, total: 0 }, priceRange: null });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
 
   // Build the next URL from the live address bar so quick consecutive changes never overwrite each other
   const updateParams = useCallback(
@@ -70,37 +71,33 @@ function Shop() {
     if (urlSearch !== debouncedSearch.trim()) setSearchInput(urlSearch);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSearch]);
-  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (debouncedSearch.trim() !== filters.search) updateParams({ q: debouncedSearch.trim() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch]);
 
-  const queryKey = params.toString();
+  // The API query is built from the URL filters. TanStack Query caches one result per query,
+  // so going back to a filter combination you already saw shows it instantly.
+  const query = { page, limit: PAGE_SIZE, sort: filters.sort };
+  if (filters.search) query.search = filters.search;
+  if (filters.category) query.category = filters.category;
+  if (filters.availability) query.availability = filters.availability;
+  if (filters.isNew) query.newArrival = 'true';
+  if (filters.featured) query.featured = 'true';
+  if (filters.minPrice) query.minPrice = filters.minPrice;
+  if (filters.maxPrice) query.maxPrice = filters.maxPrice;
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError('');
-    const query = { page, limit: PAGE_SIZE, sort: filters.sort };
-    if (filters.search) query.search = filters.search;
-    if (filters.category) query.category = filters.category;
-    if (filters.availability) query.availability = filters.availability;
-    if (filters.isNew) query.newArrival = 'true';
-    if (filters.featured) query.featured = 'true';
-    if (filters.minPrice) query.minPrice = filters.minPrice;
-    if (filters.maxPrice) query.maxPrice = filters.maxPrice;
-
-    getStoreProducts(query)
-      .then((data) => !cancelled && setResult(data))
-      .catch((err) => !cancelled && setError(getErrorMessage(err, 'Could not load products.')))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryKey, reloadKey]);
+  const productsQuery = useQuery({
+    queryKey: ['store', 'products', query],
+    queryFn: () => getStoreProducts(query),
+    placeholderData: keepPreviousData, // keep the old page numbers / price hints visible while the next list loads
+  });
+  const result = productsQuery.data || EMPTY_RESULT;
+  // "Loading" = first load, a new filter/page still on its way, or "Try again" after an error
+  const loading = productsQuery.isPending || productsQuery.isPlaceholderData || (productsQuery.isError && productsQuery.isFetching);
+  const error =
+    productsQuery.isError && !productsQuery.isFetching ? getErrorMessage(productsQuery.error, 'Could not load products.') : '';
 
   // Scroll to the top of the results when changing page
   const goToPage = (p) => {
@@ -336,7 +333,7 @@ function Shop() {
                   Back to all products
                 </button>
               ) : (
-                <button type="button" className="btn btn--ghost" onClick={() => setReloadKey((k) => k + 1)}>
+                <button type="button" className="btn btn--ghost" onClick={() => productsQuery.refetch()}>
                   Try again
                 </button>
               )}

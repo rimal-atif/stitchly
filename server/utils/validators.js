@@ -83,3 +83,56 @@ export const validateProfileInput = (body = {}) => {
   return { errors, data };
 };
 
+// ---------- Shared helpers for form data ----------
+// Multipart forms send everything as strings, so these helpers accept both strings and real values.
+
+export const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const toBoolean = (value, fallback = false) => {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value === 'boolean') return value;
+  return String(value).toLowerCase() === 'true';
+};
+
+// Accepts an array, a JSON array string ('["S","M"]') or a comma-separated string ('S, M')
+export const toStringList = (value) => {
+  if (value === undefined || value === null || value === '') return [];
+  let list = value;
+  if (typeof value === 'string') {
+    try {
+      list = JSON.parse(value);
+    } catch {
+      list = value.split(',');
+    }
+  }
+  if (!Array.isArray(list)) list = [list];
+  const cleaned = list.map((item) => String(item).trim()).filter(Boolean);
+  // remove duplicates, ignoring letter case
+  return cleaned.filter((item, i) => cleaned.findIndex((x) => x.toLowerCase() === item.toLowerCase()) === i);
+};
+
+const text = (value) => (typeof value === 'string' ? value.trim() : value == null ? '' : String(value).trim());
+
+// ---------- Category ----------
+export const validateCategoryInput = (body = {}) => {
+  const errors = {};
+  const data = {
+    name: text(body.name),
+    description: text(body.description),
+    parentCategory: text(body.parentCategory) || null,
+    isActive: toBoolean(body.isActive, true),
+  };
+
+  if (!data.name) errors.name = 'Category name is required';
+  else if (data.name.length < 2) errors.name = 'Category name must be at least 2 characters';
+  else if (data.name.length > 60) errors.name = 'Category name cannot exceed 60 characters';
+
+  if (data.description.length > 500) errors.description = 'Description cannot exceed 500 characters';
+
+  if (data.parentCategory && !/^[a-f\d]{24}$/i.test(data.parentCategory)) {
+    errors.parentCategory = 'Parent category is not valid';
+  }
+
+  return { errors, data };
+};
+

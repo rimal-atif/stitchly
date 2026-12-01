@@ -1,0 +1,268 @@
+/* ===== Design tokens — Stitchly palette ===== */
+:root {
+  --cream: #f8f3ea;
+  --ivory: #fcfaf6;
+  --beige: #e9dcc7;
+  --beige-deep: #d8c3a5;
+  --brown: #6b4f3a;
+  --brown-dark: #3f2e22;
+  --clay: #a8826a;
+  --muted: #8a7562;
+  --white: #ffffff;
+  --success: #5f7d4f;
+  --danger: #a24a3c;
+  --warning: #a26b12;
+
+  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-body: 'Jost', system-ui, sans-serif;
+
+  --radius: 2px;
+  --container: 1200px;
+  --shadow: 0 10px 30px rgba(63, 46, 34, 0.08);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--ivory);
+  color: var(--brown-dark);
+  font-family: var(--font-body);
+  font-weight: 300;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img {
+  max-width: 100%;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.container {
+  width: 100%;
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-main {
+  flex: 1;
+}
+
+/* ===== Logo (Stitchly wordmark) ===== */
+.logo {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  align-self: flex-start; /* never stretch to the parent's width */
+  flex: 0 0 auto;
+  line-height: 1;
+}
+
+.logo__word {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 600;
+  font-style: italic;
+  letter-spacing: 0.02em;
+}
+
+.logo__stitch {
+  width: 100%;
+  height: 8px;
+  margin-top: 2px;
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.logo__eye {
+  fill: none;
+  stroke-width: 1;
+}
+
+.logo--dark {
+  color: var(--brown-dark);
+}
+
+.logo--dark .logo__stitch {
+  stroke: var(--clay);
+}
+
+.logo--light {
+  color: var(--cream);
+}
+
+.logo--light .logo__stitch {
+  stroke: var(--beige-deep);
+}
+
+.logo--sm .logo__word {
+  font-size: 1.6rem;
+}
+
+.logo--lg .logo__word {
+  font-size: 2.4rem;
+}
+
+/* ===== Buttons ===== */
+.btn {
+  display: inline-block;
+  padding: 0.9rem 2rem;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-align: center;
+  border: 1px solid var(--brown);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 0.25s, color 0.25s;
+}
+
+.btn--primary {
+  background: var(--brown);
+  color: var(--cream);
+}
+
+.btn--primary:hover {
+  background: var(--brown-dark);
+}
+
+.btn--ghost {
+  color: var(--brown);
+  background: transparent;
+}
+
+.btn--ghost:hover {
+  background: var(--brown);
+  color: var(--cream);
+}
+
+/* ===== Shared text helpers ===== */
+.eyebrow {
+  font-size: 0.75rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 0.9rem;
+}
+
+.eyebrow--center {
+  text-align: center;
+}
+
+.section {
+  padding: 6rem 0;
+}
+
+.section__title {
+  text-align: center;
+  font-size: clamp(2rem, 4vw, 3rem);
+  color: var(--brown-dark);
+}
+
+.section__lead {
+  max-width: 640px;
+  margin: 1.25rem auto 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.placeholder {
+  min-height: 60vh;
+  text-align: center;
+}
+
+.placeholder .btn {
+  margin-top: 2.5rem;
+}
+
+/* ===== Backend status badge ===== */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 1.1rem;
+  font-size: 0.82rem;
+  background: var(--white);
+  border: 1px solid var(--beige-deep);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.status strong {
+  font-weight: 500;
+}
+
+.status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--beige-deep);
+  flex-shrink: 0;
+}
+
+.status--loading .status__dot {
+  animation: pulse 1s infinite alternate;
+}
+
+.status--connected strong {
+  color: var(--success);
+}
+
+.status--connected .status__dot {
+  background: var(--success);
+}
+
+.status--error strong {
+  color: var(--danger);
+}
+
+.status--error .status__dot {
+  background: var(--danger);
+}
+
+.status--compact {
+  padding: 0;
+  font-size: 0.75rem;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.3;
+  }
+}

@@ -99,6 +99,32 @@ export const getRelatedProducts = async (id, limit = 4) => {
   return data.products;
 };
 
+// ---- Wishlist (customers only) ----
+export const getWishlist = async () => {
+  const { data } = await api.get('/wishlist');
+  return data.items; // [{ product, available, addedAt }]
+};
+
+export const getWishlistIds = async () => {
+  const { data } = await api.get('/wishlist/ids');
+  return data.productIds;
+};
+
+export const addToWishlist = async (productId) => {
+  const { data } = await api.post('/wishlist', { productId });
+  return data;
+};
+
+export const removeFromWishlist = async (productId) => {
+  const { data } = await api.delete(`/wishlist/${productId}`);
+  return data;
+};
+
+export const clearWishlist = async () => {
+  const { data } = await api.delete('/wishlist');
+  return data;
+};
+
 // ---- Admin: dashboard ----
 export const getDashboardStats = async () => {
   const { data } = await api.get('/admin/dashboard/stats');

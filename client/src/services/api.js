@@ -190,6 +190,12 @@ export const updateOrderStatusRequest = async (id, body) => (await api.patch(`/a
 export const updateOrderShippingRequest = async (id, shipping) => (await api.patch(`/admin/orders/${id}/shipping`, shipping)).data;
 export const retryOrderRestockRequest = async (id) => (await api.post(`/admin/orders/${id}/restock`)).data;
 
+// ---- Admin: inventory ----
+export const getInventory = async (params = {}) => (await api.get('/admin/inventory', { params })).data; // { products, pagination, summary }
+// expectedStock = the number the admin saw (the server refuses if it changed meanwhile)
+export const updateInventoryStockRequest = async (id, stock, expectedStock) =>
+  (await api.patch(`/admin/inventory/${id}/stock`, { stock, expectedStock })).data;
+
 // ---- Admin: dashboard ----
 export const getDashboardStats = async () => {
   const { data } = await api.get('/admin/dashboard/stats');

@@ -136,3 +136,65 @@ export const validateCategoryInput = (body = {}) => {
   return { errors, data };
 };
 
+// ---------- Product ----------
+export const validateProductInput = (body = {}, productTypes = []) => {
+  const errors = {};
+  const priceText = text(body.price);
+  const stockText = text(body.stock);
+
+  const data = {
+    name: text(body.name),
+    description: text(body.description),
+    category: text(body.category),
+    productType: text(body.productType) || 'Clothing',
+    price: Number(priceText),
+    sizes: toStringList(body.sizes),
+    colors: toStringList(body.colors),
+    fabric: text(body.fabric),
+    stock: stockText === '' ? 0 : Number(stockText),
+    isFeatured: toBoolean(body.isFeatured),
+    isNewArrival: toBoolean(body.isNewArrival),
+    isActive: toBoolean(body.isActive, true),
+  };
+
+  if (!data.name) errors.name = 'Product name is required';
+  else if (data.name.length < 2) errors.name = 'Product name must be at least 2 characters';
+  else if (data.name.length > 120) errors.name = 'Product name cannot exceed 120 characters';
+
+  if (data.description.length > 3000) errors.description = 'Description cannot exceed 3000 characters';
+
+  if (!data.category) errors.category = 'Please choose a category';
+  else if (!/^[a-f\d]{24}$/i.test(data.category)) errors.category = 'Category is not valid';
+
+  if (!productTypes.includes(data.productType)) {
+    errors.productType = `Product type must be one of: ${productTypes.join(', ')}`;
+  }
+
+  if (priceText === '' || !Number.isFinite(data.price)) errors.price = 'Price must be a valid number';
+  else if (data.price <= 0) errors.price = 'Price must be greater than 0';
+  else if (data.price > 10000000) errors.price = 'Price is unrealistically high';
+  else data.price = Math.round(data.price); // PKR prices are whole rupees
+
+  if (!Number.isInteger(data.stock)) errors.stock = 'Stock must be a whole number';
+  else if (data.stock < 0) errors.stock = 'Stock cannot be negative';
+
+  if (data.sizes.length > 20) errors.sizes = 'You can add up to 20 sizes';
+  else if (data.sizes.some((s) => s.length > 30)) errors.sizes = 'Each size must be 30 characters or fewer';
+
+  if (data.colors.length > 20) errors.colors = 'You can add up to 20 colours';
+  else if (data.colors.some((c) => c.length > 30)) errors.colors = 'Each colour must be 30 characters or fewer';
+
+  if (data.fabric.length > 60) errors.fabric = 'Fabric cannot exceed 60 characters';
+
+  return { errors, data };
+};
+
+export const validateStockInput = (value) => {
+  const stock = Number(value);
+  if (value === undefined || value === null || value === '' || !Number.isInteger(stock)) {
+    return { error: 'Stock must be a whole number' };
+  }
+  if (stock < 0) return { error: 'Stock cannot be negative' };
+  return { stock };
+};
+

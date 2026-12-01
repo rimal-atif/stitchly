@@ -1,0 +1,181 @@
+import Order from '../models/Order.js';
+import Product from '../models/Product.js';
+import ApiError from '../utils/ApiError.js';
+
+/*
+ * Phase 7 — order fulfilment (admin).
+ *
+ * Workflow:  Pending → Confirmed → Preparing → Shipped → Delivered
+ *            Pending / Confirmed / Preparing → Cancelled
+ *
+ * - Only ONE step forward at a time (no skipping, no going back).
+ * - Delivered and Cancelled are final.
+ * - Shipped orders are already with the courier, so they can no longer be cancelled here.
+ *
+ * Every change is a "compare-and-set": the update only applies if the order is STILL in the
+ * status the admin saw. Two admins clicking at the same time can never both change it.
+ */
+export const NEXT_STATUS = {
+  Pending: 'Confirmed',
+  Confirmed: 'Preparing',
+  Preparing: 'Shipped',
+  Shipped: 'Delivered',
+};
+export const CANCELLABLE = ['Pending', 'Confirmed', 'Preparing'];
+export const FINAL_STATUSES = ['Delivered', 'Cancelled'];
+
+// Statuses the admin may move this order to right now
+export const allowedNextStatuses = (current) => {
+  const list = [];
+  if (NEXT_STATUS[current]) list.push(NEXT_STATUS[current]);
+  if (CANCELLABLE.includes(current)) list.push('Cancelled');
+  return list;
+};
+
+// Human-readable reason for a rejected change
+const transitionError = (from, to) => {
+  if (from === to) return `This order is already ${from}.`;
+  if (from === 'Cancelled') return 'Cancelled orders cannot be reopened or processed further.';
+  if (from === 'Delivered') return to === 'Cancelled' ? 'Delivered orders cannot be cancelled.' : 'Delivered orders cannot be changed.';
+  if (to === 'Cancelled') return `${from} orders can no longer be cancelled.`;
+  const next = NEXT_STATUS[from];
+  return `A ${from} order can only move to ${next}${CANCELLABLE.includes(from) ? ' or Cancelled' : ''}.`;
+};
+
+const historyEntry = (from, to, admin, note = '') => ({
+  from,
+  to,
+  changedAt: new Date(),
+  changedBy: admin._id,
+  changedByName: admin.name,
+  changedByRole: 'admin',
+  note,
+});
+
+/**
+ * Moves an order to a new status.
+ * @param orderId   validated ObjectId
+ * @param admin     req.user (an admin)
+ * @param input     validated { status, note, shipping, cancelReason }
+ */
+export const changeOrderStatus = async (orderId, admin, { status, note, shipping, cancelReason }) => {
+  const order = await Order.findById(orderId).lean();
+  if (!order) throw new ApiError(404, 'Order not found');
+
+  const from = order.orderStatus;
+  if (!allowedNextStatuses(from).includes(status)) {
+    throw new ApiError(409, transitionError(from, status), { code: 'INVALID_TRANSITION', current: from });
+  }
+
+  const now = new Date();
+  const set = { orderStatus: status };
+  if (status === 'Shipped' && shipping) set.shipping = { ...shipping, updatedAt: now };
+  if (status === 'Delivered') {
+    set.deliveredAt = now;
+    set.paymentStatus = 'Paid'; // Cash on Delivery is collected on delivery
+  }
+  if (status === 'Cancelled') {
+    set.cancelledAt = now;
+    set.cancelReason = cancelReason || '';
+    set.restock = { status: 'pending', items: restockLinesFor(order) };
+  }
+
+  // Compare-and-set: only applies if nobody changed the status in the meantime
+  const updated = await Order.findOneAndUpdate(
+    { _id: orderId, orderStatus: from },
+    { $set: set, $push: { statusHistory: historyEntry(from, status, admin, note || (status === 'Cancelled' ? cancelReason : '')) } },
+    { returnDocument: 'after', runValidators: true }
+  );
+  if (!updated) {
+    const fresh = await Order.findById(orderId).select('orderStatus').lean();
+    throw new ApiError(409, `This order was just updated by someone else (it is now ${fresh?.orderStatus || 'unknown'}). Please refresh.`, {
+      code: 'STATUS_CHANGED',
+      current: fresh?.orderStatus,
+    });
+  }
+
+  if (status === 'Cancelled') return restoreStock(updated._id);
+  return updated;
+};
+
+// One restock line per PRODUCT (all sizes/colours of a product share one stock number)
+const restockLinesFor = (order) => {
+  const byProduct = new Map();
+  for (const item of order.items) {
+    const key = String(item.product);
+    const line = byProduct.get(key) || { product: item.product, name: item.name, quantity: 0, state: 'pending' };
+    line.quantity += item.quantity;
+    byProduct.set(key, line);
+  }
+  return [...byProduct.values()];
+};
+
+/**
+ * Gives the stock of a cancelled order back — safe to call any number of times.
+ *
+ * For every product line still "pending":
+ *   1. CLAIM it: atomically switch the line from pending → restored on the order.
+ *      Only one caller can win this switch, so stock is never added twice.
+ *   2. Add the quantity back to the product.
+ *      - product deleted → the line is marked "skipped" instead
+ *      - database error  → the claim is undone (back to pending) so a retry can finish it
+ * When no line is pending any more, restock.status becomes "done".
+ */
+export const restoreStock = async (orderId) => {
+  const order = await Order.findById(orderId).lean();
+  if (!order) throw new ApiError(404, 'Order not found');
+  if (order.orderStatus !== 'Cancelled' || !order.restock?.items) return Order.findById(orderId);
+
+  let failed = 0;
+  for (const line of order.restock.items) {
+    if (line.state !== 'pending') continue;
+
+    const claimed = await Order.updateOne(
+      { _id: orderId, orderStatus: 'Cancelled', restock: { $exists: true }, 'restock.items': { $elemMatch: { product: line.product, state: 'pending' } } },
+      { $set: { 'restock.items.$.state': 'restored', 'restock.items.$.at': new Date() } }
+    );
+    if (claimed.modifiedCount !== 1) continue; // another request already handled this line
+
+    try {
+      const result = await Product.updateOne({ _id: line.product }, { $inc: { stock: line.quantity } });
+      if (result.matchedCount === 0) {
+        await Order.updateOne(
+          { _id: orderId, 'restock.items.product': line.product },
+          { $set: { 'restock.items.$.state': 'skipped', 'restock.items.$.note': 'Product no longer exists — nothing to restock' } }
+        );
+      }
+    } catch (error) {
+      failed += 1;
+      console.error(`Restock failed for order ${orderId}, product ${line.product}:`, error.message);
+      // Give the line back so "Retry restock" can finish it later
+      await Order.updateOne(
+        { _id: orderId, 'restock.items.product': line.product },
+        { $set: { 'restock.items.$.state': 'pending' }, $unset: { 'restock.items.$.at': '' } }
+      ).catch(() => {});
+    }
+  }
+
+  if (!failed) {
+    await Order.updateOne(
+      { _id: orderId, 'restock.status': 'pending', 'restock.items.state': { $ne: 'pending' } },
+      { $set: { 'restock.status': 'done', 'restock.completedAt': new Date() } }
+    );
+  }
+  return Order.findById(orderId);
+};
+
+/** Adds or updates courier details. Not allowed on cancelled orders. */
+export const saveShipping = async (orderId, shipping) => {
+  const order = await Order.findById(orderId).select('orderStatus').lean();
+  if (!order) throw new ApiError(404, 'Order not found');
+  if (!['Preparing', 'Shipped', 'Delivered'].includes(order.orderStatus)) {
+    throw new ApiError(409, 'Shipping details can be added once the order is being prepared, shipped or delivered.', {
+      code: 'INVALID_STATUS',
+    });
+  }
+  return Order.findOneAndUpdate(
+    { _id: orderId, orderStatus: { $ne: 'Cancelled' } },
+    { $set: { shipping: { ...shipping, updatedAt: new Date() } } },
+    { returnDocument: 'after', runValidators: true }
+  );
+};

@@ -5,6 +5,7 @@ import categoryRoutes from './categoryRoutes.js';
 import productRoutes from './productRoutes.js';
 import adminReviewRoutes from './adminReviewRoutes.js';
 import adminOrderRoutes from './adminOrderRoutes.js';
+import adminInventoryRoutes from './adminInventoryRoutes.js';
 
 const router = Router();
 
@@ -16,5 +17,6 @@ router.use('/categories', categoryRoutes);
 router.use('/products', productRoutes);
 router.use('/reviews', adminReviewRoutes);
 router.use('/orders', adminOrderRoutes);
+router.use('/inventory', adminInventoryRoutes);
 
 export default router;

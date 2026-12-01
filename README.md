@@ -150,3 +150,35 @@ Prices range from Rs 2,250 to Rs 285,000, with realistic fabrics (lawn, chiffon,
 - **Placeholder images (no real photography):** for each product the script writes two clearly-labelled SVG placeholders to `server/uploads/demo/` — a soft gradient in the product's colour, a simple garment outline, the product name, the colour and a **"DEMO IMAGE"** label. They are served by Express like uploaded images and work everywhere (cards, gallery thumbnails, bag, checkout, orders, admin). After a fresh clone the script recreates any missing placeholder files.
 - **Replacing them later:** open the product in Admin → Products → Edit, remove the demo images, upload real photos and save. Or delete demo products entirely (their placeholder files are deleted with them).
 
+## 4. Routes
+
+### Customer storefront
+
+| Route | Page | Access |
+| ----- | ---- | ------ |
+| `/` | Homepage — hero, categories, featured, new arrivals | Everyone |
+| `/shop` | Shop — search, category, price, availability, collections, sort, pagination | Everyone |
+| `/categories` | All active categories with subcategories | Everyone |
+| `/products/:id` | Full product page, reviews, related products | Everyone |
+| `/about` | About Stitchly | Everyone |
+| `/login`, `/register` | Customer login / registration | Guests |
+| `/account` | Customer profile | **Customers only** |
+| `/wishlist` | Saved products (heart icon in the header) | **Customers only** (guests are sent to login and returned) |
+| `/cart` | Shopping bag | **Customers only** (guests are sent to login) |
+| `/checkout` | Delivery details, order summary, Cash on Delivery | **Customers only** (guests return here after login) |
+| `/order-success/:orderId` | Order confirmation (own orders only) | **Customers only** |
+| `/my-orders`, `/my-orders/:orderId` | Order history and order details (own orders only) | **Customers only** |
+
+### Admin (separate login and layout)
+
+| Route | Page |
+| ----- | ---- |
+| `/admin/login` | Admin login (customer accounts are refused) |
+| `/admin/dashboard` | Live statistics |
+| `/admin/products…` | Product management |
+| `/admin/categories` | Category management |
+| `/admin/reviews` | **Review moderation (Phase 5)** |
+| `/admin/orders`, `/customers`, `/inventory` | Placeholders for later phases (orders are already counted on the dashboard) |
+
+**Role-aware routing:** guests visiting `/account` or `/wishlist` go to `/login` and return afterwards; customers visiting `/admin/*` go back to the store; admins visiting `/login`, `/register`, `/account` or `/wishlist` go to `/admin/dashboard`. Admins never see hearts, wishlist links or the review form.
+

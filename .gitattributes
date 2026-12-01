@@ -1,0 +1,11 @@
+# Store text files with LF line endings in the repository (Windows checkouts still get CRLF)
+* text=auto
+
+# Images and fonts are binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary

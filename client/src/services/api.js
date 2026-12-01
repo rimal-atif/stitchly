@@ -78,6 +78,27 @@ export const updateProfileRequest = async (profile) => {
   return data.user;
 };
 
+// ---- Public storefront (no login needed) ----
+export const getStoreCategories = async () => {
+  const { data } = await api.get('/store/categories');
+  return data.categories; // tree: [{ ..., subcategories: [...] }]
+};
+
+export const getStoreProducts = async (params = {}) => {
+  const { data } = await api.get('/store/products', { params });
+  return data; // { products, pagination }
+};
+
+export const getStoreProduct = async (id) => {
+  const { data } = await api.get(`/store/products/${id}`);
+  return data.product;
+};
+
+export const getRelatedProducts = async (id, limit = 4) => {
+  const { data } = await api.get(`/store/products/${id}/related`, { params: { limit } });
+  return data.products;
+};
+
 // ---- Admin: dashboard ----
 export const getDashboardStats = async () => {
   const { data } = await api.get('/admin/dashboard/stats');

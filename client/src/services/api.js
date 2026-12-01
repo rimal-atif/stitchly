@@ -78,4 +78,10 @@ export const updateProfileRequest = async (profile) => {
   return data.user;
 };
 
+// ---- Admin: dashboard ----
+export const getDashboardStats = async () => {
+  const { data } = await api.get('/admin/dashboard/stats');
+  return data.stats;
+};
+
 export default api;

@@ -5,6 +5,7 @@ import AdminRoute from './components/AdminRoute.jsx';
 import NotFound from './pages/NotFound.jsx';
 // Admin
 import AdminLogin from './pages/admin/AdminLogin.jsx';
+import AdminDashboard from './pages/admin/AdminDashboard.jsx';
 
 function App() {
   return (
@@ -15,6 +16,8 @@ function App() {
       <Route path="/admin/login" element={<AdminLogin />} />
       <Route path="/admin" element={<AdminRoute />}>
         <Route element={<AdminLayout />}>
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<AdminDashboard />} />
         </Route>
       </Route>
     </Routes>

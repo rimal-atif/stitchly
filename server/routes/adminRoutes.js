@@ -4,6 +4,7 @@ import { protect, adminOnly } from '../middleware/authMiddleware.js';
 import categoryRoutes from './categoryRoutes.js';
 import productRoutes from './productRoutes.js';
 import adminReviewRoutes from './adminReviewRoutes.js';
+import adminOrderRoutes from './adminOrderRoutes.js';
 
 const router = Router();
 
@@ -14,5 +15,6 @@ router.get('/dashboard/stats', getDashboardStats);
 router.use('/categories', categoryRoutes);
 router.use('/products', productRoutes);
 router.use('/reviews', adminReviewRoutes);
+router.use('/orders', adminOrderRoutes);
 
 export default router;

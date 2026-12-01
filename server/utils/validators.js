@@ -274,3 +274,37 @@ export const validateStockInput = (value) => {
   return { stock };
 };
 
+// ---------- Phase 7: admin order fulfilment ----------
+
+// Courier details (all optional). Returns { errors, data }.
+export const validateShippingInput = (body = {}) => {
+  const errors = {};
+  const s = body && typeof body === 'object' ? body : {};
+  const data = { courier: text(s.courier), trackingNumber: text(s.trackingNumber), notes: text(s.notes) };
+  if (data.courier.length > 80) errors.courier = 'Courier name cannot exceed 80 characters';
+  if (data.trackingNumber.length > 80) errors.trackingNumber = 'Tracking number cannot exceed 80 characters';
+  else if (data.trackingNumber && !/^[A-Za-z0-9 _/-]+$/.test(data.trackingNumber)) {
+    errors.trackingNumber = 'Tracking number can only contain letters, numbers, spaces, - _ and /';
+  }
+  if (data.notes.length > 500) errors.notes = 'Shipping notes cannot exceed 500 characters';
+  return { errors, data };
+};
+
+// body: { status, note?, cancelReason?, shipping? } — the status must be one of the real statuses
+export const validateOrderStatusInput = (body = {}, statuses = []) => {
+  const errors = {};
+  const status = text(body.status);
+  const data = { status, note: text(body.note), cancelReason: text(body.cancelReason) };
+
+  if (!status) errors.status = 'Please choose a status';
+  else if (!statuses.includes(status)) errors.status = `Status must be one of: ${statuses.join(', ')}`;
+  if (data.note.length > 300) errors.note = 'Note cannot exceed 300 characters';
+  if (data.cancelReason.length > 300) errors.cancelReason = 'Reason cannot exceed 300 characters';
+
+  if (body.shipping !== undefined && body.shipping !== null) {
+    const shipping = validateShippingInput(body.shipping);
+    Object.assign(errors, shipping.errors);
+    if (shipping.data.courier || shipping.data.trackingNumber || shipping.data.notes) data.shipping = shipping.data;
+  }
+  return { errors, data };
+};

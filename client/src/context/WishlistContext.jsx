@@ -96,6 +96,7 @@ export function WishlistProvider({ children }) {
     async (productId) => {
       const id = String(productId);
       if (status === 'checking') return { ok: false, message: 'Still checking your login — please try again in a moment.' };
+      if (status === 'unavailable') return { ok: false, message: "We can't reach the server right now — please try again in a moment." };
       if (!isCustomer) {
         if (!isAdmin) {
           // Remember the heart, log in, and it is saved automatically afterwards

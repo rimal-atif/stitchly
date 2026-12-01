@@ -121,6 +121,7 @@ export function CartProvider({ children }) {
     async (item) => {
       if (isAdmin) throw new Error('Admin accounts cannot place orders.');
       if (status === 'checking') throw new Error('Still checking your login — please try again in a moment.');
+      if (status === 'unavailable') throw new Error("We can't reach the server right now — please try again in a moment.");
       if (!isCustomer) {
         sessionStorage.setItem(PENDING_KEY, JSON.stringify(item));
         navigate('/login', {

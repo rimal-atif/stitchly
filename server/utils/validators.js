@@ -83,6 +83,25 @@ export const validateProfileInput = (body = {}) => {
   return { errors, data };
 };
 
+// ---------- Reviews ----------
+export const validateReviewInput = (body = {}, { min = 10, max = 1000 } = {}) => {
+  const errors = {};
+  const rating = Number(body.rating);
+  const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
+
+  if (body.rating === undefined || body.rating === null || body.rating === '' || !Number.isInteger(rating)) {
+    errors.rating = 'Please choose a rating from 1 to 5 stars';
+  } else if (rating < 1 || rating > 5) {
+    errors.rating = 'Rating must be between 1 and 5';
+  }
+
+  if (!comment) errors.comment = 'Please write a short review';
+  else if (comment.length < min) errors.comment = `Your review must be at least ${min} characters`;
+  else if (comment.length > max) errors.comment = `Your review cannot exceed ${max} characters`;
+
+  return { errors, data: { rating, comment } };
+};
+
 // ---------- Shared helpers for form data ----------
 // Multipart forms send everything as strings, so these helpers accept both strings and real values.
 

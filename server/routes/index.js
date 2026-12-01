@@ -6,6 +6,7 @@ import storeRoutes from './storeRoutes.js';
 import wishlistRoutes from './wishlistRoutes.js';
 import reviewRoutes from './reviewRoutes.js';
 import cartRoutes from './cartRoutes.js';
+import orderRoutes from './orderRoutes.js';
 
 // Central API router
 const router = Router();
@@ -16,6 +17,7 @@ router.use('/store', storeRoutes); // public storefront (+ writing reviews as a 
 router.use('/wishlist', wishlistRoutes); // customers only
 router.use('/reviews', reviewRoutes); // customers: edit/delete own reviews
 router.use('/cart', cartRoutes); // customers: shopping bag
+router.use('/orders', orderRoutes); // customers: checkout + own orders
 router.use('/admin', adminRoutes); // admin only
 
 export default router;

@@ -1,0 +1,233 @@
+/* =====================================================
+   Admin — Inventory + Customer management
+   Builds on the stat cards, filters and tables in admin.css / admin-catalog.css
+   ===================================================== */
+
+/* ---------- Summary cards ---------- */
+.stat-grid--compact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 1.5rem;
+}
+
+.stat-grid--compact .stat-card {
+  padding: 1.15rem 1.25rem;
+}
+
+.stat-grid--compact .stat-card__value {
+  font-size: 2.2rem;
+  overflow-wrap: anywhere;
+}
+
+.stat-card__value--sm {
+  font-size: 1.7rem !important;
+}
+
+.stat-card__note--muted {
+  color: var(--muted);
+}
+
+/* cards that filter the list */
+.stat-card--button {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.stat-card--button.is-active {
+  border-color: var(--brown);
+  box-shadow: 0 0 0 1px var(--brown);
+}
+
+.stat-card--static:hover {
+  border-color: var(--beige);
+  box-shadow: none;
+  transform: none;
+}
+
+.stat-card__icon--low {
+  color: var(--warning);
+}
+
+.stat-card__icon--out {
+  color: var(--danger);
+}
+
+/* ---------- Inventory: inline stock editor ---------- */
+.stock-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.stock-editor input {
+  width: 84px;
+  padding: 0.5rem 0.6rem;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--brown-dark);
+  background: var(--white);
+  border: 1px solid var(--beige-deep);
+  border-radius: var(--radius);
+  outline: none;
+}
+
+.stock-editor input:focus {
+  border-color: var(--brown);
+}
+
+.stock-editor input.is-invalid {
+  border-color: var(--danger);
+}
+
+.stock-editor .btn--sm {
+  padding: 0.5rem 0.8rem;
+}
+
+.stock-editor__undo {
+  padding: 0;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.stock-editor__error {
+  flex-basis: 100%;
+  margin: 0.1rem 0 0;
+}
+
+.inventory-table .product-cell__meta .flag {
+  margin-right: 0.3rem;
+}
+
+/* ---------- Customers ---------- */
+.customer-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.customer-cell__avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--brown);
+  background: var(--cream);
+  border: 1px solid var(--beige-deep);
+  border-radius: 50%;
+}
+
+.customer-cell__avatar--lg {
+  width: 64px;
+  height: 64px;
+  font-size: 1.9rem;
+}
+
+.customer-cell .review-customer {
+  min-width: 0;
+}
+
+.customer-cell small {
+  overflow-wrap: anywhere;
+}
+
+.customer-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.table-footnote {
+  margin: 0.75rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.panel__head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem 0.5rem;
+}
+
+.panel__head-row .panel__title--sm {
+  margin: 0;
+}
+
+.empty-state--sm {
+  padding: 2.5rem 1.5rem;
+}
+
+.empty-state--sm h2 {
+  font-size: 1.4rem;
+}
+
+/* Profile + purchase summary side by side on top, full-width order history below */
+.admin-customer__grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-customer__grid .admin-order__side {
+  order: -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.admin-customer .details dt .order-status {
+  font-size: 0.66rem;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1100px) {
+  .stat-grid--compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .stat-grid--compact .stat-card__value {
+    font-size: 1.8rem;
+  }
+
+  .stat-card__value--sm {
+    font-size: 1.35rem !important;
+  }
+
+  .customer-head .customer-cell__avatar--lg {
+    width: 48px;
+    height: 48px;
+    font-size: 1.4rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .admin-customer__grid .admin-order__side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stock-editor {
+    justify-content: flex-end;
+  }
+
+  .stock-editor__error {
+    text-align: right;
+  }
+
+  .panel__head-row {
+    padding: 1rem 1rem 0.25rem;
+  }
+}

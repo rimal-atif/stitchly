@@ -55,4 +55,27 @@ export const getHealth = async () => {
   return data;
 };
 
+// ---- Auth ----
+export const loginRequest = async (email, password) => {
+  const { data } = await api.post('/auth/login', { email, password });
+  return data; // { success, token, user }
+};
+
+export const getCurrentUser = async () => {
+  const { data } = await api.get('/auth/me');
+  return data.user;
+};
+
+// Customer registration — the server always assigns the "customer" role
+export const registerRequest = async ({ name, email, password, phone }) => {
+  const { data } = await api.post('/auth/register', { name, email, password, phone });
+  return data; // { success, token, user }
+};
+
+// Update own name / phone / address
+export const updateProfileRequest = async (profile) => {
+  const { data } = await api.put('/auth/me', profile);
+  return data.user;
+};
+
 export default api;

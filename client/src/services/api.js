@@ -115,4 +115,45 @@ export const deleteCategory = async (id) => {
   return data;
 };
 
+// ---- Admin: products ----
+export const getProductMeta = async () => {
+  const { data } = await api.get('/admin/products/meta');
+  return data;
+};
+
+export const getProducts = async (params = {}) => {
+  const { data } = await api.get('/admin/products', { params });
+  return data; // { products, pagination }
+};
+
+export const getProduct = async (id) => {
+  const { data } = await api.get(`/admin/products/${id}`);
+  return data.product;
+};
+
+export const createProduct = async (formData) => {
+  const { data } = await api.post('/admin/products', formData, { timeout: UPLOAD_TIMEOUT });
+  return data;
+};
+
+export const updateProduct = async (id, formData) => {
+  const { data } = await api.put(`/admin/products/${id}`, formData, { timeout: UPLOAD_TIMEOUT });
+  return data;
+};
+
+export const setProductStatus = async (id, isActive) => {
+  const { data } = await api.patch(`/admin/products/${id}/status`, { isActive });
+  return data;
+};
+
+export const updateProductStock = async (id, stock) => {
+  const { data } = await api.patch(`/admin/products/${id}/stock`, { stock });
+  return data;
+};
+
+export const deleteProduct = async (id) => {
+  const { data } = await api.delete(`/admin/products/${id}`);
+  return data;
+};
+
 export default api;

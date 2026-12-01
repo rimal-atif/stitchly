@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './AuthContext.jsx';
 import {
   addToCartRequest,
@@ -16,71 +17,14 @@ const EMPTY = { items: [], summary: { itemCount: 0, lineCount: 0, subtotal: 0, d
 
 // A guest's "Add to bag" is remembered here while they log in, then added automatically
 const PENDING_KEY = 'stitchly_pending_bag_item';
-// Shared by React's development double-run of effects, so the item is added exactly once
+// Shared by React's development double-run, so the item is added exactly once
 let pendingBagRequest = null;
 
-/**
- * The customer's shopping bag. The real cart lives in MongoDB; this context keeps the latest
- * server response so the navbar count, cart page and checkout all update instantly.
- * Every action returns the server's validated cart — the browser never calculates prices.
- */
-export function CartProvider({ children }) {
-  const { isCustomer, isAdmin, status, user } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [cart, setCart] = useState(EMPTY);
-  const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState(null); // { type: 'success' | 'error', message } — shown by <CartToast>
-
-  // Every request gets a number. Only the newest response is applied, so a slow
-  // "load cart" request can never overwrite the result of a newer "add to bag".
-  const latestRequest = useRef(0);
-
-  const apply = (requestId, data) => {
-    if (requestId === latestRequest.current) setCart(data);
-  };
-
-  const refresh = useCallback(async () => {
-    if (!isCustomer) return EMPTY;
-    const requestId = ++latestRequest.current;
-    setLoading(true);
-    try {
-      const data = await getCart();
-      apply(requestId, data);
-      return data;
-    } finally {
-      if (requestId === latestRequest.current) setLoading(false);
-    }
-  }, [isCustomer]);
-
-  // Each action applies the server's response (which already contains the new totals)
-  const run = useCallback(
-    async (request) => {
-      const requestId = ++latestRequest.current;
-      try {
-        const data = await request();
-        apply(requestId, data);
-        return data;
-      } catch (error) {
-        refresh().catch(() => {}); // make sure the screen shows the real server state
-        throw error;
-      } finally {
-        if (requestId === latestRequest.current) setLoading(false);
-      }
-    },
-    [refresh]
-  );
-
-  // When a customer logs in: finish any "Add to bag" they started as a guest, then load their saved cart
-  useEffect(() => {
-    if (!isCustomer) {
-      latestRequest.current += 1; // ignore responses that belonged to the previous user
-      setCart(EMPTY);
-      return undefined;
-    }
-
+// Starts adding the item a guest chose before logging in (once); returns the running request, if any
+const takePendingBagItem = () => {
+  if (!pendingBagRequest) {
     const raw = sessionStorage.getItem(PENDING_KEY);
-    if (raw && !pendingBagRequest) {
+    if (raw) {
       sessionStorage.removeItem(PENDING_KEY);
       let item = null;
       try {
@@ -95,19 +39,77 @@ export function CartProvider({ children }) {
         );
       }
     }
+  }
+  return pendingBagRequest;
+};
 
-    let cancelled = false;
-    (async () => {
-      const result = pendingBagRequest ? await pendingBagRequest : null;
-      if (cancelled) return;
-      pendingBagRequest = null;
-      await refresh().catch(() => setCart(EMPTY)); // loaded AFTER the pending add, so it is included
-      if (result) setNotice({ type: result.ok ? 'success' : 'error', message: result.message });
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isCustomer, user?._id, refresh]);
+/**
+ * The customer's shopping bag. The real cart lives in MongoDB; TanStack Query keeps the latest
+ * server response (key ['customer', userId, 'cart']) so the navbar count, cart page and checkout
+ * all update instantly. Every action returns the server's validated cart — the browser never
+ * calculates prices. Guests have no bag: "Add to bag" sends them to log in first.
+ */
+export function CartProvider({ children }) {
+  const { isCustomer, isAdmin, status, user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const queryClient = useQueryClient();
+  const [notice, setNotice] = useState(null); // { type: 'success' | 'error', message } — shown by <CartToast>
+
+  const userId = isCustomer ? user?._id || null : null;
+  const cartKey = useMemo(() => ['customer', userId, 'cart'], [userId]);
+
+  // Load the customer's saved cart. An item chosen as a guest is added FIRST, so the cart loaded afterwards includes it.
+  const cartQuery = useQuery({
+    queryKey: cartKey,
+    enabled: Boolean(userId),
+    queryFn: async () => {
+      const add = takePendingBagItem();
+      if (add) {
+        const result = await add;
+        pendingBagRequest = null;
+        setNotice({ type: result.ok ? 'success' : 'error', message: result.message });
+      }
+      return getCart();
+    },
+  });
+  const cart = userId ? cartQuery.data || EMPTY : EMPTY;
+  const { refetch } = cartQuery;
+
+  // One mutation per cart action; each one answers with the full, server-validated cart
+  // (mutateAsync keeps the same identity between renders, so the functions below stay stable)
+  const { mutateAsync: addAsync } = useMutation({ mutationFn: (item) => addToCartRequest(item) });
+  const { mutateAsync: updateAsync } = useMutation({ mutationFn: ({ itemId, quantity }) => updateCartItemRequest(itemId, quantity) });
+  const { mutateAsync: removeAsync } = useMutation({ mutationFn: (itemId) => removeCartItemRequest(itemId) });
+  const { mutateAsync: clearAsync } = useMutation({ mutationFn: () => clearCartRequest() });
+
+  // Every action gets a number. Only the newest action's answer is stored, so an older, slower
+  // answer can never overwrite a newer one.
+  const latestAction = useRef(0);
+
+  const run = useCallback(
+    async (send, variables) => {
+      const actionId = ++latestAction.current;
+      await queryClient.cancelQueries({ queryKey: cartKey }); // a slower "load cart" must not overwrite this action
+      try {
+        const data = await send(variables);
+        if (actionId === latestAction.current) queryClient.setQueryData(cartKey, data);
+        return data;
+      } catch (error) {
+        queryClient.invalidateQueries({ queryKey: cartKey }); // nothing was changed here; show the real server state again
+        throw error;
+      }
+    },
+    [queryClient, cartKey]
+  );
+
+  // Loads the bag again from the server (e.g. when checkout opens); throws if it fails.
+  // If a load is already running, its answer is used instead of starting another request.
+  const refresh = useCallback(async () => {
+    if (!userId) return EMPTY;
+    const result = await refetch({ throwOnError: true, cancelRefetch: false });
+    return result.data;
+  }, [userId, refetch]);
 
   /**
    * Add a product to the bag.
@@ -129,19 +131,22 @@ export function CartProvider({ children }) {
         });
         return null;
       }
-      return run(() => addToCartRequest(item));
+      return run(addAsync, item);
     },
-    [isCustomer, isAdmin, status, navigate, location.pathname, location.search, run]
+    [isCustomer, isAdmin, status, navigate, location.pathname, location.search, run, addAsync]
   );
 
-  const updateQuantity = useCallback((itemId, quantity) => run(() => updateCartItemRequest(itemId, quantity)), [run]);
-  const removeItem = useCallback((itemId) => run(() => removeCartItemRequest(itemId)), [run]);
-  const clear = useCallback(() => run(() => clearCartRequest()), [run]);
+  const updateQuantity = useCallback((itemId, quantity) => run(updateAsync, { itemId, quantity }), [run, updateAsync]);
+  const removeItem = useCallback((itemId) => run(removeAsync, itemId), [run, removeAsync]);
+  const clear = useCallback(() => run(clearAsync), [run, clearAsync]);
+  // After an order is placed the server has emptied the bag: show it empty straight away
   const reset = useCallback(() => {
-    latestRequest.current += 1;
-    setCart(EMPTY);
-  }, []);
+    latestAction.current += 1;
+    if (userId) queryClient.setQueryData(cartKey, EMPTY);
+  }, [queryClient, cartKey, userId]);
   const clearNotice = useCallback(() => setNotice(null), []);
+
+  const loading = Boolean(userId) && cartQuery.isFetching;
 
   const value = useMemo(
     () => ({

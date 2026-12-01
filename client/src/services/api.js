@@ -125,6 +125,15 @@ export const clearWishlist = async () => {
   return data;
 };
 
+// ---- Cart (customers only) ----
+// Every cart call returns the full, server-validated cart: { items, summary, delivery }
+export const getCart = async () => (await api.get('/cart')).data;
+export const addToCartRequest = async ({ productId, size, color, quantity }) =>
+  (await api.post('/cart', { productId, size, color, quantity })).data;
+export const updateCartItemRequest = async (itemId, quantity) => (await api.patch(`/cart/${itemId}`, { quantity })).data;
+export const removeCartItemRequest = async (itemId) => (await api.delete(`/cart/${itemId}`)).data;
+export const clearCartRequest = async () => (await api.delete('/cart')).data;
+
 // ---- Admin: dashboard ----
 export const getDashboardStats = async () => {
   const { data } = await api.get('/admin/dashboard/stats');

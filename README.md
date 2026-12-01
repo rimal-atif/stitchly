@@ -281,3 +281,52 @@ Images, names (linked), size and colour, unit price (with price-change notes), �
 - `/my-orders` — order number, date, item count, payment method, status badge and total (newest first, paginated); `/my-orders/:orderId` shows the full details.
 - The account page links to My orders, Wishlist and Shopping bag.
 
+## 10. API endpoints
+
+### Public storefront (no login)
+
+| Method | Endpoint | Description |
+| ------ | -------- | ----------- |
+| GET | `/api/store/categories` | Active categories as a tree, with product counts |
+| GET | `/api/store/products` | `search`, `category`, `minPrice`, `maxPrice`, `availability=in\|out`, `featured=true`, `newArrival=true`, `sort=newest\|price_asc\|price_desc\|name_asc\|rating`, `page`, `limit` (max 48) → `{ products, pagination, priceRange }` |
+| GET | `/api/store/products/:id` | One visible product (with description, `ratingAverage`, `ratingCount`) |
+| GET | `/api/store/products/:id/related?limit=4` | Related visible products |
+| GET | `/api/store/products/:id/reviews?page=&limit=&sort=newest\|highest\|lowest` | `{ summary {average, count, distribution}, reviews, pagination, myReview }` (`myReview` only for a logged-in customer) |
+
+### Customer only (JWT, role = customer)
+
+| Method | Endpoint | Description |
+| ------ | -------- | ----------- |
+| POST | `/api/store/products/:id/reviews` | Write a review `{ rating, comment }` |
+| PUT | `/api/reviews/:id` | Edit **own** review |
+| DELETE | `/api/reviews/:id` | Delete **own** review |
+| GET | `/api/wishlist` | Saved products `{ items: [{ product, available, addedAt }] }` |
+| GET | `/api/wishlist/ids` | Saved product ids |
+| GET | `/api/wishlist/check/:productId` | `{ inWishlist }` |
+| POST | `/api/wishlist` | Save `{ productId }` (409 if already saved) |
+| DELETE | `/api/wishlist/:productId` | Remove one product |
+| DELETE | `/api/wishlist` | Clear the wishlist |
+| GET | `/api/cart` | Validated cart `{ items, summary {itemCount, subtotal, deliveryFee, total, hasIssues, canCheckout}, delivery }` |
+| POST | `/api/cart` | Add `{ productId, size, color, quantity }` |
+| PATCH | `/api/cart/:itemId` | Change quantity `{ quantity }` |
+| DELETE | `/api/cart/:itemId` | Remove one line |
+| DELETE | `/api/cart` | Clear the cart |
+| POST | `/api/orders` | Place order `{ deliveryAddress {fullName, phone, email, street, city, province?, postalCode?}, customerNotes?, paymentMethod: "Cash on Delivery", expectedTotal? }` |
+| GET | `/api/orders/my-orders?page=&limit=` | Own orders |
+| GET | `/api/orders/:orderId` | One **own** order (404 for anyone else's) |
+
+### Authentication
+
+`POST /api/auth/register` (always creates a customer) · `POST /api/auth/login` (admins + customers) · `GET /api/auth/me` · `PUT /api/auth/me` (own name, phone, address).
+
+### Admin only (JWT, role = admin)
+
+| Area | Endpoints |
+| ---- | --------- |
+| Dashboard | `GET /api/admin/dashboard/stats` |
+| Categories | `GET/POST /api/admin/categories`, `GET/PUT/DELETE /api/admin/categories/:id`, `PATCH /api/admin/categories/:id/status` |
+| Products | `GET /api/admin/products`, `GET /api/admin/products/meta`, `POST /api/admin/products`, `GET/PUT/DELETE /api/admin/products/:id`, `PATCH /api/admin/products/:id/status`, `PATCH /api/admin/products/:id/stock` |
+| **Reviews** | `GET /api/admin/reviews?search=&product=&rating=&status=approved\|hidden&page=` · `GET /api/admin/reviews/products` · `PATCH /api/admin/reviews/:id/status` `{ isApproved }` · `DELETE /api/admin/reviews/:id` |
+
+**Status codes:** 400 validation / malformed id / empty bag · 401 not logged in or invalid/expired token · 403 wrong role (e.g. admin using the wishlist, cart or orders, customer using admin routes, editing someone else's review) · 404 not found or not visible to customers (including other customers' orders and cart items) · 409 duplicate (email, category name, wishlist item, review) or a stock/price conflict (not enough stock, items need attention, prices changed). Error responses never include stack traces.
+

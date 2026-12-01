@@ -4,6 +4,7 @@ import AdminLayout from './layouts/AdminLayout.jsx';
 import AdminRoute from './components/AdminRoute.jsx';
 // Storefront
 import Home from './pages/Home.jsx';
+import Shop from './pages/Shop.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import NotFound from './pages/NotFound.jsx';
@@ -21,6 +22,7 @@ function App() {
       {/* ---------- Customer storefront ---------- */}
       <Route element={<MainLayout />}>
         <Route path="/" element={<Home />} />
+        <Route path="/shop" element={<Shop />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="*" element={<NotFound />} />

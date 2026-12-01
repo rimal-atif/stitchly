@@ -40,3 +40,15 @@ export const invalidateAdmin = (areas) => {
 
 // Storefront data (shop, product pages) reloads the next time a customer page needs it
 export const markStoreStale = () => queryClient.invalidateQueries({ queryKey: ['store'], refetchType: 'none' });
+
+// ---------- Customer data (cart, wishlist) ----------
+// Keys look like ['customer', userId, 'cart'], so each account has its own cache entries.
+// It is always re-checked when a page that shows it opens.
+queryClient.setQueryDefaults(['customer'], { staleTime: 0 });
+
+/**
+ * Removes cached customer data that does not belong to `currentUserId`
+ * (pass null after logout to remove all of it). Another account's bag or wishlist can then never be shown.
+ */
+export const clearOtherCustomerData = (currentUserId) =>
+  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] === 'customer' && q.queryKey[1] !== currentUserId });

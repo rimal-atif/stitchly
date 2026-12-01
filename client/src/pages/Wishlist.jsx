@@ -1,58 +1,64 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clearWishlist, getErrorMessage, getWishlist, imageUrl, removeFromWishlist } from '../services/api.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useWishlist } from '../context/WishlistContext.jsx';
 import { formatPKR } from '../utils/format.js';
 import { SITE } from '../config/site.js';
 
 const STOCK_LABELS = { in_stock: 'In stock', low_stock: 'Few left', out_of_stock: 'Out of stock' };
+const NO_ITEMS = [];
 
 // /wishlist — the logged-in customer's saved products (protected by CustomerRoute)
 function Wishlist() {
+  const { user } = useAuth();
   const { forget, clearLocal } = useWishlist();
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(null);
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(null); // product id being removed, or 'all' — disables that button at once
+  const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    getWishlist()
-      .then((list) => !cancelled && setItems(list))
-      .catch((err) => !cancelled && setError(getErrorMessage(err, 'Could not load your wishlist.')))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // The full saved list via TanStack Query (one cache entry per account)
+  const listKey = ['customer', user?._id, 'wishlist'];
+  const listQuery = useQuery({ queryKey: listKey, queryFn: getWishlist });
+  const items = listQuery.data || NO_ITEMS;
+  const loading = listQuery.isPending;
+  const loadError = listQuery.isError ? getErrorMessage(listQuery.error, 'Could not load your wishlist.') : '';
+  const error = actionError || loadError;
 
+  const removeMutation = useMutation({ mutationFn: (productId) => removeFromWishlist(productId) });
+  const clearMutation = useMutation({ mutationFn: () => clearWishlist() });
+
+  // The list and the heart buttons are only changed after the server confirms
   const remove = async (item) => {
+    if (busy) return;
     setBusy(item.product._id);
-    setError('');
+    setActionError('');
     try {
-      await removeFromWishlist(item.product._id);
-      setItems((list) => list.filter((i) => i.product._id !== item.product._id));
+      await removeMutation.mutateAsync(item.product._id);
+      queryClient.setQueryData(listKey, (list = []) => list.filter((i) => i.product._id !== item.product._id));
       forget(item.product._id);
       setNotice(`"${item.product.name}" was removed from your wishlist.`);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err));
     } finally {
       setBusy(null);
     }
   };
 
   const clearAll = async () => {
+    if (busy) return;
     setBusy('all');
     try {
-      await clearWishlist();
-      setItems([]);
+      await clearMutation.mutateAsync();
+      queryClient.setQueryData(listKey, []);
       clearLocal();
       setConfirmClear(false);
       setNotice('Your wishlist has been cleared.');
     } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err));
     } finally {
       setBusy(null);
     }

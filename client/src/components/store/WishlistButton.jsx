@@ -1,5 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useWishlist } from '../../context/WishlistContext.jsx';
+
+// A second click on the same heart within this time is ignored (a double-click). This also covers
+// a request that fails almost instantly (e.g. no connection), which releases the "saving" lock
+// before the second click of a double-click arrives. A later, deliberate retry still works.
+const REPEAT_CLICK_MS = 600;
 
 /**
  * Heart button that saves / removes a product from the customer's wishlist.
@@ -9,6 +14,7 @@ import { useWishlist } from '../../context/WishlistContext.jsx';
 function WishlistButton({ productId, productName = 'this product', variant = 'icon', onMessage }) {
   const { enabled, isInWishlist, isPending, toggle, notify } = useWishlist();
   const [error, setError] = useState('');
+  const lastClickAt = useRef(0); // per button, so other products' hearts are not affected
   if (!enabled) return null;
 
   const saved = isInWishlist(productId);
@@ -18,6 +24,9 @@ function WishlistButton({ productId, productName = 'this product', variant = 'ic
   const handleClick = async (e) => {
     e.preventDefault(); // cards are wrapped in links
     e.stopPropagation();
+    const now = Date.now();
+    if (now - lastClickAt.current < REPEAT_CLICK_MS) return; // second click of a double-click
+    lastClickAt.current = now;
     setError('');
     const result = await toggle(productId);
     if (result.message) {

@@ -6,6 +6,7 @@ import NotFound from './pages/NotFound.jsx';
 // Admin
 import AdminLogin from './pages/admin/AdminLogin.jsx';
 import AdminDashboard from './pages/admin/AdminDashboard.jsx';
+import AdminCategories from './pages/admin/AdminCategories.jsx';
 
 function App() {
   return (
@@ -18,6 +19,7 @@ function App() {
         <Route element={<AdminLayout />}>
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboard />} />
+          <Route path="categories" element={<AdminCategories />} />
         </Route>
       </Route>
     </Routes>

@@ -1,43 +1,45 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import ProductForm from '../../components/admin/ProductForm.jsx';
 import { createProduct, getCategories, getErrorMessage, getProduct, updateProduct } from '../../services/api.js';
 import { buildCategoryLabels } from '../../utils/format.js';
+import { refreshAfterAdminChange } from '../../config/queryClient.js';
 
 // Used for both /admin/products/new and /admin/products/:id/edit
 function AdminProductEditor() {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
-  const [product, setProduct] = useState(null);
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const categoriesQuery = useQuery({ queryKey: ['admin', 'categories', 'all'], queryFn: () => getCategories() });
+  const productQuery = useQuery({
+    queryKey: ['admin', 'product', id],
+    queryFn: () => getProduct(id),
+    enabled: isEdit,
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    Promise.all([getCategories(), isEdit ? getProduct(id) : Promise.resolve(null)])
-      .then(([cats, prod]) => {
-        if (cancelled) return;
-        setCategories(buildCategoryLabels(cats));
-        setProduct(prod);
-      })
-      .catch((err) => !cancelled && setError(getErrorMessage(err, 'Could not load the product.')))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [id, isEdit]);
+  // The form is filled once from the product, so it waits for a FRESH copy from the server
+  // (not an older cached one) before it is shown.
+  const productReady = !isEdit || (productQuery.isSuccess && productQuery.isFetchedAfterMount && !productQuery.isFetching);
+  const failed = categoriesQuery.isError || (isEdit && productQuery.isError && !productQuery.isFetching);
+  const loading = !failed && (categoriesQuery.isPending || !productReady);
+  const error = failed ? getErrorMessage(categoriesQuery.error || productQuery.error, 'Could not load the product.') : '';
+  const product = isEdit ? productQuery.data || null : null;
+  const categories = useMemo(() => (categoriesQuery.data ? buildCategoryLabels(categoriesQuery.data) : []), [categoriesQuery.data]);
 
   const handleSubmit = async (formData) => {
     if (isEdit) {
       const res = await updateProduct(id, formData);
+      refreshAfterAdminChange({ reloadThisPage: false }); // the next page loads fresh data
       navigate(`/admin/products/${id}`, { state: { flash: `"${res.product.name}" was updated.` } });
+      // Drop the old copy so the details page shows the saved version straight away (not the old one first)
+      queryClient.removeQueries({ queryKey: ['admin', 'product', id] });
     } else {
       const res = await createProduct(formData);
+      refreshAfterAdminChange({ reloadThisPage: false }); // the next page loads fresh data
       navigate('/admin/products', { state: { flash: `"${res.product.name}" was added.` } });
     }
   };

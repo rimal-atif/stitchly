@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { refreshAfterAdminChange } from '../../config/queryClient.js';
 import Icon from '../../components/admin/Icon.jsx';
 import Notice from '../../components/admin/Notice.jsx';
 import Pagination from '../../components/admin/Pagination.jsx';
@@ -14,6 +16,8 @@ import { buildCategoryLabels, formatPKR } from '../../utils/format.js';
 const PAGE_SIZE = 10;
 const DEFAULTS = { sort: 'stock_asc' };
 const MAX_STOCK = 100000;
+const EMPTY_LIST = { products: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE }, summary: null };
+const NO_CATEGORIES = [];
 
 const SORTS = [
   { value: 'stock_asc', label: 'Stock: lowest first' },
@@ -106,52 +110,48 @@ function AdminInventory() {
   const [search, setSearch] = useState(params.get('search') || '');
   const debouncedSearch = useDebounce(search, 400);
 
-  const [data, setData] = useState({ products: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE }, summary: null });
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const queryClient = useQueryClient();
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
     if ((params.get('search') || '') !== debouncedSearch.trim()) setFilters({ search: debouncedSearch.trim() });
   }, [debouncedSearch, params, setFilters]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const query = { page, limit: PAGE_SIZE, sort };
-      const term = params.get('search');
-      if (term) query.search = term;
-      if (category) query.category = category;
-      if (stock) query.stock = stock;
-      const result = await getInventory(query);
-      if (result.products.length === 0 && page > 1) {
-        setFilters({ page: String(page - 1) }, true);
-        return;
-      }
-      setData(result);
-    } catch (err) {
-      setError(getErrorMessage(err, 'Could not load the inventory.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, sort, category, stock, params, setFilters]);
+  // Inventory list + summary via TanStack Query — URL filters and page make up the query key
+  const query = { page, limit: PAGE_SIZE, sort };
+  const term = params.get('search');
+  if (term) query.search = term;
+  if (category) query.category = category;
+  if (stock) query.stock = stock;
+  const inventoryKey = ['admin', 'inventory', query];
+  const inventoryQuery = useQuery({
+    queryKey: inventoryKey,
+    queryFn: () => getInventory(query),
+    placeholderData: keepPreviousData,
+  });
+  const data = inventoryQuery.data || EMPTY_LIST;
+  const loading = inventoryQuery.isFetching;
+  const error = inventoryQuery.isError && !inventoryQuery.isFetching ? getErrorMessage(inventoryQuery.error, 'Could not load the inventory.') : '';
+  const load = () => inventoryQuery.refetch();
 
+  // If the current page became empty, step back a page
+  const pageIsEmpty = inventoryQuery.isSuccess && !inventoryQuery.isPlaceholderData && data.products.length === 0 && page > 1;
   useEffect(() => {
-    load();
-  }, [load]);
+    if (pageIsEmpty) setFilters({ page: String(page - 1) }, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageIsEmpty]);
 
-  useEffect(() => {
-    getCategories()
-      .then((list) => setCategories(buildCategoryLabels(list)))
-      .catch(() => setCategories([]));
-  }, []);
+  // All categories for the filter (shared cache key with the other admin pages)
+  const categoriesQuery = useQuery({ queryKey: ['admin', 'categories', 'all'], queryFn: () => getCategories() });
+  const categories = useMemo(() => (categoriesQuery.data ? buildCategoryLabels(categoriesQuery.data) : NO_CATEGORIES), [categoriesQuery.data]);
 
   // A saved row: update it in place (it may now belong to a different stock filter — that's fine until the next refresh)
   const handleSaved = (res) => {
     setNotice({ type: 'success', message: res.message });
-    setData((d) => ({ ...d, summary: res.summary, products: d.products.map((p) => (p._id === res.product._id ? res.product : p)) }));
+    queryClient.setQueryData(inventoryKey, (d) =>
+      d ? { ...d, summary: res.summary, products: d.products.map((p) => (p._id === res.product._id ? res.product : p)) } : d
+    );
+    refreshAfterAdminChange({ reloadThisPage: false }); // this list is already updated; other pages reload when opened
   };
 
   const handleError = (message, changedMeanwhile) => {

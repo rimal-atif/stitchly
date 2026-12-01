@@ -20,3 +20,21 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+// Admin data changes often (orders, stock, reviews), so every admin page re-checks the server
+// when it opens. The cached copy is still shown instantly while that happens.
+queryClient.setQueryDefaults(['admin'], { staleTime: 0 });
+
+// Removes every cached admin list/detail (used when the admin session ends)
+export const clearAdminQueries = () => queryClient.removeQueries({ queryKey: ['admin'] });
+
+/**
+ * Call after an admin action changed data (create, edit, delete, status, stock, review moderation).
+ * - Admin data on the current page reloads now (unless the page already updated itself:
+ *   pass { reloadThisPage: false }); other admin pages reload when they are opened.
+ * - Storefront data (shop, product pages) is marked out of date so customers' pages reload it next time.
+ */
+export const refreshAfterAdminChange = ({ reloadThisPage = true } = {}) => {
+  queryClient.invalidateQueries({ queryKey: ['admin'], refetchType: reloadThisPage ? 'active' : 'none' });
+  queryClient.invalidateQueries({ queryKey: ['store'], refetchType: 'none' });
+};

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { getDashboardStats, getErrorMessage } from '../../services/api.js';
 import Icon from '../../components/admin/Icon.jsx';
@@ -20,25 +20,12 @@ const greeting = () => {
 
 function AdminDashboard() {
   const { user } = useAuth();
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  const loadStats = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      setStats(await getDashboardStats());
-    } catch (err) {
-      setError(getErrorMessage(err, 'Could not load dashboard statistics.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadStats();
-  }, [loadStats]);
+  // Dashboard numbers via TanStack Query (admin queries always re-check the server when the page opens)
+  const statsQuery = useQuery({ queryKey: ['admin', 'dashboard-stats'], queryFn: getDashboardStats });
+  const stats = statsQuery.data || null;
+  const loading = statsQuery.isFetching;
+  const error = statsQuery.isError && !statsQuery.isFetching ? getErrorMessage(statsQuery.error, 'Could not load dashboard statistics.') : '';
+  const loadStats = () => statsQuery.refetch();
 
   const firstName = user?.name?.split(' ')[0] || 'Admin';
   const today = new Date().toLocaleDateString('en-PK', {

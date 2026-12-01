@@ -182,3 +182,64 @@ Prices range from Rs 2,250 to Rs 285,000, with realistic fabrics (lawn, chiffon,
 
 **Role-aware routing:** guests visiting `/account` or `/wishlist` go to `/login` and return afterwards; customers visiting `/admin/*` go back to the store; admins visiting `/login`, `/register`, `/account` or `/wishlist` go to `/admin/dashboard`. Admins never see hearts, wishlist links or the review form.
 
+## 5. Product details page (Phase 5)
+
+`/products/:id` loads the product from `GET /api/store/products/:id` (active products in visible categories only; anything else shows "This product is not available").
+
+- **Gallery:** large main image, thumbnails (click to switch), previous/next arrows, ←/→ keys, wrap-around; a monogram placeholder when there are no images; responsive.
+- **Information:** name, category (linked), price in **Rs**, rating summary (links to reviews), stock status (In stock / Only a few left — N left / Out of stock), Featured and New-arrival badges, description, fabric, type, available sizes and colours.
+- **Size selection:** buttons for each size; required when the product has sizes.
+- **Colour selection:** pill buttons with a real colour swatch when the colour name is a known CSS colour (e.g. Ivory, Gold); required when the product has colours; a single colour is pre-selected.
+- **Quantity:** − / + buttons and a typed value, always kept between 1 and the available stock.
+- **Out of stock:** every option and the button are disabled and the button reads "Out of stock".
+- **"Add to bag" (Phase 6):** validates size, colour and quantity, adds the item to the customer's saved bag and shows "Added to your bag … View bag (N)". Guests are sent to login and brought back; admins see "Admin accounts cannot place orders".
+- **Wishlist button**, **reviews section** and **related products** (below).
+
+### Related products
+
+`GET /api/store/products/:id/related` returns up to 4 products: first from the same category (including its subcategories), then from sibling categories (same parent), then of the same product type. The current product, inactive products and products in hidden categories are never included. The section is hidden when there is nothing related.
+
+## 6. Wishlist (Phase 5)
+
+- **Model:** `WishlistItem { customer, product, createdAt }` — one document per saved product, with a **unique index on (customer, product)** so duplicates are impossible (also under concurrent requests). The `User` model is unchanged.
+- **Access:** every `/api/wishlist` route requires a logged-in **customer** (`protect` + `customerOnly`); admins get 403, guests 401. Every query is filtered by the logged-in customer's id, so nobody can read or change another customer's wishlist.
+- **Validation:** product id must be a valid ObjectId (400), the product must exist, be active and be in a visible category (404), duplicates → 409.
+- **Products that become unavailable** (deactivated by the admin) stay in the wishlist marked "No longer available" (no link, no stock data) so the customer can remove them. Deleting a product also deletes its wishlist entries.
+- **Frontend:** a heart on every product card and a "Add to wishlist / Saved to wishlist" button on the product page. `WishlistContext` keeps the saved ids in memory, so hearts update instantly (optimistic update, rolled back if the request fails) without page reloads. Guests who click a heart are sent to `/login` and returned to the same page afterwards. The navbar shows **Wishlist** with a live count.
+- **`/wishlist` page:** image, name, category, price in Rs, stock status, View product, Remove, Clear wishlist (with confirmation), and an empty state.
+
+## 7. Reviews & ratings (Phase 5)
+
+- **Model:** the existing `Review` model now has `isApproved` (moderation flag, default `true`), an integer-rating rule and indexes. One review per customer per product (unique index).
+- **Who can write:** only logged-in **customers** (`customerOnly`); admins get "Admin accounts cannot write customer reviews". Guests see "Log in to write a review" (returns to the reviews after login).
+- **Validation:** rating must be a whole number 1–5; comment 10–1,000 characters; product must exist, be active and be in a visible category. A second review for the same product → 409 ("edit your existing review instead").
+- **Edit / delete:** customers can edit or delete **only their own** review (403 for anyone else's; 400 for malformed ids; 404 for unknown ids).
+- **Public display:** average rating, total count, 5→1 star distribution bars, and the approved reviews (newest first, "Show more" pagination) with the reviewer's **first name and last initial** (e.g. "Ayesha M."), stars, comment and date. No emails or user ids are exposed. With no approved reviews the page shows: *"No reviews yet. Be the first to review this product."*
+- **Your own review:** a logged-in customer always sees their own review (marked "Hidden by the store" or "Awaiting approval" if it is not public) with Edit and Delete.
+- **Rating statistics are always calculated from MongoDB** (`services/reviewService.js`): an aggregation over **approved** reviews gives the average, count and distribution. After every create, edit, approve, hide or delete, the product's `ratingAverage` and `ratingCount` fields are recalculated, so the product page, product cards ("★★★★☆ (12)") and the "Highest rated" sort are always correct. Deleting a product deletes its reviews.
+
+## 8. Admin review moderation (Phase 5)
+
+`/admin/reviews` (the former placeholder) — all endpoints are behind `protect` + `adminOnly`.
+
+- **List:** customer name and email, product (thumbnail + link), stars, comment, date, status (Visible / Hidden), with pagination and a "N visible · N hidden" summary.
+- **Search** in comments, customer names/emails and product names; **filters** by product (only products that have reviews), rating (1–5) and status.
+- **Actions:** **Hide** (unapprove) / **Approve**, and **Delete** with a confirmation dialog. Every action recalculates the product's rating.
+- Invalid ids → 400, unknown review → 404, invalid filters → 400. Customers get 403, guests 401.
+
+## 9. Enhanced product discovery (Phase 5)
+
+All filtering happens in the backend (`GET /api/store/products`); Phase 4 behaviour is unchanged.
+
+| Feature | Details |
+| ------- | ------- |
+| Search | product name, description, fabric **and category name** (searching "bridal" also finds products in "Bridal Wear" and its subcategories) |
+| Category | choosing a category includes its subcategories; subcategories can be chosen on their own |
+| Price | `minPrice` / `maxPrice` in whole Rupees; min > max or negative → 400; the price inputs show the real min/max of the current category as placeholders (`priceRange` in the response) |
+| Availability | in stock / out of stock |
+| Collections | New arrivals, Featured |
+| Sort | Newest, Price low→high, Price high→low, Name A–Z, **Highest rated** (uses the stored rating fields, so it is efficient) |
+| Pagination | 12 per page, Previous / Page x of y / Next — filters are kept when paging |
+
+**Filter UX:** every active filter appears as a removable chip above the results ("“sharara” ×", "Rs 15,000 – Rs 25,000 ×"…), plus **Clear all** (keeps the chosen sort). All filters live in the URL (`/shop?category=…&minPrice=15000&sort=rating`), so they survive refreshes and can be shared. On mobile the filters open in a slide-in drawer with a "Show N results" button.
+

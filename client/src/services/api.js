@@ -99,6 +99,27 @@ export const getRelatedProducts = async (id, limit = 4) => {
   return data.products;
 };
 
+// ---- Reviews ----
+export const getProductReviews = async (productId, params = {}) => {
+  const { data } = await api.get(`/store/products/${productId}/reviews`, { params });
+  return data; // { summary, reviews, pagination, myReview, requiresApproval }
+};
+
+export const createReview = async (productId, review) => {
+  const { data } = await api.post(`/store/products/${productId}/reviews`, review);
+  return data;
+};
+
+export const updateReview = async (reviewId, review) => {
+  const { data } = await api.put(`/reviews/${reviewId}`, review);
+  return data;
+};
+
+export const deleteReview = async (reviewId) => {
+  const { data } = await api.delete(`/reviews/${reviewId}`);
+  return data;
+};
+
 // ---- Wishlist (customers only) ----
 export const getWishlist = async () => {
   const { data } = await api.get('/wishlist');

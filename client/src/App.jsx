@@ -13,6 +13,7 @@ import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import Account from './pages/Account.jsx';
 import Wishlist from './pages/Wishlist.jsx';
+import Cart from './pages/Cart.jsx';
 import NotFound from './pages/NotFound.jsx';
 // Admin
 import AdminLogin from './pages/admin/AdminLogin.jsx';
@@ -37,6 +38,7 @@ function App() {
         <Route element={<CustomerRoute />}>
           <Route path="/account" element={<Account />} />
           <Route path="/wishlist" element={<Wishlist />} />
+          <Route path="/cart" element={<Cart />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Route>

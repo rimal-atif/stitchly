@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { getErrorMessage, getRelatedProducts, getStoreProduct, imageUrl } from '../services/api.js';
 import { formatPKR } from '../utils/format.js';
 import { SITE } from '../config/site.js';
@@ -27,10 +28,25 @@ const swatchColor = (name) => {
  */
 function ProductDetails() {
   const { id } = useParams();
-  const [product, setProduct] = useState(null);
-  const [related, setRelated] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+
+  // Product data comes from TanStack Query. staleTime 0: stock and price are always re-checked
+  // when the page opens (a cached copy is shown instantly while that happens).
+  const productQuery = useQuery({
+    queryKey: ['store', 'product', id],
+    queryFn: () => getStoreProduct(id),
+    staleTime: 0,
+  });
+  const product = productQuery.data;
+  const loading = productQuery.isPending;
+  const error = productQuery.isError;
+
+  // Related products load only once the product itself has loaded; failures just hide the section
+  const relatedQuery = useQuery({
+    queryKey: ['store', 'related', id],
+    queryFn: () => getRelatedProducts(id, 4),
+    enabled: Boolean(product),
+  });
+  const related = relatedQuery.data || [];
 
   const [active, setActive] = useState(0);
   const [size, setSize] = useState('');
@@ -44,36 +60,26 @@ function ProductDetails() {
   const [bagError, setBagError] = useState('');
   const cart = useCart();
 
+  // When a different product is shown (e.g. a related product was clicked), reset the selection.
+  // A background re-check of the same product does not reset what the customer already chose.
+  const loadedId = product?._id;
+  const singleColor = product?.colors.length === 1 ? product.colors[0] : '';
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError('');
-    setRelated([]);
-    getStoreProduct(id)
-      .then((p) => {
-        if (cancelled) return;
-        setProduct(p);
-        setActive(0);
-        setSize('');
-        setColor(p.colors.length === 1 ? p.colors[0] : ''); // a single colour is pre-selected
-        setQty(1);
-        setSelectionErrors({});
-        setSelectionNote('');
-        setRating({ average: p.ratingAverage, count: p.ratingCount });
-        window.scrollTo({ top: 0 });
-        getRelatedProducts(p._id, 4)
-          .then((list) => !cancelled && setRelated(list))
-          .catch(() => {});
-      })
-      .catch((err) => !cancelled && setError(getErrorMessage(err, 'Product not found')))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
+    if (!loadedId) return;
+    setActive(0);
+    setSize('');
+    setColor(singleColor); // a single colour is pre-selected
+    setQty(1);
+    setSelectionErrors({});
+    setSelectionNote('');
+    setRating(null); // back to the product's own rating until the reviews section reports newer numbers
+    window.scrollTo({ top: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedId]);
 
   // Reviews section reports the latest numbers (after adding/editing/deleting a review)
   const handleSummary = useCallback((summary) => setRating({ average: summary.average, count: summary.count }), []);
+  const shownRating = rating || (product && { average: product.ratingAverage, count: product.ratingCount });
 
   // Keyboard navigation for the gallery
   const images = product?.images || [];
@@ -216,11 +222,11 @@ function ProductDetails() {
               <h1 className="pd-info__title">{product.name}</h1>
 
               <a href="#reviews" className="pd-rating">
-                {rating?.count ? (
+                {shownRating?.count ? (
                   <>
-                    <Stars value={rating.average} />
+                    <Stars value={shownRating.average} />
                     <span>
-                      {rating.average.toFixed(1)} · {rating.count} review{rating.count === 1 ? '' : 's'}
+                      {shownRating.average.toFixed(1)} · {shownRating.count} review{shownRating.count === 1 ? '' : 's'}
                     </span>
                   </>
                 ) : (

@@ -1,25 +1,25 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { HERO_IMAGES, SITE } from '../config/site.js';
 import { getStoreProducts } from '../services/api.js';
 import useStoreCategories from '../hooks/useStoreCategories.js';
 import ProductGrid from '../components/store/ProductGrid.jsx';
 import CategoryTile from '../components/store/CategoryTile.jsx';
 
-// Loads a product list from the public API (featured, new arrivals, ...)
+const NO_PRODUCTS = [];
+
+// Loads a product list from the public API (featured, new arrivals, ...) through TanStack Query.
+// The params are part of the query key, so each list is cached separately.
 function useProducts(params) {
-  const [state, setState] = useState({ products: [], loading: true, error: '' });
-  const key = JSON.stringify(params);
-  useEffect(() => {
-    let cancelled = false;
-    getStoreProducts(JSON.parse(key))
-      .then((data) => !cancelled && setState({ products: data.products, loading: false, error: '' }))
-      .catch(() => !cancelled && setState({ products: [], loading: false, error: 'Could not load products.' }));
-    return () => {
-      cancelled = true;
-    };
-  }, [key]);
-  return state;
+  const { data, isPending, isError } = useQuery({
+    queryKey: ['store', 'products', params],
+    queryFn: () => getStoreProducts(params),
+  });
+  return {
+    products: data?.products || NO_PRODUCTS,
+    loading: isPending,
+    error: isError ? 'Could not load products.' : '',
+  };
 }
 
 function SectionHead({ eyebrow, title, link, linkLabel }) {

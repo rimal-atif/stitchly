@@ -85,6 +85,8 @@ export function WishlistProvider({ children }) {
 
   const isInWishlist = useCallback((productId) => ids.has(String(productId)), [ids]);
   const clearNotice = useCallback(() => setNotice(null), []);
+  // Shows a message in the shared floating toast (<CartToast>); a newer message replaces the old one
+  const notify = useCallback((type, message) => setNotice({ type, message }), []);
 
   /**
    * Add or remove a product. Guests are sent to /login and brought back afterwards.
@@ -123,7 +125,10 @@ export function WishlistProvider({ children }) {
         if ((code === 409 && !wasIn) || (code === 404 && wasIn)) return { ok: true, inWishlist: !wasIn };
         if (wasIn) addId(id);
         else removeId(id);
-        return { ok: false, message: getErrorMessage(err, 'Could not update your wishlist') };
+        // A short, friendly message (never the raw server error); no answer at all = connection problem
+        const action = wasIn ? "Couldn't remove this item from your wishlist." : "Couldn't save this item to your wishlist.";
+        const hint = err.response ? 'Please try again.' : 'Please check your connection and try again.';
+        return { ok: false, message: `${action} ${hint}` };
       } finally {
         setPending((prev) => {
           const next = new Set(prev);
@@ -150,8 +155,9 @@ export function WishlistProvider({ children }) {
       enabled: !isAdmin, // hearts are hidden for admins
       notice,
       clearNotice,
+      notify,
     }),
-    [ids, isInWishlist, pending, toggle, forget, clearLocal, isAdmin, notice, clearNotice]
+    [ids, isInWishlist, pending, toggle, forget, clearLocal, isAdmin, notice, clearNotice, notify]
   );
 
   return <WishlistContext.Provider value={value}>{children}</WishlistContext.Provider>;

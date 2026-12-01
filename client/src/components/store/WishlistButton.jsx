@@ -7,7 +7,7 @@ import { useWishlist } from '../../context/WishlistContext.jsx';
  * Hidden for admins. Guests are redirected to login.
  */
 function WishlistButton({ productId, productName = 'this product', variant = 'icon', onMessage }) {
-  const { enabled, isInWishlist, isPending, toggle } = useWishlist();
+  const { enabled, isInWishlist, isPending, toggle, notify } = useWishlist();
   const [error, setError] = useState('');
   if (!enabled) return null;
 
@@ -22,7 +22,10 @@ function WishlistButton({ productId, productName = 'this product', variant = 'ic
     const result = await toggle(productId);
     if (result.message) {
       if (result.ok) onMessage?.(result.message);
-      else setError(result.message);
+      // The product page button shows the problem under itself; small card hearts have no room,
+      // so they use the shared floating toast (one message at a time, so never duplicated)
+      else if (variant === 'full') setError(result.message);
+      else notify('error', result.message);
     }
   };
 

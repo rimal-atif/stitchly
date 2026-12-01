@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import Notice from '../../components/admin/Notice.jsx';
 import ConfirmDialog from '../../components/admin/ConfirmDialog.jsx';
@@ -9,9 +10,12 @@ import Pagination from '../../components/admin/Pagination.jsx';
 import useDebounce from '../../hooks/useDebounce.js';
 import { deleteProduct, getCategories, getErrorMessage, getProducts, setProductStatus } from '../../services/api.js';
 import { buildCategoryLabels } from '../../utils/format.js';
+import { refreshAfterAdminChange } from '../../config/queryClient.js';
 
 const PAGE_SIZE = 10;
 const FILTER_KEYS = ['search', 'category', 'status', 'stock', 'sort'];
+const EMPTY_LIST = { products: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE } };
+const NO_CATEGORIES = [];
 
 function AdminProducts() {
   const location = useLocation();
@@ -31,10 +35,7 @@ function AdminProducts() {
   const [searchInput, setSearchInput] = useState(filters.search);
   const debouncedSearch = useDebounce(searchInput, 400);
 
-  const [data, setData] = useState({ products: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE } });
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const queryClient = useQueryClient();
   const [notice, setNotice] = useState(location.state?.flash ? { type: 'success', message: location.state.flash } : null);
   const [busyId, setBusyId] = useState(null);
   const [toDelete, setToDelete] = useState(null);
@@ -68,37 +69,35 @@ function AdminProducts() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch]);
 
-  const queryKey = params.toString();
+  // Product list via TanStack Query — the query key holds every filter + the page,
+  // so each combination is cached on its own. The previous list stays visible while the next one loads.
+  const query = { ...Object.fromEntries(FILTER_KEYS.map((k) => [k, filters[k]]).filter(([, v]) => v)), page, limit: PAGE_SIZE };
+  const productsQuery = useQuery({
+    queryKey: ['admin', 'products', query],
+    queryFn: () => getProducts(query),
+    placeholderData: keepPreviousData,
+  });
+  const data = productsQuery.data || EMPTY_LIST;
+  const loading = productsQuery.isFetching;
+  const loadError = productsQuery.isError && !productsQuery.isFetching ? getErrorMessage(productsQuery.error, 'Could not load products.') : '';
+  const loadProducts = () => productsQuery.refetch();
 
-  const loadProducts = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const query = Object.fromEntries(FILTER_KEYS.map((k) => [k, filters[k]]).filter(([, v]) => v));
-      const result = await getProducts({ ...query, page, limit: PAGE_SIZE });
-      // If the current page became empty (e.g. after deleting), step back a page
-      if (result.products.length === 0 && page > 1) {
-        updateParams({ page: page - 1 });
-        return;
-      }
-      setData(result);
-    } catch (err) {
-      setLoadError(getErrorMessage(err, 'Could not load products.'));
-    } finally {
-      setLoading(false);
-    }
+  // If the current page became empty (e.g. after deleting), step back a page
+  const pageIsEmpty = productsQuery.isSuccess && !productsQuery.isPlaceholderData && data.products.length === 0 && page > 1;
+  useEffect(() => {
+    if (pageIsEmpty) updateParams({ page: page - 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryKey]);
+  }, [pageIsEmpty]);
 
-  useEffect(() => {
-    loadProducts();
-  }, [loadProducts]);
+  // All categories (for the category filter). Shared cache key with the other admin pages that need the full list.
+  const categoriesQuery = useQuery({ queryKey: ['admin', 'categories', 'all'], queryFn: () => getCategories() });
+  const categories = useMemo(() => (categoriesQuery.data ? buildCategoryLabels(categoriesQuery.data) : NO_CATEGORIES), [categoriesQuery.data]);
 
-  useEffect(() => {
-    getCategories()
-      .then((list) => setCategories(buildCategoryLabels(list)))
-      .catch(() => setCategories([]));
-  }, []);
+  // Keeps the cached list in step after an action on one product (no extra request needed)
+  const replaceProductInList = (updated) =>
+    queryClient.setQueryData(['admin', 'products', query], (old) =>
+      old ? { ...old, products: old.products.map((p) => (p._id === updated._id ? updated : p)) } : old
+    );
 
   const handleFilterChange = (name, value) => {
     if (name === 'search') setSearchInput(value);
@@ -114,7 +113,8 @@ function AdminProducts() {
     setBusyId(product._id);
     try {
       const res = await setProductStatus(product._id, !product.isActive);
-      setData((d) => ({ ...d, products: d.products.map((p) => (p._id === product._id ? res.product : p)) }));
+      replaceProductInList(res.product);
+      refreshAfterAdminChange({ reloadThisPage: false }); // this list is already updated
       setNotice({ type: 'success', message: `"${product.name}" ${res.product.isActive ? 'activated' : 'deactivated'}.` });
     } catch (err) {
       setNotice({ type: 'error', message: getErrorMessage(err) });
@@ -130,7 +130,7 @@ function AdminProducts() {
       const res = await deleteProduct(toDelete._id);
       setNotice({ type: 'success', message: res.message });
       setToDelete(null);
-      loadProducts();
+      refreshAfterAdminChange(); // reload the product list (and mark other pages out of date)
     } catch (err) {
       setDeleteError(getErrorMessage(err, 'Could not delete the product.'));
     } finally {

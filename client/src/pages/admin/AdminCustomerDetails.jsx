@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import { OrderStatusBadge } from '../../components/store/OrderDetails.jsx';
 import { getAdminCustomer, getErrorMessage } from '../../services/api.js';
@@ -12,25 +12,12 @@ function AdminCustomerDetails() {
   const location = useLocation();
   const backTo = `/admin/customers${location.state?.back ? `?${location.state.back}` : ''}`;
 
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      setData(await getAdminCustomer(id));
-    } catch (err) {
-      setError(getErrorMessage(err, 'Customer not found'));
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  // Profile, purchase summary and order history via TanStack Query
+  const customerQuery = useQuery({ queryKey: ['admin', 'customer', id], queryFn: () => getAdminCustomer(id) });
+  const data = customerQuery.data || null;
+  const loading = customerQuery.isFetching;
+  const error = customerQuery.isError && !customerQuery.isFetching ? getErrorMessage(customerQuery.error, 'Customer not found') : '';
+  const load = () => customerQuery.refetch();
 
   if (loading && !data) {
     return (

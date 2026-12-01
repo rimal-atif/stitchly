@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import Notice from '../../components/admin/Notice.jsx';
 import ConfirmDialog from '../../components/admin/ConfirmDialog.jsx';
@@ -14,15 +15,22 @@ import {
   updateProductStock,
 } from '../../services/api.js';
 import { formatDate, formatPKR } from '../../utils/format.js';
+import { refreshAfterAdminChange } from '../../config/queryClient.js';
 
 function AdminProductDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [product, setProduct] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const queryClient = useQueryClient();
+  const productKey = ['admin', 'product', id];
+  const productQuery = useQuery({ queryKey: productKey, queryFn: () => getProduct(id) });
+  const product = productQuery.data || null;
+  const loading = productQuery.isPending;
+  const error = productQuery.isError ? getErrorMessage(productQuery.error, 'Could not load the product.') : '';
+  // After an action, update the cached product with the server's new values (no extra request)
+  const setProduct = (update) => queryClient.setQueryData(productKey, (p) => (p ? update(p) : p));
+
   const [activeImage, setActiveImage] = useState(0);
   const [notice, setNotice] = useState(location.state?.flash ? { type: 'success', message: location.state.flash } : null);
   const [stockInput, setStockInput] = useState('');
@@ -36,28 +44,24 @@ function AdminProductDetails() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Show the first image when a product is opened
+  const loadedId = product?._id;
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    getProduct(id)
-      .then((p) => {
-        if (cancelled) return;
-        setProduct(p);
-        setStockInput(String(p.stock));
-        setActiveImage(0);
-      })
-      .catch((err) => !cancelled && setError(getErrorMessage(err, 'Could not load the product.')))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
+    if (loadedId) setActiveImage(0);
+  }, [loadedId]);
+
+  // The stock box follows the stock saved on the server (on load and after every refresh)
+  const serverStock = product?.stock;
+  useEffect(() => {
+    if (serverStock !== undefined) setStockInput(String(serverStock));
+  }, [loadedId, serverStock]);
 
   const toggleActive = async () => {
     setBusy(true);
     try {
       const res = await setProductStatus(product._id, !product.isActive);
       setProduct((p) => ({ ...p, isActive: res.product.isActive }));
+      refreshAfterAdminChange({ reloadThisPage: false }); // lists reload when opened
       setNotice({ type: 'success', message: res.message });
     } catch (err) {
       setNotice({ type: 'error', message: getErrorMessage(err) });
@@ -78,6 +82,7 @@ function AdminProductDetails() {
     try {
       const res = await updateProductStock(product._id, value);
       setProduct((p) => ({ ...p, stock: res.product.stock }));
+      refreshAfterAdminChange({ reloadThisPage: false });
       setNotice({ type: 'success', message: `Stock updated to ${res.product.stock}.` });
     } catch (err) {
       setStockError(getErrorMessage(err));
@@ -91,7 +96,9 @@ function AdminProductDetails() {
     setDeleteError('');
     try {
       const res = await deleteProduct(product._id);
+      refreshAfterAdminChange({ reloadThisPage: false }); // the next page loads fresh data
       navigate('/admin/products', { state: { flash: res.message } });
+      queryClient.removeQueries({ queryKey: productKey }); // the deleted product is gone from the cache too
     } catch (err) {
       setDeleteError(getErrorMessage(err, 'Could not delete the product.'));
       setBusy(false);

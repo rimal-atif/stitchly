@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { refreshAfterAdminChange } from '../../config/queryClient.js';
 import Icon from '../../components/admin/Icon.jsx';
 import Modal from '../../components/admin/Modal.jsx';
 import Notice from '../../components/admin/Notice.jsx';
@@ -25,45 +27,62 @@ function AdminCategories() {
   const [status, setStatus] = useState('');
   const debouncedSearch = useDebounce(search, 350);
 
-  const [categories, setCategories] = useState([]); // filtered list shown in the table
-  const [allCategories, setAllCategories] = useState([]); // every category (for parent dropdown + labels)
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const queryClient = useQueryClient();
   const [notice, setNotice] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
 
-  const [viewing, setViewing] = useState(null);
-  const [viewLoading, setViewLoading] = useState(false);
+  const [viewingRow, setViewingRow] = useState(null); // the row whose details popup is open
 
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const params = {};
-      if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
-      if (status) params.status = status;
-      const [filtered, all] = await Promise.all([getCategories(params), getCategories()]);
-      const labelled = buildCategoryLabels(all);
-      const labels = Object.fromEntries(labelled.map((c) => [c._id, c.label]));
-      setAllCategories(labelled);
-      setCategories(filtered.map((c) => ({ ...c, label: labels[c._id] || c.name })).sort((a, b) => a.label.localeCompare(b.label)));
-    } catch (err) {
-      setLoadError(getErrorMessage(err, 'Could not load categories.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [debouncedSearch, status]);
+  // Every category (for the parent dropdown + "Parent › Child" labels) — shared cache key with other admin pages
+  const allQuery = useQuery({ queryKey: ['admin', 'categories', 'all'], queryFn: () => getCategories() });
 
+  // The filtered list shown in the table. Without filters it is the same list, so no second request is made.
+  const params = {};
+  if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+  if (status) params.status = status;
+  const isFilteredQuery = Object.keys(params).length > 0;
+  const filteredQuery = useQuery({
+    queryKey: isFilteredQuery ? ['admin', 'categories', params] : ['admin', 'categories', 'all'],
+    queryFn: () => getCategories(isFilteredQuery ? params : undefined),
+    placeholderData: keepPreviousData,
+  });
+
+  const allCategories = useMemo(() => (allQuery.data ? buildCategoryLabels(allQuery.data) : []), [allQuery.data]);
+  const categories = useMemo(() => {
+    const labels = Object.fromEntries(allCategories.map((c) => [c._id, c.label]));
+    return (filteredQuery.data || []).map((c) => ({ ...c, label: labels[c._id] || c.name })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [filteredQuery.data, allCategories]);
+  const loading = allQuery.isFetching || filteredQuery.isFetching;
+  const failedQuery = [allQuery, filteredQuery].find((q) => q.isError && !q.isFetching);
+  const loadError = failedQuery ? getErrorMessage(failedQuery.error, 'Could not load categories.') : '';
+  const load = () => {
+    allQuery.refetch();
+    if (isFilteredQuery) filteredQuery.refetch();
+  };
+
+  // Category details popup (with its products) — loaded only while the popup is open
+  const viewQuery = useQuery({
+    queryKey: ['admin', 'category', viewingRow?._id],
+    queryFn: () => getCategory(viewingRow._id),
+    enabled: Boolean(viewingRow),
+  });
+  const viewing = viewingRow ? viewQuery.data || { ...viewingRow, products: null, subcategories: null } : null;
+  const viewLoading = Boolean(viewingRow) && viewQuery.isPending;
+  const setViewing = (value) => setViewingRow(value);
   useEffect(() => {
-    load();
-  }, [load]);
+    if (viewingRow && viewQuery.isError) {
+      setNotice({ type: 'error', message: getErrorMessage(viewQuery.error) });
+      queryClient.removeQueries({ queryKey: ['admin', 'category', viewingRow._id] }); // try again fresh next time
+      setViewingRow(null);
+    }
+  }, [viewingRow, viewQuery.isError, viewQuery.error, queryClient]);
 
   const openCreate = () => {
     setEditing(null);
@@ -80,7 +99,7 @@ function AdminCategories() {
     setFormOpen(false);
     setNotice({ type: 'success', message: `"${res.category.name}" was ${editing ? 'updated' : 'created'}.` });
     setEditing(null);
-    load();
+    refreshAfterAdminChange();
   };
 
   const handleToggle = async (category) => {
@@ -88,7 +107,7 @@ function AdminCategories() {
     try {
       const res = await setCategoryStatus(category._id, !category.isActive);
       setNotice({ type: 'success', message: `"${category.name}" ${res.category.isActive ? 'activated' : 'deactivated'}.` });
-      load();
+      refreshAfterAdminChange();
     } catch (err) {
       setNotice({ type: 'error', message: getErrorMessage(err) });
     } finally {
@@ -96,18 +115,7 @@ function AdminCategories() {
     }
   };
 
-  const openView = async (category) => {
-    setViewing({ ...category, products: null, subcategories: null });
-    setViewLoading(true);
-    try {
-      setViewing(await getCategory(category._id));
-    } catch (err) {
-      setNotice({ type: 'error', message: getErrorMessage(err) });
-      setViewing(null);
-    } finally {
-      setViewLoading(false);
-    }
-  };
+  const openView = (category) => setViewingRow(category);
 
   const confirmDelete = async () => {
     setDeleting(true);
@@ -116,7 +124,7 @@ function AdminCategories() {
       const res = await deleteCategory(toDelete._id);
       setNotice({ type: 'success', message: res.message });
       setToDelete(null);
-      load();
+      refreshAfterAdminChange();
     } catch (err) {
       setDeleteError(getErrorMessage(err, 'Could not delete the category.'));
     } finally {

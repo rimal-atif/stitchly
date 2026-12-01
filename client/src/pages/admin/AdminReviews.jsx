@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { refreshAfterAdminChange } from '../../config/queryClient.js';
 import Icon from '../../components/admin/Icon.jsx';
 import Notice from '../../components/admin/Notice.jsx';
 import ConfirmDialog from '../../components/admin/ConfirmDialog.jsx';
@@ -11,6 +13,8 @@ import { deleteAdminReview, getAdminReviews, getErrorMessage, getReviewedProduct
 import { formatDate } from '../../utils/format.js';
 
 const PAGE_SIZE = 10;
+const EMPTY_LIST = { reviews: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE }, counts: { approved: 0, hidden: 0 } };
+const NO_PRODUCTS = [];
 
 // /admin/reviews — moderate customer reviews
 function AdminReviews() {
@@ -21,49 +25,37 @@ function AdminReviews() {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
 
-  const [data, setData] = useState({ reviews: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE }, counts: { approved: 0, hidden: 0 } });
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [notice, setNotice] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const params = { page, limit: PAGE_SIZE };
-      if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
-      if (product) params.product = product;
-      if (rating) params.rating = rating;
-      if (status) params.status = status;
-      const result = await getAdminReviews(params);
-      if (result.reviews.length === 0 && page > 1) {
-        setPage(page - 1);
-        return;
-      }
-      setData(result);
-    } catch (err) {
-      setError(getErrorMessage(err, 'Could not load reviews.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [debouncedSearch, product, rating, status, page]);
+  // Review list via TanStack Query — every filter and the page are part of the query key
+  const params = { page, limit: PAGE_SIZE };
+  if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+  if (product) params.product = product;
+  if (rating) params.rating = rating;
+  if (status) params.status = status;
+  const reviewsQuery = useQuery({
+    queryKey: ['admin', 'reviews', params],
+    queryFn: () => getAdminReviews(params),
+    placeholderData: keepPreviousData,
+  });
+  const data = reviewsQuery.data || EMPTY_LIST;
+  const loading = reviewsQuery.isFetching;
+  const error = reviewsQuery.isError && !reviewsQuery.isFetching ? getErrorMessage(reviewsQuery.error, 'Could not load reviews.') : '';
+  const load = () => reviewsQuery.refetch();
 
+  // If the current page became empty (e.g. after deleting), step back a page
+  const pageIsEmpty = reviewsQuery.isSuccess && !reviewsQuery.isPlaceholderData && data.reviews.length === 0 && page > 1;
   useEffect(() => {
-    load();
-  }, [load]);
+    if (pageIsEmpty) setPage((p) => Math.max(1, p - 1));
+  }, [pageIsEmpty]);
 
-  // Product filter options (only products that have reviews)
-  const loadProducts = useCallback(() => {
-    getReviewedProducts()
-      .then(setProducts)
-      .catch(() => setProducts([]));
-  }, []);
-  useEffect(loadProducts, [loadProducts]);
+  // Product filter options (only products that have reviews); a failure just leaves the list empty
+  const productsQuery = useQuery({ queryKey: ['admin', 'reviewed-products'], queryFn: getReviewedProducts });
+  const products = productsQuery.data || NO_PRODUCTS;
 
   // Any filter change goes back to page 1
   const changeFilter = (setter) => (e) => {
@@ -76,7 +68,7 @@ function AdminReviews() {
     try {
       const res = await setReviewStatus(review._id, !review.isApproved);
       setNotice({ type: 'success', message: res.message });
-      load();
+      refreshAfterAdminChange(); // reload this list (and mark ratings elsewhere out of date)
     } catch (err) {
       setNotice({ type: 'error', message: getErrorMessage(err) });
     } finally {
@@ -91,8 +83,7 @@ function AdminReviews() {
       const res = await deleteAdminReview(toDelete._id);
       setNotice({ type: 'success', message: res.message });
       setToDelete(null);
-      load();
-      loadProducts();
+      refreshAfterAdminChange(); // reloads the list and the product filter options
     } catch (err) {
       setDeleteError(getErrorMessage(err, 'Could not delete the review.'));
     } finally {

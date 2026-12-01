@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import Pagination from '../../components/admin/Pagination.jsx';
 import useDebounce from '../../hooks/useDebounce.js';
@@ -9,6 +10,7 @@ import { formatDate, formatPKR } from '../../utils/format.js';
 
 const PAGE_SIZE = 10;
 const DEFAULTS = { sort: 'newest' };
+const EMPTY_LIST = { customers: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE } };
 
 const SORTS = [
   { value: 'newest', label: 'Newest first' },
@@ -26,41 +28,29 @@ function AdminCustomers() {
   const [search, setSearch] = useState(params.get('search') || '');
   const debouncedSearch = useDebounce(search, 400);
 
-  const [data, setData] = useState({ customers: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE } });
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
   useEffect(() => {
     if ((params.get('search') || '') !== debouncedSearch.trim()) setFilters({ search: debouncedSearch.trim() });
   }, [debouncedSearch, params, setFilters]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const query = { page, limit: PAGE_SIZE, sort };
-      const term = params.get('search');
-      if (term) query.search = term;
-      if (orders) query.orders = orders;
-      setData(await getAdminCustomers(query));
-    } catch (err) {
-      setError(getErrorMessage(err, 'Could not load customers.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, sort, orders, params]);
+  // Customer list via TanStack Query — URL filters and page make up the query key
+  const query = { page, limit: PAGE_SIZE, sort };
+  const term = params.get('search');
+  if (term) query.search = term;
+  if (orders) query.orders = orders;
+  const customersQuery = useQuery({
+    queryKey: ['admin', 'customers', query],
+    queryFn: () => getAdminCustomers(query),
+    placeholderData: keepPreviousData,
+  });
+  const data = customersQuery.data || EMPTY_LIST;
+  const loading = customersQuery.isFetching;
+  const error = customersQuery.isError && !customersQuery.isFetching ? getErrorMessage(customersQuery.error, 'Could not load customers.') : '';
+  const load = () => customersQuery.refetch();
 
-  const loadStats = useCallback(() => {
-    getAdminCustomerStats()
-      .then(setStats)
-      .catch(() => setStats(null));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-  useEffect(loadStats, [loadStats]);
+  // Summary cards (a failure just leaves the placeholders, as before)
+  const statsQuery = useQuery({ queryKey: ['admin', 'customer-stats'], queryFn: getAdminCustomerStats });
+  const stats = statsQuery.data || null;
+  const loadStats = () => statsQuery.refetch();
 
   const isFiltered = Boolean(params.get('search') || orders);
   const resetFilters = () => {

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { refreshAfterAdminChange } from '../../config/queryClient.js';
 import Icon from '../../components/admin/Icon.jsx';
 import Modal from '../../components/admin/Modal.jsx';
 import Notice from '../../components/admin/Notice.jsx';
@@ -61,9 +63,14 @@ function AdminOrderDetails() {
   const location = useLocation();
   const backTo = `/admin/orders${location.state?.back ? `?${location.state.back}` : ''}`;
 
-  const [order, setOrder] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  // The order via TanStack Query
+  const queryClient = useQueryClient();
+  const orderKey = ['admin', 'order', id];
+  const orderQuery = useQuery({ queryKey: orderKey, queryFn: () => getAdminOrder(id) });
+  const order = orderQuery.data || null;
+  const loading = orderQuery.isFetching;
+  const error = orderQuery.isError && !orderQuery.isFetching ? getErrorMessage(orderQuery.error, 'Order not found') : '';
+  const load = () => orderQuery.refetch();
   const [notice, setNotice] = useState(null);
 
   // Status change dialog
@@ -81,26 +88,19 @@ function AdminOrderDetails() {
   const [savingShipping, setSavingShipping] = useState(false);
   const [restocking, setRestocking] = useState(false);
 
-  const applyOrder = (o) => {
-    setOrder(o);
-    setShipping({ ...EMPTY_SHIPPING, ...(o.shipping || {}) });
-  };
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      applyOrder(await getAdminOrder(id));
-    } catch (err) {
-      setError(getErrorMessage(err, 'Order not found'));
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
+  // The shipping form is refilled from the server copy whenever a new copy of the order arrives
+  // (page load, a "someone else changed it" reload, or the order returned after an action)
   useEffect(() => {
-    load();
-  }, [load]);
+    if (order) setShipping({ ...EMPTY_SHIPPING, ...(order.shipping || {}) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderQuery.dataUpdatedAt]);
+
+  // After an action the server sends back the updated order: store it in the cache (no extra request)
+  // and mark the orders list, statistics and customer pages as out of date.
+  const applyOrder = (o) => {
+    queryClient.setQueryData(orderKey, o);
+    refreshAfterAdminChange({ reloadThisPage: false });
+  };
 
   const openDialog = (status) => {
     setTarget(status);

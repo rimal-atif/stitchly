@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import Pagination from '../../components/admin/Pagination.jsx';
 import { OrderStatusBadge } from '../../components/store/OrderDetails.jsx';
@@ -9,6 +10,7 @@ import { ORDER_STATUSES } from '../../config/orderStatus.js';
 import { formatDateTime, formatPKR } from '../../utils/format.js';
 
 const PAGE_SIZE = 10;
+const EMPTY_LIST = { orders: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE } };
 
 // Summary cards — clicking one filters the table by that status
 const STAT_CARDS = [
@@ -34,12 +36,6 @@ function AdminOrders() {
   const [search, setSearch] = useState(params.get('search') || '');
   const debouncedSearch = useDebounce(search, 400);
 
-  const [data, setData] = useState({ orders: [], pagination: { page: 1, pages: 1, total: 0, limit: PAGE_SIZE } });
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [statsError, setStatsError] = useState('');
-
   // Update one or more URL filters (any filter change returns to page 1)
   const setFilters = useCallback(
     (changes, keepPage = false) => {
@@ -62,43 +58,32 @@ function AdminOrders() {
     if ((params.get('search') || '') !== debouncedSearch.trim()) setFilters({ search: debouncedSearch.trim() });
   }, [debouncedSearch, params, setFilters]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const query = { page, limit: PAGE_SIZE, sort };
-      const term = params.get('search');
-      if (term) query.search = term;
-      if (status) query.status = status;
-      if (from) query.from = from;
-      if (to) query.to = to;
-      setData(await getAdminOrders(query));
-    } catch (err) {
-      setError(getErrorMessage(err, 'Could not load orders.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, sort, status, from, to, params]);
+  // Orders list via TanStack Query — the URL filters and page make up the query key
+  const query = { page, limit: PAGE_SIZE, sort };
+  const term = params.get('search');
+  if (term) query.search = term;
+  if (status) query.status = status;
+  if (from) query.from = from;
+  if (to) query.to = to;
+  const ordersQuery = useQuery({
+    queryKey: ['admin', 'orders', query],
+    queryFn: () => getAdminOrders(query),
+    placeholderData: keepPreviousData,
+  });
+  const data = ordersQuery.data || EMPTY_LIST;
+  const loading = ordersQuery.isFetching;
+  const error = ordersQuery.isError && !ordersQuery.isFetching ? getErrorMessage(ordersQuery.error, 'Could not load orders.') : '';
+  const load = () => ordersQuery.refetch();
 
-  const loadStats = useCallback(async () => {
-    setStatsError('');
-    try {
-      setStats(await getAdminOrderStats());
-    } catch (err) {
-      setStatsError(getErrorMessage(err, 'Could not load order statistics.'));
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-  useEffect(() => {
-    loadStats();
-  }, [loadStats]);
+  // Summary numbers (sales + count per status)
+  const statsQuery = useQuery({ queryKey: ['admin', 'order-stats'], queryFn: getAdminOrderStats });
+  const stats = statsQuery.data || null;
+  const statsError =
+    statsQuery.isError && !statsQuery.isFetching ? getErrorMessage(statsQuery.error, 'Could not load order statistics.') : '';
 
   const refresh = () => {
-    load();
-    loadStats();
+    ordersQuery.refetch();
+    statsQuery.refetch();
   };
 
   const isFiltered = Boolean(params.get('search') || status || from || to);

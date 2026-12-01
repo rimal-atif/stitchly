@@ -7,6 +7,7 @@ import NotFound from './pages/NotFound.jsx';
 import AdminLogin from './pages/admin/AdminLogin.jsx';
 import AdminDashboard from './pages/admin/AdminDashboard.jsx';
 import AdminProducts from './pages/admin/AdminProducts.jsx';
+import AdminProductEditor from './pages/admin/AdminProductEditor.jsx';
 import AdminCategories from './pages/admin/AdminCategories.jsx';
 
 function App() {
@@ -21,6 +22,8 @@ function App() {
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboard />} />
           <Route path="products" element={<AdminProducts />} />
+          <Route path="products/new" element={<AdminProductEditor />} />
+          <Route path="products/:id/edit" element={<AdminProductEditor />} />
           <Route path="categories" element={<AdminCategories />} />
         </Route>
       </Route>

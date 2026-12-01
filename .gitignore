@@ -1,0 +1,55 @@
+# ---------- Dependencies ----------
+node_modules/
+
+# ---------- Environment variables / secrets (never commit real values) ----------
+# Every .env file is ignored; only the *.example templates (placeholder values) are committed.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+*creds*.json
+
+# ---------- Build output / caches ----------
+dist/
+build/
+coverage/
+.vite/
+.eslintcache
+*.tsbuildinfo
+
+# ---------- Logs ----------
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------- Temporary files ----------
+tmp/
+temp/
+*.tmp
+*.bak
+
+# ---------- Database dumps / private data ----------
+dump/
+*.bson
+*.archive
+
+# ---------- Uploaded images (user content, not source code) ----------
+# Demo placeholder images are recreated with:  npm run seed:demo  (in /server)
+server/uploads/
+
+# ---------- OS / editor / local tool files ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+.claude/

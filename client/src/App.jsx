@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import MainLayout from './layouts/MainLayout.jsx';
 import AdminLayout from './layouts/AdminLayout.jsx';
 import AdminRoute from './components/AdminRoute.jsx';
+import CustomerRoute from './components/CustomerRoute.jsx';
 // Storefront
 import Home from './pages/Home.jsx';
 import Shop from './pages/Shop.jsx';
@@ -10,6 +11,7 @@ import ProductDetails from './pages/ProductDetails.jsx';
 import About from './pages/About.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
+import Account from './pages/Account.jsx';
 import NotFound from './pages/NotFound.jsx';
 // Admin
 import AdminLogin from './pages/admin/AdminLogin.jsx';
@@ -31,6 +33,9 @@ function App() {
         <Route path="/about" element={<About />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route element={<CustomerRoute />}>
+          <Route path="/account" element={<Account />} />
+        </Route>
         <Route path="*" element={<NotFound />} />
       </Route>
 

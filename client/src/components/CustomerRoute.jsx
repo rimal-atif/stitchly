@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext.jsx';
  * Guests → /login (and back here afterwards). Admins → their dashboard, never the shopper account.
  */
 function CustomerRoute() {
-  const { status, isCustomer, isAdmin } = useAuth();
+  const { status, isCustomer, isAdmin, retrying, retrySession } = useAuth();
   const location = useLocation();
 
   if (status === 'checking') {
@@ -14,6 +14,18 @@ function CustomerRoute() {
       <div className="page-loading" role="status">
         <span className="admin-spinner" />
         <p>Loading your account…</p>
+      </div>
+    );
+  }
+
+  // A saved login exists but the server cannot be reached: keep the login, show nothing private yet
+  if (status === 'unavailable') {
+    return (
+      <div className="page-loading" role="alert">
+        <p>We can't reach the server right now, so your account can't be loaded yet.</p>
+        <button type="button" className="btn btn--ghost" onClick={retrySession} disabled={retrying}>
+          {retrying ? 'Trying again…' : 'Try again'}
+        </button>
       </div>
     );
   }

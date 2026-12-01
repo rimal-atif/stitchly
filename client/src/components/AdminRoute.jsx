@@ -7,7 +7,7 @@ import { clearAdminQueries } from '../config/queryClient.js';
  * Wraps admin pages. Guests are sent to /admin/login; signed-in customers back to the storefront.
  */
 function AdminRoute() {
-  const { status, isAdmin, isCustomer } = useAuth();
+  const { status, isAdmin, isCustomer, retrying, retrySession } = useAuth();
   const location = useLocation();
 
   // If the admin session ends while an admin page is open (e.g. the token expired),
@@ -22,6 +22,18 @@ function AdminRoute() {
       <div className="admin-loading" role="status">
         <span className="admin-spinner" />
         <p>Verifying your session…</p>
+      </div>
+    );
+  }
+
+  // A saved login exists but the server cannot be reached: keep the login, show no admin data yet
+  if (status === 'unavailable') {
+    return (
+      <div className="admin-loading" role="alert">
+        <p>We can't reach the server right now, so your session can't be verified yet.</p>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={retrySession} disabled={retrying}>
+          {retrying ? 'Trying again…' : 'Try again'}
+        </button>
       </div>
     );
   }

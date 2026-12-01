@@ -52,3 +52,16 @@ queryClient.setQueryDefaults(['customer'], { staleTime: 0 });
  */
 export const clearOtherCustomerData = (currentUserId) =>
   queryClient.removeQueries({ predicate: (q) => q.queryKey[0] === 'customer' && q.queryKey[1] !== currentUserId });
+
+// ---------- Session ----------
+/**
+ * Removes everything that belongs to the signed-in person: the session check (['auth']),
+ * their bag and wishlist (['customer']) and admin data (['admin']). Public shop data (['store'])
+ * is kept. Called on logout, automatic logout (401), and before switching to another account.
+ * Safe to call more than once.
+ */
+export const clearSessionData = () => {
+  queryClient.removeQueries({ queryKey: ['auth'] });
+  queryClient.removeQueries({ queryKey: ['customer'] });
+  queryClient.removeQueries({ queryKey: ['admin'] });
+};

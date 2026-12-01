@@ -155,6 +155,11 @@ export const updateCartItemRequest = async (itemId, quantity) => (await api.patc
 export const removeCartItemRequest = async (itemId) => (await api.delete(`/cart/${itemId}`)).data;
 export const clearCartRequest = async () => (await api.delete('/cart')).data;
 
+// ---- Orders (customers only) ----
+export const placeOrderRequest = async (checkout) => (await api.post('/orders', checkout, { timeout: 20000 })).data;
+export const getMyOrders = async (params = {}) => (await api.get('/orders/my-orders', { params })).data;
+export const getMyOrder = async (orderId) => (await api.get(`/orders/${orderId}`)).data.order;
+
 // ---- Admin: dashboard ----
 export const getDashboardStats = async () => {
   const { data } = await api.get('/admin/dashboard/stats');

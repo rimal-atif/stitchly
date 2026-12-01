@@ -196,6 +196,11 @@ export const getInventory = async (params = {}) => (await api.get('/admin/invent
 export const updateInventoryStockRequest = async (id, stock, expectedStock) =>
   (await api.patch(`/admin/inventory/${id}/stock`, { stock, expectedStock })).data;
 
+// ---- Admin: customers ----
+export const getAdminCustomers = async (params = {}) => (await api.get('/admin/customers', { params })).data; // { customers, pagination }
+export const getAdminCustomerStats = async () => (await api.get('/admin/customers/stats')).data.stats;
+export const getAdminCustomer = async (id) => (await api.get(`/admin/customers/${id}`)).data; // { customer, summary, orders }
+
 // ---- Admin: dashboard ----
 export const getDashboardStats = async () => {
   const { data } = await api.get('/admin/dashboard/stats');

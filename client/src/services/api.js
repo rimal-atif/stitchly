@@ -160,6 +160,27 @@ export const placeOrderRequest = async (checkout) => (await api.post('/orders', 
 export const getMyOrders = async (params = {}) => (await api.get('/orders/my-orders', { params })).data;
 export const getMyOrder = async (orderId) => (await api.get(`/orders/${orderId}`)).data.order;
 
+// ---- Admin: reviews ----
+export const getAdminReviews = async (params = {}) => {
+  const { data } = await api.get('/admin/reviews', { params });
+  return data; // { reviews, pagination, counts }
+};
+
+export const getReviewedProducts = async () => {
+  const { data } = await api.get('/admin/reviews/products');
+  return data.products;
+};
+
+export const setReviewStatus = async (id, isApproved) => {
+  const { data } = await api.patch(`/admin/reviews/${id}/status`, { isApproved });
+  return data;
+};
+
+export const deleteAdminReview = async (id) => {
+  const { data } = await api.delete(`/admin/reviews/${id}`);
+  return data;
+};
+
 // ---- Admin: dashboard ----
 export const getDashboardStats = async () => {
   const { data } = await api.get('/admin/dashboard/stats');

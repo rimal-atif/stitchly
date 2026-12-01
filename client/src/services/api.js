@@ -181,6 +181,15 @@ export const deleteAdminReview = async (id) => {
   return data;
 };
 
+// ---- Admin: orders (Phase 7) ----
+export const getAdminOrders = async (params = {}) => (await api.get('/admin/orders', { params })).data; // { orders, pagination }
+export const getAdminOrderStats = async () => (await api.get('/admin/orders/stats')).data.stats;
+export const getAdminOrder = async (id) => (await api.get(`/admin/orders/${id}`)).data.order;
+// body: { status, note?, cancelReason?, shipping? } → { message, order }
+export const updateOrderStatusRequest = async (id, body) => (await api.patch(`/admin/orders/${id}/status`, body)).data;
+export const updateOrderShippingRequest = async (id, shipping) => (await api.patch(`/admin/orders/${id}/shipping`, shipping)).data;
+export const retryOrderRestockRequest = async (id) => (await api.post(`/admin/orders/${id}/restock`)).data;
+
 // ---- Admin: dashboard ----
 export const getDashboardStats = async () => {
   const { data } = await api.get('/admin/dashboard/stats');

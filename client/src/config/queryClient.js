@@ -29,12 +29,14 @@ queryClient.setQueryDefaults(['admin'], { staleTime: 0 });
 export const clearAdminQueries = () => queryClient.removeQueries({ queryKey: ['admin'] });
 
 /**
- * Call after an admin action changed data (create, edit, delete, status, stock, review moderation).
- * - Admin data on the current page reloads now (unless the page already updated itself:
- *   pass { reloadThisPage: false }); other admin pages reload when they are opened.
- * - Storefront data (shop, product pages) is marked out of date so customers' pages reload it next time.
+ * Marks some admin data as out of date after an action changed it (used by hooks/useAdminMutations.js).
+ * `areas` are the second part of the admin query keys, e.g. ['products', 'inventory'] for
+ * ['admin', 'products', …] and ['admin', 'inventory', …]. Lists currently on screen reload now;
+ * the others reload when their page is opened.
  */
-export const refreshAfterAdminChange = ({ reloadThisPage = true } = {}) => {
-  queryClient.invalidateQueries({ queryKey: ['admin'], refetchType: reloadThisPage ? 'active' : 'none' });
-  queryClient.invalidateQueries({ queryKey: ['store'], refetchType: 'none' });
+export const invalidateAdmin = (areas) => {
+  areas.forEach((area) => queryClient.invalidateQueries({ queryKey: ['admin', area] }));
 };
+
+// Storefront data (shop, product pages) reloads the next time a customer page needs it
+export const markStoreStale = () => queryClient.invalidateQueries({ queryKey: ['store'], refetchType: 'none' });

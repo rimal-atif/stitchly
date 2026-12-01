@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import Notice from '../../components/admin/Notice.jsx';
 import ConfirmDialog from '../../components/admin/ConfirmDialog.jsx';
@@ -8,9 +8,9 @@ import ProductFilters from '../../components/admin/ProductFilters.jsx';
 import ProductTable from '../../components/admin/ProductTable.jsx';
 import Pagination from '../../components/admin/Pagination.jsx';
 import useDebounce from '../../hooks/useDebounce.js';
-import { deleteProduct, getCategories, getErrorMessage, getProducts, setProductStatus } from '../../services/api.js';
+import { useDeleteProductMutation, useProductStatusMutation } from '../../hooks/useAdminMutations.js';
+import { getCategories, getErrorMessage, getProducts } from '../../services/api.js';
 import { buildCategoryLabels } from '../../utils/format.js';
-import { refreshAfterAdminChange } from '../../config/queryClient.js';
 
 const PAGE_SIZE = 10;
 const FILTER_KEYS = ['search', 'category', 'status', 'stock', 'sort'];
@@ -35,12 +35,15 @@ function AdminProducts() {
   const [searchInput, setSearchInput] = useState(filters.search);
   const debouncedSearch = useDebounce(searchInput, 400);
 
-  const queryClient = useQueryClient();
   const [notice, setNotice] = useState(location.state?.flash ? { type: 'success', message: location.state.flash } : null);
-  const [busyId, setBusyId] = useState(null);
   const [toDelete, setToDelete] = useState(null);
-  const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+
+  // Actions (TanStack Query mutations — they also keep the cached lists correct)
+  const statusMutation = useProductStatusMutation();
+  const deleteMutation = useDeleteProductMutation();
+  const busyId = statusMutation.isPending ? statusMutation.variables?._id : null; // row whose toggle is running
+  const deleting = deleteMutation.isPending;
 
   // Clear the one-time flash message from history so it doesn't reappear on refresh
   useEffect(() => {
@@ -93,12 +96,6 @@ function AdminProducts() {
   const categoriesQuery = useQuery({ queryKey: ['admin', 'categories', 'all'], queryFn: () => getCategories() });
   const categories = useMemo(() => (categoriesQuery.data ? buildCategoryLabels(categoriesQuery.data) : NO_CATEGORIES), [categoriesQuery.data]);
 
-  // Keeps the cached list in step after an action on one product (no extra request needed)
-  const replaceProductInList = (updated) =>
-    queryClient.setQueryData(['admin', 'products', query], (old) =>
-      old ? { ...old, products: old.products.map((p) => (p._id === updated._id ? updated : p)) } : old
-    );
-
   const handleFilterChange = (name, value) => {
     if (name === 'search') setSearchInput(value);
     else updateParams({ [name]: value, page: 1 });
@@ -109,33 +106,27 @@ function AdminProducts() {
     setParams({}, { replace: true });
   };
 
-  const handleToggleActive = async (product) => {
-    setBusyId(product._id);
-    try {
-      const res = await setProductStatus(product._id, !product.isActive);
-      replaceProductInList(res.product);
-      refreshAfterAdminChange({ reloadThisPage: false }); // this list is already updated
-      setNotice({ type: 'success', message: `"${product.name}" ${res.product.isActive ? 'activated' : 'deactivated'}.` });
-    } catch (err) {
-      setNotice({ type: 'error', message: getErrorMessage(err) });
-    } finally {
-      setBusyId(null);
-    }
+  // The row is updated in the cache from the server's answer (see useProductStatusMutation)
+  const handleToggleActive = (product) => {
+    if (statusMutation.isPending) return; // (the mutation itself also ignores repeat clicks)
+    statusMutation.mutate(product, {
+      onSuccess: (res) =>
+        setNotice({ type: 'success', message: `"${product.name}" ${res.product.isActive ? 'activated' : 'deactivated'}.` }),
+      onError: (err) => setNotice({ type: 'error', message: getErrorMessage(err) }),
+    });
   };
 
-  const confirmDelete = async () => {
-    setDeleting(true);
+  // On success the product list reloads (see useDeleteProductMutation)
+  const confirmDelete = () => {
+    if (deleteMutation.isPending) return;
     setDeleteError('');
-    try {
-      const res = await deleteProduct(toDelete._id);
-      setNotice({ type: 'success', message: res.message });
-      setToDelete(null);
-      refreshAfterAdminChange(); // reload the product list (and mark other pages out of date)
-    } catch (err) {
-      setDeleteError(getErrorMessage(err, 'Could not delete the product.'));
-    } finally {
-      setDeleting(false);
-    }
+    deleteMutation.mutate(toDelete, {
+      onSuccess: (res) => {
+        setNotice({ type: 'success', message: res.message });
+        setToDelete(null);
+      },
+      onError: (err) => setDeleteError(getErrorMessage(err, 'Could not delete the product.')),
+    });
   };
 
   const isFiltered = useMemo(

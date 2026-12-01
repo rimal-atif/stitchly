@@ -243,3 +243,41 @@ All filtering happens in the backend (`GET /api/store/products`); Phase 4 behavi
 
 **Filter UX:** every active filter appears as a removable chip above the results ("“sharara” ×", "Rs 15,000 – Rs 25,000 ×"…), plus **Clear all** (keeps the chosen sort). All filters live in the URL (`/shop?category=…&minPrice=15000&sort=rating`), so they survive refreshes and can be shared. On mobile the filters open in a slide-in drawer with a "Show N results" button.
 
+## 9a. Shopping bag, checkout & orders (Phase 6)
+
+### Persistent cart
+
+- **Model:** `Cart { customer (unique), items: [{ product, size, color, quantity, priceWhenAdded }] }` — one cart per customer, stored in MongoDB, so it survives refreshes, closing the browser and logging out/in. Prices are **never** stored as trusted values: every response re-reads the products. `priceWhenAdded` is only used to show "Price dropped/increased from Rs …".
+- **Variants:** the same product with a different size or colour is a separate line; adding the exact same variant again increases its quantity (size/colour matching ignores letter case).
+- **Server-side checks on every add/update:** product exists, is active and in a visible category; size and colour are real options of the product (required when the product has them); quantity is a whole number 1–10 per line; the **total across all variants of a product never exceeds its stock**; out-of-stock products cannot be added. Prices, ids, quantities or stock sent by the browser are never trusted.
+- **Live warnings:** each `GET /api/cart` checks every line again. Lines whose product was deactivated/removed, whose size/colour is no longer offered, that are out of stock or exceed the remaining stock are flagged with a clear message, excluded from the subtotal, and **checkout is blocked until they are fixed**. Deleting a product removes it from every cart.
+- **Delivery:** flat `DELIVERY_FEE` (Rs 250), free from `FREE_DELIVERY_THRESHOLD` (Rs 10,000). All totals are calculated on the server.
+
+### Bag page (`/cart`)
+
+Images, names (linked), size and colour, unit price (with price-change notes), − / + quantity controls limited by stock, line totals, remove, clear bag (with confirmation), continue shopping, subtotal / delivery / total box with a "free delivery" hint, Proceed to checkout (disabled while items need attention), and an empty state. The navbar shows a **bag icon with the live item count** (also on mobile), updated instantly through `CartContext`.
+
+### Checkout (`/checkout`)
+
+- Customers only; guests are redirected to login and returned to checkout.
+- Delivery form prefilled from the profile and editable for this order: full name, Pakistani mobile number (`03XX XXXXXXX` / `+92 3XX…`, normalised to `03XXXXXXXXX`), email, complete address, city, province, postal code, optional delivery instructions — validated on both sides.
+- Order summary (items, size, colour, quantity, unit price, line totals, subtotal, delivery, total) from the server.
+- **Payment: Cash on Delivery only**, clearly explained ("Pay in cash when your order is delivered").
+- The browser sends the total it showed (`expectedTotal`); if prices changed in the meantime the server refuses with "Prices in your bag have changed…" and the page shows the new total — the customer never pays a price they did not see. The value is only compared, never used.
+
+### Order placement (`POST /api/orders`)
+
+1. Authenticated customer only. 2. Delivery details validated. 3–6. The cart is re-checked against MongoDB (active, visible, options, stock — all variants of a product combined). 7–9. Unit prices, subtotal, delivery fee and total are calculated from MongoDB. 10–11. The order is created with a **snapshot** of each item (name, image, price, size, colour, quantity, line total) and a readable **order number** (`STL-YYMMDD-XXXXX`). 12. Stock is deducted. 13. The cart is cleared only after the order is saved. 14. The order is returned.
+
+**Stock safety:** stock is deducted with a conditional atomic update — `updateOne({ _id, isActive: true, stock: { $gte: qty } }, { $inc: { stock: -qty } })` — so two customers can never both buy the last item.
+
+**All-or-nothing:** if MongoDB runs as a replica set, stock deduction, order creation and cart clearing happen in **one transaction**. The local MongoDB in this project is a standalone server (checked: version 9.0.2, no replica set), where transactions are not available, so the code automatically uses **compensation**: if any product cannot be deducted (or the order cannot be saved), every unit already deducted is added back, no order is kept, the cart is left untouched and the customer gets a clear 409 message. Inventory failures are never ignored.
+
+**Statuses:** new orders are `Pending` with payment `Pending`. The existing order model (Phase 2) defines `Pending → Confirmed → Preparing → Shipped → Delivered` plus `Cancelled`; "Preparing" plays the role of "Processing". Admin order processing is Phase 7.
+
+### Confirmation & my orders
+
+- `/order-success/:orderId` — success message, order number, date, items, delivery address, Cash on Delivery, total payable, status, "View my orders" and "Continue shopping". The server only returns orders that belong to the logged-in customer (another customer gets "Order not found").
+- `/my-orders` — order number, date, item count, payment method, status badge and total (newest first, paginated); `/my-orders/:orderId` shows the full details.
+- The account page links to My orders, Wishlist and Shopping bag.
+

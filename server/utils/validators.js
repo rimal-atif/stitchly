@@ -102,6 +102,63 @@ export const validateReviewInput = (body = {}, { min = 10, max = 1000 } = {}) =>
   return { errors, data: { rating, comment } };
 };
 
+// ---------- Checkout ----------
+// Pakistani mobile number: 03XXXXXXXXX, +923XXXXXXXXX or 00923XXXXXXXXX (spaces/dashes allowed)
+export const normalizePakistaniMobile = (value = '') => {
+  const digits = String(value).replace(/[\s-]/g, '');
+  const match = digits.match(/^(?:\+92|0092|0)(3\d{9})$/);
+  return match ? `0${match[1]}` : null; // stored as 03XXXXXXXXX
+};
+
+export const validateCheckoutInput = (body = {}) => {
+  const errors = {};
+  const a = body.deliveryAddress && typeof body.deliveryAddress === 'object' ? body.deliveryAddress : {};
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+
+  const data = {
+    deliveryAddress: {
+      fullName: str(a.fullName),
+      phone: str(a.phone),
+      email: str(a.email).toLowerCase(),
+      street: str(a.street),
+      city: str(a.city),
+      province: str(a.province),
+      postalCode: str(a.postalCode),
+    },
+    customerNotes: str(body.customerNotes),
+    paymentMethod: str(body.paymentMethod) || 'Cash on Delivery',
+  };
+  const d = data.deliveryAddress;
+
+  if (!d.fullName) errors.fullName = 'Full name is required';
+  else if (d.fullName.length < 2 || d.fullName.length > 80) errors.fullName = 'Name must be 2–80 characters';
+
+  if (!d.phone) errors.phone = 'Phone number is required';
+  else {
+    const phone = normalizePakistaniMobile(d.phone);
+    if (!phone) errors.phone = 'Enter a valid Pakistani mobile number, e.g. 0300 1234567';
+    else d.phone = phone;
+  }
+
+  if (!d.email) errors.email = 'Email is required';
+  else if (!isValidEmail(d.email)) errors.email = 'Please enter a valid email address';
+
+  if (!d.street) errors.street = 'Delivery address is required';
+  else if (d.street.length < 5) errors.street = 'Please enter your complete address (house, street, area)';
+  else if (d.street.length > 250) errors.street = 'Address cannot exceed 250 characters';
+
+  if (!d.city) errors.city = 'City is required';
+  else if (d.city.length > 60) errors.city = 'City cannot exceed 60 characters';
+
+  if (d.province.length > 60) errors.province = 'Province cannot exceed 60 characters';
+  if (d.postalCode && !/^\d{4,10}$/.test(d.postalCode)) errors.postalCode = 'Postal code should contain digits only';
+  if (data.customerNotes.length > 500) errors.customerNotes = 'Instructions cannot exceed 500 characters';
+
+  if (data.paymentMethod !== 'Cash on Delivery') errors.paymentMethod = 'Only Cash on Delivery is available';
+
+  return { errors, data };
+};
+
 // ---------- Shared helpers for form data ----------
 // Multipart forms send everything as strings, so these helpers accept both strings and real values.
 

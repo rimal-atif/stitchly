@@ -5,6 +5,12 @@ import connectDB from './config/db.js';
 import apiRoutes from './routes/index.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 
+// JWT authentication cannot work without a signing secret
+if (!process.env.JWT_SECRET) {
+  console.error('✖ JWT_SECRET is not set. Add it to server/.env (see server/.env.example).');
+  process.exit(1);
+}
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';

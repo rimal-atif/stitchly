@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { refreshAfterAdminChange } from '../../config/queryClient.js';
+import {
+  useCategoryStatusMutation,
+  useDeleteCategoryMutation,
+  useSaveCategoryMutation,
+} from '../../hooks/useAdminMutations.js';
 import Icon from '../../components/admin/Icon.jsx';
 import Modal from '../../components/admin/Modal.jsx';
 import Notice from '../../components/admin/Notice.jsx';
@@ -10,16 +14,7 @@ import CategoryForm from '../../components/admin/CategoryForm.jsx';
 import { ActiveBadge, StockBadge } from '../../components/admin/StatusBadge.jsx';
 import { ProductThumb } from '../../components/admin/ProductTable.jsx';
 import useDebounce from '../../hooks/useDebounce.js';
-import {
-  createCategory,
-  deleteCategory,
-  getCategories,
-  getCategory,
-  getErrorMessage,
-  imageUrl,
-  setCategoryStatus,
-  updateCategory,
-} from '../../services/api.js';
+import { getCategories, getCategory, getErrorMessage, imageUrl } from '../../services/api.js';
 import { buildCategoryLabels, formatPKR } from '../../utils/format.js';
 
 function AdminCategories() {
@@ -29,7 +24,6 @@ function AdminCategories() {
 
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState(null);
-  const [busyId, setBusyId] = useState(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -37,8 +31,14 @@ function AdminCategories() {
   const [viewingRow, setViewingRow] = useState(null); // the row whose details popup is open
 
   const [toDelete, setToDelete] = useState(null);
-  const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+
+  // Actions (TanStack Query mutations — on success the category lists reload)
+  const saveMutation = useSaveCategoryMutation();
+  const statusMutation = useCategoryStatusMutation();
+  const deleteMutation = useDeleteCategoryMutation();
+  const busyId = statusMutation.isPending ? statusMutation.variables?._id : null; // row whose toggle is running
+  const deleting = deleteMutation.isPending;
 
   // Every category (for the parent dropdown + "Parent › Child" labels) — shared cache key with other admin pages
   const allQuery = useQuery({ queryKey: ['admin', 'categories', 'all'], queryFn: () => getCategories() });
@@ -94,42 +94,36 @@ function AdminCategories() {
     setFormOpen(true);
   };
 
+  // CategoryForm awaits this: it disables its buttons while saving and, if the server refuses,
+  // shows the errors and keeps everything typed. On success the category lists reload.
   const handleSave = async (formData) => {
-    const res = editing ? await updateCategory(editing._id, formData) : await createCategory(formData);
+    const res = await saveMutation.mutateAsync({ id: editing?._id, formData });
     setFormOpen(false);
     setNotice({ type: 'success', message: `"${res.category.name}" was ${editing ? 'updated' : 'created'}.` });
     setEditing(null);
-    refreshAfterAdminChange();
   };
 
-  const handleToggle = async (category) => {
-    setBusyId(category._id);
-    try {
-      const res = await setCategoryStatus(category._id, !category.isActive);
-      setNotice({ type: 'success', message: `"${category.name}" ${res.category.isActive ? 'activated' : 'deactivated'}.` });
-      refreshAfterAdminChange();
-    } catch (err) {
-      setNotice({ type: 'error', message: getErrorMessage(err) });
-    } finally {
-      setBusyId(null);
-    }
+  const handleToggle = (category) => {
+    if (statusMutation.isPending) return; // (the mutation itself also ignores repeat clicks)
+    statusMutation.mutate(category, {
+      onSuccess: (res) =>
+        setNotice({ type: 'success', message: `"${category.name}" ${res.category.isActive ? 'activated' : 'deactivated'}.` }),
+      onError: (err) => setNotice({ type: 'error', message: getErrorMessage(err) }),
+    });
   };
 
   const openView = (category) => setViewingRow(category);
 
-  const confirmDelete = async () => {
-    setDeleting(true);
+  const confirmDelete = () => {
+    if (deleteMutation.isPending) return;
     setDeleteError('');
-    try {
-      const res = await deleteCategory(toDelete._id);
-      setNotice({ type: 'success', message: res.message });
-      setToDelete(null);
-      refreshAfterAdminChange();
-    } catch (err) {
-      setDeleteError(getErrorMessage(err, 'Could not delete the category.'));
-    } finally {
-      setDeleting(false);
-    }
+    deleteMutation.mutate(toDelete, {
+      onSuccess: (res) => {
+        setNotice({ type: 'success', message: res.message });
+        setToDelete(null);
+      },
+      onError: (err) => setDeleteError(getErrorMessage(err, 'Could not delete the category.')),
+    });
   };
 
   const isFiltered = Boolean(search || status);

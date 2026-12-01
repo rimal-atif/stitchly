@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { refreshAfterAdminChange } from '../../config/queryClient.js';
+import { useDeleteReviewMutation, useReviewStatusMutation } from '../../hooks/useAdminMutations.js';
 import Icon from '../../components/admin/Icon.jsx';
 import Notice from '../../components/admin/Notice.jsx';
 import ConfirmDialog from '../../components/admin/ConfirmDialog.jsx';
@@ -9,7 +9,7 @@ import Pagination from '../../components/admin/Pagination.jsx';
 import { ProductThumb } from '../../components/admin/ProductTable.jsx';
 import { Stars } from '../../components/store/Stars.jsx';
 import useDebounce from '../../hooks/useDebounce.js';
-import { deleteAdminReview, getAdminReviews, getErrorMessage, getReviewedProducts, setReviewStatus } from '../../services/api.js';
+import { getAdminReviews, getErrorMessage, getReviewedProducts } from '../../services/api.js';
 import { formatDate } from '../../utils/format.js';
 
 const PAGE_SIZE = 10;
@@ -26,10 +26,14 @@ function AdminReviews() {
   const [page, setPage] = useState(1);
 
   const [notice, setNotice] = useState(null);
-  const [busyId, setBusyId] = useState(null);
   const [toDelete, setToDelete] = useState(null);
-  const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+
+  // Moderation actions (TanStack Query mutations)
+  const statusMutation = useReviewStatusMutation();
+  const deleteMutation = useDeleteReviewMutation();
+  const busyId = statusMutation.isPending ? statusMutation.variables?._id : null; // row whose Hide/Approve is running
+  const deleting = deleteMutation.isPending;
 
   // Review list via TanStack Query — every filter and the page are part of the query key
   const params = { page, limit: PAGE_SIZE };
@@ -63,32 +67,26 @@ function AdminReviews() {
     setPage(1);
   };
 
-  const toggleStatus = async (review) => {
-    setBusyId(review._id);
-    try {
-      const res = await setReviewStatus(review._id, !review.isApproved);
-      setNotice({ type: 'success', message: res.message });
-      refreshAfterAdminChange(); // reload this list (and mark ratings elsewhere out of date)
-    } catch (err) {
-      setNotice({ type: 'error', message: getErrorMessage(err) });
-    } finally {
-      setBusyId(null);
-    }
+  // On success the review list reloads (see useReviewStatusMutation)
+  const toggleStatus = (review) => {
+    if (statusMutation.isPending) return; // (the mutation itself also ignores repeat clicks)
+    statusMutation.mutate(review, {
+      onSuccess: (res) => setNotice({ type: 'success', message: res.message }),
+      onError: (err) => setNotice({ type: 'error', message: getErrorMessage(err) }),
+    });
   };
 
-  const confirmDelete = async () => {
-    setDeleting(true);
+  // On success the list and the product filter options reload (see useDeleteReviewMutation)
+  const confirmDelete = () => {
+    if (deleteMutation.isPending) return;
     setDeleteError('');
-    try {
-      const res = await deleteAdminReview(toDelete._id);
-      setNotice({ type: 'success', message: res.message });
-      setToDelete(null);
-      refreshAfterAdminChange(); // reloads the list and the product filter options
-    } catch (err) {
-      setDeleteError(getErrorMessage(err, 'Could not delete the review.'));
-    } finally {
-      setDeleting(false);
-    }
+    deleteMutation.mutate(toDelete, {
+      onSuccess: (res) => {
+        setNotice({ type: 'success', message: res.message });
+        setToDelete(null);
+      },
+      onError: (err) => setDeleteError(getErrorMessage(err, 'Could not delete the review.')),
+    });
   };
 
   const isFiltered = Boolean(search || product || rating || status);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { refreshAfterAdminChange } from '../../config/queryClient.js';
+import { useQuery } from '@tanstack/react-query';
+import { useOrderRestockMutation, useOrderShippingMutation, useOrderStatusMutation } from '../../hooks/useAdminMutations.js';
 import Icon from '../../components/admin/Icon.jsx';
 import Modal from '../../components/admin/Modal.jsx';
 import Notice from '../../components/admin/Notice.jsx';
@@ -14,9 +14,6 @@ import {
   getErrorMessage,
   getFieldErrors,
   imageUrl,
-  retryOrderRestockRequest,
-  updateOrderShippingRequest,
-  updateOrderStatusRequest,
 } from '../../services/api.js';
 import { formatDateTime, formatPKR, formatVariant } from '../../utils/format.js';
 
@@ -64,9 +61,7 @@ function AdminOrderDetails() {
   const backTo = `/admin/orders${location.state?.back ? `?${location.state.back}` : ''}`;
 
   // The order via TanStack Query
-  const queryClient = useQueryClient();
-  const orderKey = ['admin', 'order', id];
-  const orderQuery = useQuery({ queryKey: orderKey, queryFn: () => getAdminOrder(id) });
+  const orderQuery = useQuery({ queryKey: ['admin', 'order', id], queryFn: () => getAdminOrder(id) });
   const order = orderQuery.data || null;
   const loading = orderQuery.isFetching;
   const error = orderQuery.isError && !orderQuery.isFetching ? getErrorMessage(orderQuery.error, 'Order not found') : '';
@@ -80,13 +75,19 @@ function AdminOrderDetails() {
   const [shipDraft, setShipDraft] = useState(EMPTY_SHIPPING);
   const [dialogError, setDialogError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
-  const [saving, setSaving] = useState(false);
 
   // Shipping form on the page
   const [shipping, setShipping] = useState(EMPTY_SHIPPING);
   const [shippingErrors, setShippingErrors] = useState({});
-  const [savingShipping, setSavingShipping] = useState(false);
-  const [restocking, setRestocking] = useState(false);
+
+  // Actions (TanStack Query mutations). Each returns the updated order, which is stored in the cache;
+  // the orders list, statistics, customers, inventory and dashboard reload when opened.
+  const statusMutation = useOrderStatusMutation();
+  const shippingMutation = useOrderShippingMutation();
+  const restockMutation = useOrderRestockMutation();
+  const saving = statusMutation.isPending;
+  const savingShipping = shippingMutation.isPending;
+  const restocking = restockMutation.isPending;
 
   // The shipping form is refilled from the server copy whenever a new copy of the order arrives
   // (page load, a "someone else changed it" reload, or the order returned after an action)
@@ -94,13 +95,6 @@ function AdminOrderDetails() {
     if (order) setShipping({ ...EMPTY_SHIPPING, ...(order.shipping || {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderQuery.dataUpdatedAt]);
-
-  // After an action the server sends back the updated order: store it in the cache (no extra request)
-  // and mark the orders list, statistics and customer pages as out of date.
-  const applyOrder = (o) => {
-    queryClient.setQueryData(orderKey, o);
-    refreshAfterAdminChange({ reloadThisPage: false });
-  };
 
   const openDialog = (status) => {
     setTarget(status);
@@ -111,57 +105,59 @@ function AdminOrderDetails() {
     setFieldErrors({});
   };
 
-  const confirmStatus = async () => {
-    setSaving(true);
+  const confirmStatus = () => {
+    if (saving) return;
     setDialogError('');
     setFieldErrors({});
-    try {
-      const body = { status: target };
-      if (target === 'Cancelled') body.cancelReason = reason.trim();
-      else if (note.trim()) body.note = note.trim();
-      if (target === 'Shipped') body.shipping = shipDraft;
-      const res = await updateOrderStatusRequest(order._id, body);
-      applyOrder(res.order);
-      setTarget(null);
-      setNotice({ type: res.order.restock && res.order.restock.status !== 'done' ? 'error' : 'success', message: res.message });
-    } catch (err) {
-      setDialogError(getErrorMessage(err, 'Could not update the status.'));
-      setFieldErrors(getFieldErrors(err));
-      // Someone else changed it — show the latest state behind the dialog
-      if (err.response?.status === 409) load();
-    } finally {
-      setSaving(false);
-    }
+    const body = { status: target };
+    if (target === 'Cancelled') body.cancelReason = reason.trim();
+    else if (note.trim()) body.note = note.trim();
+    if (target === 'Shipped') body.shipping = shipDraft;
+    statusMutation.mutate(
+      { id: order._id, body },
+      {
+        onSuccess: (res) => {
+          setTarget(null);
+          setNotice({ type: res.order.restock && res.order.restock.status !== 'done' ? 'error' : 'success', message: res.message });
+        },
+        // The dialog stays open with the typed note/reason. On 409 (someone else changed the order)
+        // the mutation reloads the order so the latest state shows behind the dialog.
+        onError: (err) => {
+          setDialogError(getErrorMessage(err, 'Could not update the status.'));
+          setFieldErrors(getFieldErrors(err));
+        },
+      }
+    );
   };
 
-  const saveShipping = async (e) => {
+  const saveShipping = (e) => {
     e.preventDefault();
-    setSavingShipping(true);
+    if (savingShipping) return;
     setShippingErrors({});
-    try {
-      const res = await updateOrderShippingRequest(order._id, shipping);
-      applyOrder(res.order);
-      setNotice({ type: 'success', message: res.message });
-    } catch (err) {
-      setShippingErrors(getFieldErrors(err));
-      setNotice({ type: 'error', message: getErrorMessage(err, 'Could not save shipping details.') });
-    } finally {
-      setSavingShipping(false);
-    }
+    shippingMutation.mutate(
+      { id: order._id, shipping },
+      {
+        onSuccess: (res) => setNotice({ type: 'success', message: res.message }),
+        onError: (err) => {
+          setShippingErrors(getFieldErrors(err)); // the typed details stay in the form
+          setNotice({ type: 'error', message: getErrorMessage(err, 'Could not save shipping details.') });
+        },
+      }
+    );
   };
 
-  const retryRestock = async () => {
-    setRestocking(true);
-    try {
-      const res = await retryOrderRestockRequest(order._id);
-      applyOrder(res.order);
-      setNotice({ type: res.order.restock?.status === 'done' ? 'success' : 'error', message: res.message });
-    } catch (err) {
-      setNotice({ type: 'error', message: getErrorMessage(err) });
-      load();
-    } finally {
-      setRestocking(false);
-    }
+  const retryRestock = () => {
+    if (restocking) return;
+    restockMutation.mutate(
+      { id: order._id },
+      {
+        onSuccess: (res) => setNotice({ type: res.order.restock?.status === 'done' ? 'success' : 'error', message: res.message }),
+        onError: (err) => {
+          setNotice({ type: 'error', message: getErrorMessage(err) });
+          load(); // show the order's current restock state
+        },
+      }
+    );
   };
 
   if (loading && !order) {

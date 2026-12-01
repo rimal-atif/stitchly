@@ -1,18 +1,17 @@
 import { useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import ProductForm from '../../components/admin/ProductForm.jsx';
-import { createProduct, getCategories, getErrorMessage, getProduct, updateProduct } from '../../services/api.js';
+import { getCategories, getErrorMessage, getProduct } from '../../services/api.js';
+import { useSaveProductMutation } from '../../hooks/useAdminMutations.js';
 import { buildCategoryLabels } from '../../utils/format.js';
-import { refreshAfterAdminChange } from '../../config/queryClient.js';
 
 // Used for both /admin/products/new and /admin/products/:id/edit
 function AdminProductEditor() {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
 
   const categoriesQuery = useQuery({ queryKey: ['admin', 'categories', 'all'], queryFn: () => getCategories() });
   const productQuery = useQuery({
@@ -30,16 +29,15 @@ function AdminProductEditor() {
   const product = isEdit ? productQuery.data || null : null;
   const categories = useMemo(() => (categoriesQuery.data ? buildCategoryLabels(categoriesQuery.data) : []), [categoriesQuery.data]);
 
+  // Create / update via a TanStack Query mutation. ProductForm awaits this function: it disables the
+  // submit button while saving and, if the server refuses, shows the errors and keeps everything typed.
+  const saveMutation = useSaveProductMutation();
   const handleSubmit = async (formData) => {
+    const res = await saveMutation.mutateAsync({ id, formData });
     if (isEdit) {
-      const res = await updateProduct(id, formData);
-      refreshAfterAdminChange({ reloadThisPage: false }); // the next page loads fresh data
+      // The saved product is already in the cache, so the details page shows it straight away
       navigate(`/admin/products/${id}`, { state: { flash: `"${res.product.name}" was updated.` } });
-      // Drop the old copy so the details page shows the saved version straight away (not the old one first)
-      queryClient.removeQueries({ queryKey: ['admin', 'product', id] });
     } else {
-      const res = await createProduct(formData);
-      refreshAfterAdminChange({ reloadThisPage: false }); // the next page loads fresh data
       navigate('/admin/products', { state: { flash: `"${res.product.name}" was added.` } });
     }
   };

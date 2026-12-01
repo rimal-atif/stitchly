@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
@@ -6,16 +6,9 @@ import Notice from '../../components/admin/Notice.jsx';
 import ConfirmDialog from '../../components/admin/ConfirmDialog.jsx';
 import { ActiveBadge, StockBadge } from '../../components/admin/StatusBadge.jsx';
 import { ProductThumb } from '../../components/admin/ProductTable.jsx';
-import {
-  deleteProduct,
-  getErrorMessage,
-  getProduct,
-  imageUrl,
-  setProductStatus,
-  updateProductStock,
-} from '../../services/api.js';
+import { getErrorMessage, getProduct, imageUrl } from '../../services/api.js';
+import { useDeleteProductMutation, useProductStatusMutation, useProductStockMutation } from '../../hooks/useAdminMutations.js';
 import { formatDate, formatPKR } from '../../utils/format.js';
-import { refreshAfterAdminChange } from '../../config/queryClient.js';
 
 function AdminProductDetails() {
   const { id } = useParams();
@@ -28,16 +21,30 @@ function AdminProductDetails() {
   const product = productQuery.data || null;
   const loading = productQuery.isPending;
   const error = productQuery.isError ? getErrorMessage(productQuery.error, 'Could not load the product.') : '';
-  // After an action, update the cached product with the server's new values (no extra request)
-  const setProduct = (update) => queryClient.setQueryData(productKey, (p) => (p ? update(p) : p));
 
   const [activeImage, setActiveImage] = useState(0);
   const [notice, setNotice] = useState(location.state?.flash ? { type: 'success', message: location.state.flash } : null);
   const [stockInput, setStockInput] = useState('');
   const [stockError, setStockError] = useState('');
-  const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+
+  // Actions (TanStack Query mutations — the cached product is updated from the server's answer)
+  const statusMutation = useProductStatusMutation();
+  const stockMutation = useProductStockMutation();
+  const deleteMutation = useDeleteProductMutation();
+  // While any action runs, all action buttons are disabled (no double submissions)
+  const busy = statusMutation.isPending || stockMutation.isPending || deleteMutation.isPending || deleteMutation.isSuccess;
+
+  // After a delete, the cached copy of this product is removed once this page has closed
+  // (removing it while the page is still open would make the page ask the server for it again)
+  const deletedRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (deletedRef.current) queryClient.removeQueries({ queryKey: ['admin', 'product', id] });
+    },
+    [id, queryClient]
+  );
 
   useEffect(() => {
     if (location.state?.flash) navigate(location.pathname, { replace: true, state: null });
@@ -56,53 +63,43 @@ function AdminProductDetails() {
     if (serverStock !== undefined) setStockInput(String(serverStock));
   }, [loadedId, serverStock]);
 
-  const toggleActive = async () => {
-    setBusy(true);
-    try {
-      const res = await setProductStatus(product._id, !product.isActive);
-      setProduct((p) => ({ ...p, isActive: res.product.isActive }));
-      refreshAfterAdminChange({ reloadThisPage: false }); // lists reload when opened
-      setNotice({ type: 'success', message: res.message });
-    } catch (err) {
-      setNotice({ type: 'error', message: getErrorMessage(err) });
-    } finally {
-      setBusy(false);
-    }
+  const toggleActive = () => {
+    if (busy) return;
+    statusMutation.mutate(product, {
+      onSuccess: (res) => setNotice({ type: 'success', message: res.message }),
+      onError: (err) => setNotice({ type: 'error', message: getErrorMessage(err) }),
+    });
   };
 
-  const saveStock = async (e) => {
+  const saveStock = (e) => {
     e.preventDefault();
+    if (busy) return;
     const value = Number(stockInput);
     if (stockInput === '' || !Number.isInteger(value) || value < 0) {
       setStockError('Enter a whole number, 0 or more');
       return;
     }
-    setBusy(true);
     setStockError('');
-    try {
-      const res = await updateProductStock(product._id, value);
-      setProduct((p) => ({ ...p, stock: res.product.stock }));
-      refreshAfterAdminChange({ reloadThisPage: false });
-      setNotice({ type: 'success', message: `Stock updated to ${res.product.stock}.` });
-    } catch (err) {
-      setStockError(getErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    // On failure the typed number stays in the box so it can be corrected
+    stockMutation.mutate(
+      { id: product._id, stock: value },
+      {
+        onSuccess: (res) => setNotice({ type: 'success', message: `Stock updated to ${res.product.stock}.` }),
+        onError: (err) => setStockError(getErrorMessage(err)),
+      }
+    );
   };
 
-  const handleDelete = async () => {
-    setBusy(true);
+  const handleDelete = () => {
+    if (busy) return;
     setDeleteError('');
-    try {
-      const res = await deleteProduct(product._id);
-      refreshAfterAdminChange({ reloadThisPage: false }); // the next page loads fresh data
-      navigate('/admin/products', { state: { flash: res.message } });
-      queryClient.removeQueries({ queryKey: productKey }); // the deleted product is gone from the cache too
-    } catch (err) {
-      setDeleteError(getErrorMessage(err, 'Could not delete the product.'));
-      setBusy(false);
-    }
+    deleteMutation.mutate(product, {
+      onSuccess: (res) => {
+        deletedRef.current = true; // the cached copy is dropped when this page closes (see above)
+        navigate('/admin/products', { state: { flash: res.message } });
+      },
+      onError: (err) => setDeleteError(getErrorMessage(err, 'Could not delete the product.')),
+    });
   };
 
   if (loading) {

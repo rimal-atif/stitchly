@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { refreshAfterAdminChange } from '../../config/queryClient.js';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useInventoryStockMutation } from '../../hooks/useAdminMutations.js';
 import Icon from '../../components/admin/Icon.jsx';
 import Notice from '../../components/admin/Notice.jsx';
 import Pagination from '../../components/admin/Pagination.jsx';
@@ -9,7 +9,7 @@ import { ProductThumb } from '../../components/admin/ProductTable.jsx';
 import { StockBadge } from '../../components/admin/StatusBadge.jsx';
 import useDebounce from '../../hooks/useDebounce.js';
 import useUrlFilters from '../../hooks/useUrlFilters.js';
-import { getCategories, getErrorMessage, getInventory, updateInventoryStockRequest } from '../../services/api.js';
+import { getCategories, getErrorMessage, getInventory } from '../../services/api.js';
 import { LOW_STOCK_THRESHOLD } from '../../config/productOptions.js';
 import { buildCategoryLabels, formatPKR } from '../../utils/format.js';
 
@@ -38,7 +38,10 @@ const checkStock = (value) => {
 function StockEditor({ product, onSaved, onError }) {
   const [value, setValue] = useState(String(product.stock));
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  // Each row has its own mutation, so saving one row only disables that row's Save button.
+  // On success the cached inventory lists are updated from the server's answer (see useInventoryStockMutation).
+  const stockMutation = useInventoryStockMutation();
+  const saving = stockMutation.isPending;
 
   // When the list reloads with a new number, show it
   useEffect(() => {
@@ -48,26 +51,27 @@ function StockEditor({ product, onSaved, onError }) {
 
   const changed = value.trim() !== String(product.stock);
 
-  const save = async (e) => {
+  const save = (e) => {
     e.preventDefault();
-    if (!changed) return;
+    if (!changed || saving) return;
     const problem = checkStock(value);
     if (problem) {
       setError(problem);
       return;
     }
-    setSaving(true);
     setError('');
-    try {
-      const res = await updateInventoryStockRequest(product._id, Number(value), product.stock);
-      onSaved(res);
-    } catch (err) {
-      const message = getErrorMessage(err, 'Could not update the stock.');
-      setError(err.response?.data?.errors?.stock || '');
-      onError(message, err.response?.data?.errors?.code === 'STOCK_CHANGED');
-    } finally {
-      setSaving(false);
-    }
+    // expectedStock = the number shown in the row; the server refuses if it changed meanwhile
+    stockMutation.mutate(
+      { id: product._id, stock: Number(value), expectedStock: product.stock },
+      {
+        onSuccess: (res) => onSaved(res),
+        onError: (err) => {
+          // The typed number stays in the box (unless the list reloads with a newer stock)
+          setError(err.response?.data?.errors?.stock || '');
+          onError(getErrorMessage(err, 'Could not update the stock.'));
+        },
+      }
+    );
   };
 
   return (
@@ -110,7 +114,6 @@ function AdminInventory() {
   const [search, setSearch] = useState(params.get('search') || '');
   const debouncedSearch = useDebounce(search, 400);
 
-  const queryClient = useQueryClient();
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
@@ -123,9 +126,8 @@ function AdminInventory() {
   if (term) query.search = term;
   if (category) query.category = category;
   if (stock) query.stock = stock;
-  const inventoryKey = ['admin', 'inventory', query];
   const inventoryQuery = useQuery({
-    queryKey: inventoryKey,
+    queryKey: ['admin', 'inventory', query],
     queryFn: () => getInventory(query),
     placeholderData: keepPreviousData,
   });
@@ -145,19 +147,10 @@ function AdminInventory() {
   const categoriesQuery = useQuery({ queryKey: ['admin', 'categories', 'all'], queryFn: () => getCategories() });
   const categories = useMemo(() => (categoriesQuery.data ? buildCategoryLabels(categoriesQuery.data) : NO_CATEGORIES), [categoriesQuery.data]);
 
-  // A saved row: update it in place (it may now belong to a different stock filter — that's fine until the next refresh)
-  const handleSaved = (res) => {
-    setNotice({ type: 'success', message: res.message });
-    queryClient.setQueryData(inventoryKey, (d) =>
-      d ? { ...d, summary: res.summary, products: d.products.map((p) => (p._id === res.product._id ? res.product : p)) } : d
-    );
-    refreshAfterAdminChange({ reloadThisPage: false }); // this list is already updated; other pages reload when opened
-  };
-
-  const handleError = (message, changedMeanwhile) => {
-    setNotice({ type: 'error', message });
-    if (changedMeanwhile) load(); // show the latest stock
-  };
+  // A saved row is updated in place by the mutation (it may now belong to a different stock filter —
+  // that's fine until the next refresh). If the stock was changed meanwhile, the mutation reloads the list.
+  const handleSaved = (res) => setNotice({ type: 'success', message: res.message });
+  const handleError = (message) => setNotice({ type: 'error', message });
 
   const isFiltered = Boolean(params.get('search') || category || stock);
   const resetFilters = () => {

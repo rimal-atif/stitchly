@@ -84,4 +84,35 @@ export const getDashboardStats = async () => {
   return data.stats;
 };
 
+// ---- Admin: categories ----
+export const getCategories = async (params = {}) => {
+  const { data } = await api.get('/admin/categories', { params });
+  return data.categories;
+};
+
+export const getCategory = async (id) => {
+  const { data } = await api.get(`/admin/categories/${id}`);
+  return data.category;
+};
+
+export const createCategory = async (formData) => {
+  const { data } = await api.post('/admin/categories', formData, { timeout: UPLOAD_TIMEOUT });
+  return data;
+};
+
+export const updateCategory = async (id, formData) => {
+  const { data } = await api.put(`/admin/categories/${id}`, formData, { timeout: UPLOAD_TIMEOUT });
+  return data;
+};
+
+export const setCategoryStatus = async (id, isActive) => {
+  const { data } = await api.patch(`/admin/categories/${id}/status`, { isActive });
+  return data;
+};
+
+export const deleteCategory = async (id) => {
+  const { data } = await api.delete(`/admin/categories/${id}`);
+  return data;
+};
+
 export default api;

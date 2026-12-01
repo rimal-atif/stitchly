@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import MainLayout from './layouts/MainLayout.jsx';
 import AdminLayout from './layouts/AdminLayout.jsx';
 import AdminRoute from './components/AdminRoute.jsx';
 // Storefront
@@ -14,7 +15,10 @@ import AdminCategories from './pages/admin/AdminCategories.jsx';
 function App() {
   return (
     <Routes>
+      {/* ---------- Customer storefront ---------- */}
+      <Route element={<MainLayout />}>
         <Route path="*" element={<NotFound />} />
+      </Route>
 
       {/* ---------- Admin (separate login and layout) ---------- */}
       <Route path="/admin/login" element={<AdminLogin />} />

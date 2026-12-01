@@ -15,6 +15,8 @@ import Account from './pages/Account.jsx';
 import Wishlist from './pages/Wishlist.jsx';
 import Cart from './pages/Cart.jsx';
 import Checkout from './pages/Checkout.jsx';
+import OrderSuccess from './pages/OrderSuccess.jsx';
+import MyOrders, { MyOrderDetails } from './pages/MyOrders.jsx';
 import NotFound from './pages/NotFound.jsx';
 // Admin
 import AdminLogin from './pages/admin/AdminLogin.jsx';
@@ -41,6 +43,9 @@ function App() {
           <Route path="/wishlist" element={<Wishlist />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/checkout" element={<Checkout />} />
+          <Route path="/order-success/:orderId" element={<OrderSuccess />} />
+          <Route path="/my-orders" element={<MyOrders />} />
+          <Route path="/my-orders/:orderId" element={<MyOrderDetails />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Route>

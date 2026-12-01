@@ -1,0 +1,122 @@
+import mongoose from 'mongoose';
+
+export const ORDER_STATUSES = ['Pending', 'Confirmed', 'Preparing', 'Shipped', 'Delivered', 'Cancelled'];
+export const PAYMENT_METHODS = ['Cash on Delivery'];
+export const PAYMENT_STATUSES = ['Pending', 'Paid', 'Failed', 'Refunded'];
+
+// Each item stores a snapshot of the product at the time of ordering,
+// so later price or name changes do not alter past orders.
+const orderItemSchema = new mongoose.Schema(
+  {
+    product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+    name: { type: String, required: true, trim: true },
+    image: { type: String, default: '' },
+    price: { type: Number, required: true, min: 0 }, // unit price in PKR (from MongoDB at order time)
+    size: { type: String, default: '' },
+    color: { type: String, default: '' },
+    quantity: { type: Number, required: true, min: [1, 'Quantity must be at least 1'] },
+    lineTotal: { type: Number, required: true, min: 0 }, // price × quantity
+  },
+  { _id: false }
+);
+
+const deliveryAddressSchema = new mongoose.Schema(
+  {
+    fullName: { type: String, required: true, trim: true },
+    phone: { type: String, required: true, trim: true },
+    email: { type: String, trim: true, lowercase: true, default: '' },
+    street: { type: String, required: true, trim: true },
+    city: { type: String, required: true, trim: true },
+    province: { type: String, trim: true, default: '' },
+    postalCode: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
+// Phase 7 — one entry per status change (orders placed before Phase 7 simply have none)
+const statusHistorySchema = new mongoose.Schema(
+  {
+    from: { type: String, default: '' }, // '' for the first entry (order placed)
+    to: { type: String, enum: ORDER_STATUSES, required: true },
+    changedAt: { type: Date, default: Date.now },
+    changedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    changedByName: { type: String, default: '' }, // kept even if that account is deleted later
+    changedByRole: { type: String, enum: ['admin', 'customer', 'system'], default: 'admin' },
+    note: { type: String, trim: true, default: '', maxlength: 300 },
+  },
+  { _id: false }
+);
+
+// Optional courier details added by the admin (no courier API yet)
+const shippingSchema = new mongoose.Schema(
+  {
+    courier: { type: String, trim: true, default: '', maxlength: 80 },
+    trackingNumber: { type: String, trim: true, default: '', maxlength: 80 },
+    notes: { type: String, trim: true, default: '', maxlength: 500 },
+    updatedAt: { type: Date },
+  },
+  { _id: false }
+);
+
+/*
+ * Stock given back when an order is cancelled.
+ * Each product line is "claimed" (pending → restored) with an atomic update BEFORE its stock is
+ * increased, so a repeated or concurrent cancel request can never add the same stock twice.
+ */
+export const RESTOCK_STATES = ['pending', 'restored', 'skipped'];
+const restockItemSchema = new mongoose.Schema(
+  {
+    product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
+    name: { type: String, default: '' },
+    quantity: { type: Number, required: true, min: 1 },
+    state: { type: String, enum: RESTOCK_STATES, default: 'pending' },
+    note: { type: String, default: '' }, // e.g. "Product no longer exists"
+    at: { type: Date },
+  },
+  { _id: false }
+);
+
+const restockSchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: ['pending', 'done'], default: 'pending' },
+    items: { type: [restockItemSchema], default: undefined },
+    completedAt: { type: Date },
+  },
+  { _id: false }
+);
+
+const orderSchema = new mongoose.Schema(
+  {
+    // Human-friendly reference shown to customers, e.g. STL-261128-7K3QD
+    orderNumber: { type: String, required: true, unique: true },
+    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    items: {
+      type: [orderItemSchema],
+      validate: { validator: (items) => items.length > 0, message: 'An order needs at least one item' },
+    },
+    subtotal: { type: Number, required: true, min: 0 },
+    deliveryCharges: { type: Number, default: 0, min: 0 },
+    totalAmount: { type: Number, required: true, min: 0 }, // PKR
+    paymentMethod: { type: String, enum: PAYMENT_METHODS, default: 'Cash on Delivery' },
+    paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: 'Pending' },
+    orderStatus: { type: String, enum: ORDER_STATUSES, default: 'Pending' },
+    deliveryAddress: { type: deliveryAddressSchema, required: true },
+    customerNotes: { type: String, trim: true, default: '', maxlength: 500 },
+
+    // ---- Phase 7: fulfilment (all optional, so older orders stay valid) ----
+    statusHistory: { type: [statusHistorySchema], default: [] },
+    shipping: { type: shippingSchema },
+    deliveredAt: { type: Date },
+    cancelledAt: { type: Date },
+    cancelReason: { type: String, trim: true, default: '', maxlength: 300 },
+    restock: { type: restockSchema }, // only set on cancelled orders
+  },
+  { timestamps: true }
+);
+
+orderSchema.index({ customer: 1, createdAt: -1 });
+orderSchema.index({ orderStatus: 1, createdAt: -1 });
+orderSchema.index({ createdAt: -1 });
+
+const Order = mongoose.model('Order', orderSchema);
+export default Order;

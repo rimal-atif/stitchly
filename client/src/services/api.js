@@ -1,0 +1,58 @@
+import axios from 'axios';
+
+// One session token for both admins and customers (the user's role comes from the server)
+export const TOKEN_KEY = 'stitchly_token';
+
+// Carry over a session saved by an earlier version of the app
+const LEGACY_TOKEN_KEY = 'boutique_admin_token';
+if (!localStorage.getItem(TOKEN_KEY) && localStorage.getItem(LEGACY_TOKEN_KEY)) {
+  localStorage.setItem(TOKEN_KEY, localStorage.getItem(LEGACY_TOKEN_KEY));
+}
+localStorage.removeItem(LEGACY_TOKEN_KEY);
+
+// Base URL comes from a safe, public Vite variable (see client/.env.example).
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+
+// The backend origin (without /api) — uploaded images are served from here, e.g. http://localhost:5000/uploads/...
+export const SERVER_URL = API_URL.replace(/\/api\/?$/, '');
+
+// Note: no default Content-Type — Axios sets JSON for objects and multipart for FormData automatically.
+const api = axios.create({
+  baseURL: API_URL,
+  timeout: 8000,
+});
+
+// Attach the saved JWT (if any) to every request
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
+// Turns any Axios error into a readable message for the UI
+export const getErrorMessage = (error, fallback = 'Something went wrong. Please try again.') => {
+  if (error.response?.data?.message) return error.response.data.message;
+  if (error.code === 'ECONNABORTED') return 'The server took too long to respond.';
+  if (!error.response) return 'Cannot reach the server. Please check that the backend is running.';
+  return fallback;
+};
+
+// Field-level validation errors sent by the backend ({ name: '...', price: '...' })
+export const getFieldErrors = (error) => error.response?.data?.errors || {};
+
+// Full URL for an uploaded image path stored in MongoDB
+export const imageUrl = (path) => {
+  if (!path) return '';
+  if (/^https?:\/\//.test(path)) return path;
+  return `${SERVER_URL}${path}`;
+};
+
+const UPLOAD_TIMEOUT = 60000;
+
+// ---- Health ----
+export const getHealth = async () => {
+  const { data } = await api.get('/health');
+  return data;
+};
+
+export default api;

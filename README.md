@@ -368,3 +368,41 @@ Tested on 2026-11-28 against local MongoDB, using temporary test data that was r
 
 **Regression:** homepage, shop, categories, about, registration, login, account, logout, admin login, dashboard, product management (with image uploads), category management, public API, mobile layout and the production build all still work.
 
+## 12. Implemented so far
+
+- **Phase 1:** MERN structure, Express server, MongoDB connection, health check, React shell.
+- **Phase 2:** Data models, bcrypt + JWT admin authentication, protected admin routes, dashboard.
+- **Phase 3:** Admin product & category management, image uploads, category seeding.
+- **Phase 4:** Stitchly branding, public store API, customer storefront, registration, login, account, role-aware routing.
+- **Phase 5:** Full product page (gallery, size/colour/quantity selection, stock rules), related products, customer wishlist, reviews & ratings with live statistics, admin review moderation, price filter, category-name search, highest-rated sort, filter chips.
+- **Phase 6:** Persistent shopping bag, bag page with live stock/price warnings, checkout with Cash on Delivery, safe order placement (atomic stock updates + transaction or rollback), order confirmation, customer order history.
+- **Pre-Phase 7 update:** 20 demo products with placeholder images (`npm run seed:demo`); wishlist navigation fixed — a heart icon with the live count now sits next to the bag in the header for guests and customers on desktop **and** mobile (previously the Wishlist link only appeared for logged-in customers, inside the collapsible menu on mobile); "My orders" added to the customer menu.
+
+### Demo & full-site test (pre-Phase 7)
+
+- Demo seed: 20 created on the first run, 0 on the second (no duplicates); 40 placeholder images served as `image/svg+xml`; `isDemo` not exposed publicly.
+- Full shopping flow in the browser with the demo catalogue: Shop (20 products, 2 pages) → search → product details (name, demo images + thumbnails, price, description, fabric, category, sizes, colours, stock, badges, ratings section, related products, wishlist, Add to bag) → select size L + colour Ivory → guest heart → login → register → back on the product → saved to wishlist (header count 1) → `/wishlist` → view product → Add to bag ×2 → second product (M, Navy) → bag shows the exact sizes/colours, Rs 20,850, free delivery → checkout (prefilled, COD) → order placed → confirmation → My orders → stock deducted (18→16, 40→39), bag emptied, wishlist kept after refresh.
+- Admin in the browser: login, 20 products with Demo flags, stock update, deactivate (hidden from store) / reactivate, edit via form (price change and revert, demo images kept), add a new product (appears in the store with the monogram fallback) and delete it, categories with demo product counts, review moderation (hide/delete a real customer review).
+- Responsive at 375 px: homepage, shop, product details, wishlist, bag, checkout, my orders, account and admin dashboard/products/categories/reviews — no horizontal scrolling; heart and bag stay visible in the mobile header.
+- Fresh-tab consoles as customer and as admin: no errors.
+- API suites: Phase 4 **61/61**, Phase 5 **107/107**, Phase 6 **73/73**; production build OK. (The Phase 4 "search by name" test was updated because search now also matches descriptions — this was a test expectation, not an app bug.)
+- Test accounts, the test order (stock restored), test bag and wishlist entries were removed. The 20 demo products remain.
+
+## 13. Not implemented yet (future phases)
+
+- Admin order processing (status updates, cancellations, restocking cancelled orders) — Phase 7
+- Admin customer and inventory screens
+- Online payments (only Cash on Delivery by design), order emails / notifications
+- Per-size stock levels (stock is tracked per product)
+- Password reset, notifications, AI features, deployment
+
+## 14. Limitations
+
+- The current catalogue consists of **demo products with placeholder images** — replace them with real products and photography from the admin panel before going live.
+
+- Stock is per product, not per size/colour, so individual sizes cannot be marked unavailable (all options are disabled when the product is out of stock).
+- Reviews are not yet tied to purchases, so any logged-in customer can review a product once.
+- The local MongoDB is standalone, so orders use the rollback (compensation) strategy instead of a transaction; running MongoDB as a replica set (or Atlas) enables the transaction path automatically.
+- Customers cannot cancel orders themselves yet; delivery fee is a single flat rate (no per-city rates).
+- Hero photos are loaded from `images.unsplash.com`; uploaded images are stored on the server's local disk.
+- No rate limiting on login, registration or review submission yet.

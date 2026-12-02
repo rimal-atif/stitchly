@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation } from '@tanstack/react-router';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { createReview, deleteReview, getErrorMessage, getFieldErrors, getProductReviews, updateReview } from '../../services/api.js';
 import { formatDate } from '../../utils/format.js';

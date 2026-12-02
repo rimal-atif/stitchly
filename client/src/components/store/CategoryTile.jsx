@@ -1,11 +1,11 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { imageUrl } from '../../services/api.js';
 
 // Category card used on the homepage and the Categories page
 function CategoryTile({ category, showSubcategories = false }) {
   return (
     <article className="category-tile">
-      <Link to={`/shop?category=${category._id}`} className="category-tile__link">
+      <Link to="/shop" search={{ category: category._id }} className="category-tile__link">
         <span className="category-tile__media">
           {category.image ? (
             <img src={imageUrl(category.image)} alt="" loading="lazy" />
@@ -25,7 +25,7 @@ function CategoryTile({ category, showSubcategories = false }) {
       {showSubcategories && category.subcategories?.length > 0 && (
         <div className="category-tile__subs">
           {category.subcategories.map((s) => (
-            <Link key={s._id} to={`/shop?category=${s._id}`} className="pill">
+            <Link key={s._id} to="/shop" search={{ category: s._id }} className="pill">
               {s.name}
             </Link>
           ))}

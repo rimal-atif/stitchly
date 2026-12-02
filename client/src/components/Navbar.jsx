@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from '@tanstack/react-router';
 import Logo from './Logo.jsx';
+import NavLink from './NavLink.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useWishlist } from '../context/WishlistContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
@@ -9,7 +10,7 @@ const links = [
   { to: '/', label: 'Home', end: true },
   { to: '/shop', label: 'Shop', end: true },
   { to: '/categories', label: 'Categories' },
-  { to: '/shop?new=true', label: 'New Arrivals' },
+  { to: '/shop', search: { new: 'true' }, label: 'New Arrivals' },
   { to: '/about', label: 'About' },
 ];
 
@@ -21,12 +22,12 @@ function Navbar() {
   const location = useLocation();
 
   // Close the mobile menu whenever the page changes
-  useEffect(() => setOpen(false), [location.pathname, location.search]);
+  useEffect(() => setOpen(false), [location.pathname, location.searchStr]);
 
-  // NavLink ignores the query string, so "Shop" and "New Arrivals" need a custom active check
+  // Menu links ignore the query string, so "Shop" and "New Arrivals" need a custom active check
   const isActive = (link) => {
-    if (link.to === '/shop?new=true') return location.pathname === '/shop' && location.search.includes('new=true');
-    if (link.to === '/shop') return location.pathname === '/shop' && !location.search.includes('new=true');
+    if (link.label === 'New Arrivals') return location.pathname === '/shop' && location.search.new === 'true';
+    if (link.label === 'Shop') return location.pathname === '/shop' && location.search.new !== 'true';
     return undefined;
   };
 
@@ -84,8 +85,9 @@ function Navbar() {
               const custom = isActive(l);
               return (
                 <NavLink
-                  key={l.to}
+                  key={l.label}
                   to={l.to}
+                  search={l.search}
                   end={l.end}
                   className={({ isActive: routerActive }) =>
                     `store-nav__link ${(custom ?? routerActive) ? 'is-active' : ''}`

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from '@tanstack/react-router';
 import { getErrorMessage, getMyOrder } from '../services/api.js';
 import OrderDetails from '../components/store/OrderDetails.jsx';
 
 // /order-success/:orderId — shown right after checkout. The server only returns the order
 // if it belongs to the logged-in customer (otherwise 404).
 function OrderSuccess() {
-  const { orderId } = useParams();
+  const { orderId } = useParams({ strict: false });
   const [order, setOrder] = useState(null);
   const [error, setError] = useState('');
 

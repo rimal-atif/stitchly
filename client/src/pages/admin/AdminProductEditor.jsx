@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import ProductForm from '../../components/admin/ProductForm.jsx';
@@ -9,7 +9,7 @@ import { buildCategoryLabels } from '../../utils/format.js';
 
 // Used for both /admin/products/new and /admin/products/:id/edit
 function AdminProductEditor() {
-  const { id } = useParams();
+  const { id } = useParams({ strict: false });
   const isEdit = Boolean(id);
   const navigate = useNavigate();
 
@@ -36,9 +36,9 @@ function AdminProductEditor() {
     const res = await saveMutation.mutateAsync({ id, formData });
     if (isEdit) {
       // The saved product is already in the cache, so the details page shows it straight away
-      navigate(`/admin/products/${id}`, { state: { flash: `"${res.product.name}" was updated.` } });
+      navigate({ to: `/admin/products/${id}`, state: { flash: `"${res.product.name}" was updated.` } });
     } else {
-      navigate('/admin/products', { state: { flash: `"${res.product.name}" was added.` } });
+      navigate({ to: '/admin/products', state: { flash: `"${res.product.name}" was added.` } });
     }
   };
 

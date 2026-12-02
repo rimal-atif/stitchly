@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import Logo from './Logo.jsx';
 import BackendStatus from './BackendStatus.jsx';
 import { SITE, SOCIAL_LINKS } from '../config/site.js';
@@ -27,8 +27,8 @@ function Footer() {
         <nav aria-label="Shop">
           <h4>Shop</h4>
           <Link to="/shop">All products</Link>
-          <Link to="/shop?new=true">New arrivals</Link>
-          <Link to="/shop?featured=true">Featured</Link>
+          <Link to="/shop" search={{ new: 'true' }}>New arrivals</Link>
+          <Link to="/shop" search={{ featured: 'true' }}>Featured</Link>
           <Link to="/categories">All categories</Link>
         </nav>
 
@@ -36,7 +36,7 @@ function Footer() {
           <h4>Categories</h4>
           {categories.length ? (
             categories.slice(0, 6).map((c) => (
-              <Link key={c._id} to={`/shop?category=${c._id}`}>
+              <Link key={c._id} to="/shop" search={{ category: c._id }}>
                 {c.name}
               </Link>
             ))

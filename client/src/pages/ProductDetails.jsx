@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getErrorMessage, getRelatedProducts, getStoreProduct, imageUrl } from '../services/api.js';
 import { formatPKR } from '../utils/format.js';
@@ -27,7 +27,7 @@ const swatchColor = (name) => {
  * add to bag, wishlist, related products and reviews.
  */
 function ProductDetails() {
-  const { id } = useParams();
+  const { id } = useParams({ strict: false });
 
   // Product data comes from TanStack Query. staleTime 0: stock and price are always re-checked
   // when the page opens (a cached copy is shown instantly while that happens).
@@ -158,7 +158,7 @@ function ProductDetails() {
             {product.category && (
               <>
                 {' '}
-                / <Link to={`/shop?category=${product.category._id}`}>{product.category.name}</Link>
+                / <Link to="/shop" search={{ category: product.category._id }}>{product.category.name}</Link>
               </>
             )}
           </nav>
@@ -378,7 +378,7 @@ function ProductDetails() {
                   <div>
                     <dt>Category</dt>
                     <dd>
-                      <Link to={`/shop?category=${product.category._id}`}>{product.category.name}</Link>
+                      <Link to="/shop" search={{ category: product.category._id }}>{product.category.name}</Link>
                     </dd>
                   </div>
                 )}

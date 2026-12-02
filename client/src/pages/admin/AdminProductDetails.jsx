@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import Notice from '../../components/admin/Notice.jsx';
@@ -11,7 +11,7 @@ import { useDeleteProductMutation, useProductStatusMutation, useProductStockMuta
 import { formatDate, formatPKR } from '../../utils/format.js';
 
 function AdminProductDetails() {
-  const { id } = useParams();
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -47,7 +47,7 @@ function AdminProductDetails() {
   );
 
   useEffect(() => {
-    if (location.state?.flash) navigate(location.pathname, { replace: true, state: null });
+    if (location.state?.flash) navigate({ to: location.pathname, replace: true, state: {}, resetScroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -96,7 +96,7 @@ function AdminProductDetails() {
     deleteMutation.mutate(product, {
       onSuccess: (res) => {
         deletedRef.current = true; // the cached copy is dropped when this page closes (see above)
-        navigate('/admin/products', { state: { flash: res.message } });
+        navigate({ to: '/admin/products', state: { flash: res.message } });
       },
       onError: (err) => setDeleteError(getErrorMessage(err, 'Could not delete the product.')),
     });

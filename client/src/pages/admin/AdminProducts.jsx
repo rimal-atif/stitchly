@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
+import useUrlSearchParams from '../../hooks/useUrlSearchParams.js';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import Notice from '../../components/admin/Notice.jsx';
@@ -20,7 +21,7 @@ const NO_CATEGORIES = [];
 function AdminProducts() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useUrlSearchParams();
 
   // Filters live in the URL so they survive refreshes and the back button
   const filters = {
@@ -47,7 +48,7 @@ function AdminProducts() {
 
   // Clear the one-time flash message from history so it doesn't reappear on refresh
   useEffect(() => {
-    if (location.state?.flash) navigate(location.pathname + location.search, { replace: true, state: null });
+    if (location.state?.flash) navigate({ href: location.pathname + location.searchStr, replace: true, state: {}, resetScroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

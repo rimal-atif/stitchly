@@ -1,6 +1,7 @@
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
+import linkTo from '../../utils/linkTo.js';
 import { OrderStatusBadge } from '../../components/store/OrderDetails.jsx';
 import { getAdminCustomer, getErrorMessage } from '../../services/api.js';
 import { ORDER_STATUSES } from '../../config/orderStatus.js';
@@ -8,7 +9,7 @@ import { formatDate, formatDateTime, formatPKR } from '../../utils/format.js';
 
 // /admin/customers/:id — profile, purchase summary and complete order history
 function AdminCustomerDetails() {
-  const { id } = useParams();
+  const { id } = useParams({ strict: false });
   const location = useLocation();
   const backTo = `/admin/customers${location.state?.back ? `?${location.state.back}` : ''}`;
 
@@ -32,7 +33,7 @@ function AdminCustomerDetails() {
     return (
       <div className="panel empty-state">
         <p className="form-alert">{error || 'Customer not found'}</p>
-        <Link to={backTo} className="btn btn--ghost btn--sm">
+        <Link {...linkTo(backTo)} className="btn btn--ghost btn--sm">
           Back to customers
         </Link>
       </div>
@@ -52,7 +53,7 @@ function AdminCustomerDetails() {
 
   return (
     <div className="admin-customer">
-      <Link to={backTo} className="back-link">
+      <Link {...linkTo(backTo)} className="back-link">
         <Icon name="back" size={16} /> Back to customers
       </Link>
 

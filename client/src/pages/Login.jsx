@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
+import Redirect from '../components/Redirect.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getErrorMessage, getFieldErrors } from '../services/api.js';
 import PasswordField from '../components/store/PasswordField.jsx';
@@ -21,8 +22,8 @@ function Login() {
 
   // Already signed in → no need to see this page
   if (status !== 'checking' && !submitting) {
-    if (isAdmin) return <Navigate to="/admin/dashboard" replace />;
-    if (isCustomer) return <Navigate to={from || '/account'} replace />;
+    if (isAdmin) return <Redirect to="/admin/dashboard" />;
+    if (isCustomer) return <Redirect href={from || '/account'} />;
   }
 
   const set = (name) => (e) => {
@@ -45,8 +46,8 @@ function Login() {
     try {
       const user = await login(form.email.trim(), form.password);
       // Role decides where to go — the role always comes from the server
-      if (user.role === 'admin') navigate('/admin/dashboard', { replace: true });
-      else navigate(from || '/', { replace: true });
+      if (user.role === 'admin') navigate({ to: '/admin/dashboard', replace: true });
+      else navigate({ href: from || '/', replace: true });
     } catch (err) {
       setFormError(getErrorMessage(err, 'Login failed. Please try again.'));
       setErrors(getFieldErrors(err));

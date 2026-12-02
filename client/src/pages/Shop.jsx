@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
+import useUrlSearchParams from '../hooks/useUrlSearchParams.js';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import ProductGrid from '../components/store/ProductGrid.jsx';
 import useDebounce from '../hooks/useDebounce.js';
@@ -22,7 +23,7 @@ const formatRs = (n) => `Rs ${Number(n).toLocaleString('en-PK')}`;
 const EMPTY_RESULT = { products: [], pagination: { page: 1, pages: 1, total: 0 }, priceRange: null };
 
 function Shop() {
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useUrlSearchParams();
   const { categories, loading: catLoading, error: catError } = useStoreCategories();
   const flatCategories = useMemo(() => flattenCategories(categories), [categories]);
 

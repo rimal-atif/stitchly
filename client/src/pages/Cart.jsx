@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useCart } from '../context/CartContext.jsx';
 import { getErrorMessage, imageUrl } from '../services/api.js';
 import { formatPKR } from '../utils/format.js';
@@ -104,7 +104,7 @@ function Cart() {
                     const isBusy = busy === item._id;
                     return (
                       <li key={item._id} className={`cart-item ${item.status !== 'ok' ? 'cart-item--issue' : ''}`}>
-                        <Link to={available ? `/products/${item.product._id}` : '#'} className="cart-item__media" tabIndex={available ? 0 : -1}>
+                        <Link to={`/products/${item.product._id}`} disabled={!available} className="cart-item__media" tabIndex={available ? 0 : -1}>
                           {item.product.image ? (
                             <img src={imageUrl(item.product.image)} alt={item.product.name} />
                           ) : (
@@ -206,7 +206,7 @@ function Cart() {
                 <button
                   type="button"
                   className="btn btn--primary btn--block cart-summary__checkout"
-                  onClick={() => navigate('/checkout')}
+                  onClick={() => navigate({ to: '/checkout' })}
                   disabled={!summary.canCheckout}
                 >
                   Proceed to checkout

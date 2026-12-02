@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
+import Redirect from '../../components/Redirect.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { getErrorMessage } from '../../services/api.js';
 import { SITE } from '../../config/site.js';
@@ -28,7 +29,7 @@ function AdminLogin() {
 
   // Already logged in as admin → go straight to the dashboard
   if (status !== 'checking' && isAdmin) {
-    return <Navigate to={location.state?.from || '/admin/dashboard'} replace />;
+    return <Redirect href={location.state?.from || '/admin/dashboard'} />;
   }
 
   const handleChange = (e) => {
@@ -49,7 +50,7 @@ function AdminLogin() {
     try {
       // role: 'admin' → customer accounts are refused here and no session is started
       await login(form.email.trim(), form.password, { role: 'admin' });
-      navigate(location.state?.from || '/admin/dashboard', { replace: true });
+      navigate({ href: location.state?.from || '/admin/dashboard', replace: true });
     } catch (err) {
       if (err.isRoleError) setFormError(err.message);
       else {

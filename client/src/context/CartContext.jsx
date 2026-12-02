@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './AuthContext.jsx';
 import {
@@ -124,9 +124,10 @@ export function CartProvider({ children }) {
       if (status === 'unavailable') throw new Error("We can't reach the server right now — please try again in a moment.");
       if (!isCustomer) {
         sessionStorage.setItem(PENDING_KEY, JSON.stringify(item));
-        navigate('/login', {
+        navigate({
+          to: '/login',
           state: {
-            from: location.pathname + location.search,
+            from: location.pathname + location.searchStr,
             message: `Log in or create an account to add ${item.productName || 'this item'} to your bag. It will be added automatically.`,
           },
         });
@@ -134,7 +135,7 @@ export function CartProvider({ children }) {
       }
       return run(addAsync, item);
     },
-    [isCustomer, isAdmin, status, navigate, location.pathname, location.search, run, addAsync]
+    [isCustomer, isAdmin, status, navigate, location.pathname, location.searchStr, run, addAsync]
   );
 
   const updateQuantity = useCallback((itemId, quantity) => run(updateAsync, { itemId, quantity }), [run, updateAsync]);

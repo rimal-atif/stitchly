@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import ImageUploader from './ImageUploader.jsx';
 import TagInput from './TagInput.jsx';
 import Toggle from './Toggle.jsx';

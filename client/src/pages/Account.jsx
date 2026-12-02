@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getErrorMessage, getFieldErrors } from '../services/api.js';
 import Notice from '../components/admin/Notice.jsx';
@@ -32,7 +32,7 @@ function Account() {
 
   // Remove the one-time welcome flag from history
   useEffect(() => {
-    if (location.state?.welcome) navigate('/account', { replace: true, state: null });
+    if (location.state?.welcome) navigate({ to: '/account', replace: true, state: {}, resetScroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
+import Redirect from '../components/Redirect.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getErrorMessage, getFieldErrors } from '../services/api.js';
 import PasswordField from '../components/store/PasswordField.jsx';
@@ -44,8 +45,8 @@ function Register() {
   const [submitting, setSubmitting] = useState(false);
 
   if (status !== 'checking' && !submitting) {
-    if (isAdmin) return <Navigate to="/admin/dashboard" replace />;
-    if (isCustomer) return <Navigate to="/account" replace />;
+    if (isAdmin) return <Redirect to="/admin/dashboard" />;
+    if (isCustomer) return <Redirect to="/account" />;
   }
 
   const set = (name) => (e) => {
@@ -70,7 +71,7 @@ function Register() {
         phone: form.phone.trim(),
         password: form.password,
       });
-      navigate(from || '/account', { replace: true, state: { welcome: true } });
+      navigate({ href: from || '/account', replace: true, state: { welcome: true } });
     } catch (err) {
       setFormError(getErrorMessage(err, 'Registration failed. Please try again.'));
       setErrors(getFieldErrors(err));

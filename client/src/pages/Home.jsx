@@ -1,7 +1,8 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { HERO_IMAGES, SITE } from '../config/site.js';
 import { getStoreProducts } from '../services/api.js';
+import linkTo from '../utils/linkTo.js';
 import useStoreCategories from '../hooks/useStoreCategories.js';
 import ProductGrid from '../components/store/ProductGrid.jsx';
 import CategoryTile from '../components/store/CategoryTile.jsx';
@@ -30,7 +31,7 @@ function SectionHead({ eyebrow, title, link, linkLabel }) {
         <h2 className="section-head__title">{title}</h2>
       </div>
       {link && (
-        <Link to={link} className="text-arrow">
+        <Link {...linkTo(link)} className="text-arrow">
           {linkLabel} →
         </Link>
       )}
@@ -74,7 +75,7 @@ function Home() {
               <Link to="/shop" className="btn btn--primary">
                 Shop now
               </Link>
-              <Link to="/shop?new=true" className="btn btn--ghost">
+              <Link to="/shop" search={{ new: 'true' }} className="btn btn--ghost">
                 New arrivals
               </Link>
             </div>

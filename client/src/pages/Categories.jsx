@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import CategoryTile from '../components/store/CategoryTile.jsx';
 import useStoreCategories from '../hooks/useStoreCategories.js';
 

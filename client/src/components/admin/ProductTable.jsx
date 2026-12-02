@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import Icon from './Icon.jsx';
 import { ActiveBadge, StockBadge } from './StatusBadge.jsx';
 import { imageUrl } from '../../services/api.js';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { getErrorMessage, getFieldErrors, imageUrl, placeOrderRequest } from '../services/api.js';
@@ -80,7 +80,7 @@ function Checkout() {
         expectedTotal: cart.summary.total, // only used by the server to detect price changes
       });
       cart.reset(); // the server has emptied the cart
-      navigate(`/order-success/${res.order._id}`, { replace: true });
+      navigate({ to: `/order-success/${res.order._id}`, replace: true });
     } catch (err) {
       const details = getFieldErrors(err);
       setFormError(getErrorMessage(err, 'Your order could not be placed. Please try again.'));

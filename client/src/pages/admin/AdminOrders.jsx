@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
+import useUrlSearchParams from '../../hooks/useUrlSearchParams.js';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import Pagination from '../../components/admin/Pagination.jsx';
@@ -26,7 +27,7 @@ const STAT_CARDS = [
 // /admin/orders — every order in the boutique
 function AdminOrders() {
   // Filters live in the URL so "Back to orders" from the details page keeps them
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useUrlSearchParams();
   const status = params.get('status') || '';
   const from = params.get('from') || '';
   const to = params.get('to') || '';

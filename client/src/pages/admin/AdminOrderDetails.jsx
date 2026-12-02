@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useOrderRestockMutation, useOrderShippingMutation, useOrderStatusMutation } from '../../hooks/useAdminMutations.js';
 import Icon from '../../components/admin/Icon.jsx';
+import linkTo from '../../utils/linkTo.js';
 import Modal from '../../components/admin/Modal.jsx';
 import Notice from '../../components/admin/Notice.jsx';
 import { OrderStatusBadge } from '../../components/store/OrderDetails.jsx';
@@ -56,7 +57,7 @@ function ShippingFields({ value, onChange, errors = {}, idPrefix }) {
 
 // /admin/orders/:id — everything about one order + status actions
 function AdminOrderDetails() {
-  const { id } = useParams();
+  const { id } = useParams({ strict: false });
   const location = useLocation();
   const backTo = `/admin/orders${location.state?.back ? `?${location.state.back}` : ''}`;
 
@@ -173,7 +174,7 @@ function AdminOrderDetails() {
     return (
       <div className="panel empty-state">
         <p className="form-alert">{error || 'Order not found'}</p>
-        <Link to={backTo} className="btn btn--ghost btn--sm">
+        <Link {...linkTo(backTo)} className="btn btn--ghost btn--sm">
           Back to orders
         </Link>
       </div>
@@ -191,7 +192,7 @@ function AdminOrderDetails() {
 
   return (
     <div className="admin-order">
-      <Link to={backTo} className="back-link">
+      <Link {...linkTo(backTo)} className="back-link">
         <Icon name="back" size={16} /> Back to orders
       </Link>
 

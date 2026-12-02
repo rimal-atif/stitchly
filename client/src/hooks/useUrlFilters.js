@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import useUrlSearchParams from './useUrlSearchParams.js';
 
 /**
  * List filters stored in the URL (?search=…&sort=…&page=2), so they survive a refresh
@@ -10,7 +10,7 @@ import { useSearchParams } from 'react-router-dom';
  *   setFilters({ page: '3' }, true)      → keeps the other filters
  */
 function useUrlFilters(defaults = {}) {
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useUrlSearchParams();
 
   const get = useCallback((key) => params.get(key) || defaults[key] || '', [params, defaults]);
   const page = Math.max(1, Number(params.get('page')) || 1);

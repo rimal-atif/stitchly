@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from '@tanstack/react-router';
 import { getErrorMessage, getMyOrder, getMyOrders, imageUrl } from '../services/api.js';
 import { formatPKR } from '../utils/format.js';
 import { SITE } from '../config/site.js';
@@ -9,7 +9,7 @@ const PAGE_SIZE = 10;
 
 // /my-orders/:orderId — one of the customer's own orders
 export function MyOrderDetails() {
-  const { orderId } = useParams();
+  const { orderId } = useParams({ strict: false });
   const [order, setOrder] = useState(null);
   const [error, setError] = useState('');
 

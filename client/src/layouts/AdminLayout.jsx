@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
+import NavLink from '../components/NavLink.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { ADMIN_NAV } from '../config/adminNav.js';
 import Icon from '../components/admin/Icon.jsx';
@@ -23,7 +24,7 @@ function AdminLayout() {
   const handleLogout = () => {
     logout();
     clearAdminQueries(); // no admin data stays in memory after logging out
-    navigate('/admin/login', { replace: true });
+    navigate({ to: '/admin/login', replace: true });
   };
 
   return (

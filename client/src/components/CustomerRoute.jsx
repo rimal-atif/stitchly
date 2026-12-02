@@ -1,4 +1,5 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation } from '@tanstack/react-router';
+import Redirect from './Redirect.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 /**
@@ -30,8 +31,8 @@ function CustomerRoute() {
     );
   }
 
-  if (isAdmin) return <Navigate to="/admin/dashboard" replace />;
-  if (!isCustomer) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  if (isAdmin) return <Redirect to="/admin/dashboard" />;
+  if (!isCustomer) return <Redirect to="/login" state={{ from: location.pathname + location.searchStr }} />;
 
   return <Outlet />;
 }

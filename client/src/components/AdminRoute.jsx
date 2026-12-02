@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation } from '@tanstack/react-router';
+import Redirect from './Redirect.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { clearAdminQueries } from '../config/queryClient.js';
 
@@ -39,10 +40,10 @@ function AdminRoute() {
   }
 
   // A signed-in customer has no business here — send them back to the store
-  if (isCustomer) return <Navigate to="/" replace />;
+  if (isCustomer) return <Redirect to="/" />;
 
   if (!isAdmin) {
-    return <Navigate to="/admin/login" replace state={{ from: location.pathname }} />;
+    return <Redirect to="/admin/login" state={{ from: location.pathname }} />;
   }
 
   return <Outlet />;

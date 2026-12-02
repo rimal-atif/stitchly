@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useInventoryStockMutation } from '../../hooks/useAdminMutations.js';
 import Icon from '../../components/admin/Icon.jsx';

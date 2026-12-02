@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './AuthContext.jsx';
 import { addToWishlist, getErrorMessage, getWishlistIds, removeFromWishlist } from '../services/api.js';
@@ -101,8 +101,9 @@ export function WishlistProvider({ children }) {
         if (!isAdmin) {
           // Remember the heart, log in, and it is saved automatically afterwards
           sessionStorage.setItem(PENDING_WISH_KEY, id);
-          navigate('/login', {
-            state: { from: location.pathname + location.search, message: 'Log in or create an account to save this to your wishlist. It will be saved automatically.' },
+          navigate({
+            to: '/login',
+            state: { from: location.pathname + location.searchStr, message: 'Log in or create an account to save this to your wishlist. It will be saved automatically.' },
           });
         }
         return { ok: false };
@@ -138,7 +139,7 @@ export function WishlistProvider({ children }) {
         });
       }
     },
-    [ids, pending, isCustomer, isAdmin, status, navigate, location.pathname, location.search, queryClient, idsKey, addId, removeId, saveHeart, userId]
+    [ids, pending, isCustomer, isAdmin, status, navigate, location.pathname, location.searchStr, queryClient, idsKey, addId, removeId, saveHeart, userId]
   );
 
   // Used by the wishlist page after removing items there

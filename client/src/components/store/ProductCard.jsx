@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { imageUrl } from '../../services/api.js';
 import { formatPKR } from '../../utils/format.js';
 import { SITE } from '../../config/site.js';

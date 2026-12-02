@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   useCategoryStatusMutation,
@@ -339,7 +339,7 @@ function AdminCategories() {
                   ))}
                 </ul>
                 {viewing.productCount > viewing.products.length && (
-                  <Link to={`/admin/products?category=${viewing._id}`} className="text-link">
+                  <Link to="/admin/products" search={{ category: viewing._id }} className="text-link">
                     View all {viewing.productCount} products →
                   </Link>
                 )}

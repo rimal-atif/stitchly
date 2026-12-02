@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { TOKEN_KEY, getCurrentUser, loginRequest, registerRequest, updateProfileRequest } from '../services/api.js';
 import { clearSessionData } from '../config/queryClient.js';
@@ -75,23 +75,15 @@ export function AuthProvider({ children }) {
    * before the navigation to the homepage happens.
    */
   const navigate = useNavigate();
-  const location = useLocation();
-  const [pendingSignOut, setPendingSignOut] = useState(null);
 
+  // TanStack Router's navigate() resolves once the new page is shown, so the session is cleared after it
   const signOut = useCallback(
-    (to = '/') => {
-      setPendingSignOut(to);
-      navigate(to, { replace: true });
-    },
-    [navigate]
-  );
-
-  useEffect(() => {
-    if (pendingSignOut && location.pathname === pendingSignOut) {
+    async (to = '/') => {
+      await navigate({ to, replace: true });
       logout();
-      setPendingSignOut(null);
-    }
-  }, [location.key, location.pathname, pendingSignOut, logout]);
+    },
+    [navigate, logout]
+  );
 
   // The server said the saved login is invalid, expired or belongs to a removed user (401): sign out
   const sessionRejected = Boolean(token) && meQuery.isError && isSessionRejected(meQuery.error);

@@ -123,12 +123,17 @@ Restore n8n: `docker compose stop n8n task-runners`, replace `database.sqlite` i
 unzipped backup (owner uid 1000, remove any `-wal`/`-shm` files), start again. The `N8N_ENCRYPTION_KEY` in `.env`
 must be the original key.
 
-## Email automation safety
+## Email automation (LIVE since 2026-12-12T22:53:56Z)
 
 The hosted n8n is a copy of the local installation: same 14 workflows and IDs, both credentials, owner account and
-encryption key. Settings: `MODE=test`, `AUTOMATION_START` unchanged, `STITCHLY_API_BASE=http://api:5000`.
-**The event poller is unpublished.** Going live (publishing the poller, `MODE=live`) needs the owner's explicit
-approval, and only one installation (hosted *or* local) may ever run the poller.
+encryption key. Settings: `MODE=live`, `AUTOMATION_START=2026-12-12T22:53:56.098Z` (go-live; nothing that happened
+before it is emailed to customers), `RECOVERY_MAX_AGE_MINUTES=120`, `STITCHLY_API_BASE=http://api:5000`.
+The hosted event poller is published (every 2 minutes). **The local poller must stay unpublished permanently** —
+only one installation may ever process events.
+
+Rollback (immediately on any duplicate or unexpected email): open the editor with `scripts/n8n-tunnel.ps1`,
+unpublish "Stitchly - Event poller (schedule)", and set `MODE` back to `test` in the `stitchly_settings` data table.
+Unprocessed events stay queued in MongoDB.
 
 ## Verification at deployment (2026-12-13)
 

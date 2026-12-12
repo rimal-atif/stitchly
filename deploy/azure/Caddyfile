@@ -1,0 +1,43 @@
+# Stitchly reverse proxy. Caddy obtains and renews the HTTPS certificate automatically.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# The n8n automation API is used only by n8n inside the private Docker network (http://api:5000)
+	handle /api/automation/* {
+		respond 404
+	}
+
+	handle /api/* {
+		reverse_proxy api:5000
+	}
+
+	handle /uploads/* {
+		reverse_proxy api:5000
+	}
+
+	# n8n production webhooks only — the n8n editor and its REST API are not exposed
+	handle /webhook/* {
+		reverse_proxy n8n:5678
+	}
+
+	# React storefront (static build) with SPA fallback
+	handle {
+		root * /srv/web
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+

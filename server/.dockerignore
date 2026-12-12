@@ -1,0 +1,9 @@
+node_modules
+uploads
+catalogue-import
+tests
+docs
+.env
+.env.*
+!.env.example
+*.log

@@ -1,0 +1,72 @@
+#cloud-config
+# First-boot setup for the Stitchly Azure VM (Ubuntu 24.04 LTS). Contains no secrets.
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+  - ufw
+  - fail2ban
+  - unattended-upgrades
+  - apt-listchanges
+
+write_files:
+  # Security updates install automatically; a reboot (if one is required) happens at 03:30 Pakistan time
+  - path: /etc/apt/apt.conf.d/52stitchly-unattended
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "22:30";
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+  # SSH: keys only, no root login
+  - path: /etc/ssh/sshd_config.d/60-stitchly.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      MaxAuthTries 3
+      X11Forwarding no
+  - path: /etc/fail2ban/jail.d/sshd.local
+    content: |
+      [sshd]
+      enabled = true
+      maxretry = 5
+      findtime = 10m
+      bantime = 1h
+  # Docker: rotate container logs so they can never fill the disk
+  - path: /etc/docker/daemon.json
+    content: |
+      { "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "5" }, "live-restore": true }
+
+runcmd:
+  # 2 GB swap as a safety margin for an 8 GB machine
+  - [sh, -c, "fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab"]
+  - [sh, -c, "echo 'vm.swappiness=10' > /etc/sysctl.d/60-stitchly.conf && sysctl --system"]
+  # Docker Engine + Compose plugin from Docker's official repository
+  - install -m 0755 -d /etc/apt/keyrings
+  - [sh, -c, "curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc"]
+  - [sh, -c, "echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable\" > /etc/apt/sources.list.d/docker.list"]
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  - usermod -aG docker azureuser
+  # Host firewall: only SSH, HTTP and HTTPS (Azure NSG restricts SSH further to the admin's IP).
+  # Note: Docker-published ports bypass ufw, so the compose file publishes only 80/443 (Caddy).
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow 22/tcp
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw allow 443/udp
+  - ufw --force enable
+  - systemctl restart ssh
+  - systemctl enable --now fail2ban
+  - mkdir -p /opt/stitchly && chown azureuser:azureuser /opt/stitchly && chmod 750 /opt/stitchly
+  - touch /var/lib/cloud/instance/stitchly-setup-done

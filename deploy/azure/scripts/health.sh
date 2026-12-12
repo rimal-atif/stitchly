@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Every 5 minutes: containers, restarts, API + DB, HTTPS certificate, disk, memory. Logs every run; on a new problem
+# emails the admin alert address through Brevo (at most once per problem per 6 hours).
+set -uo pipefail
+cd /opt/stitchly
+set -a; . ./.env; set +a
+LOG=/var/log/stitchly/health.log; STATE=/var/lib/stitchly-health; mkdir -p "$STATE" /var/log/stitchly
+P=()
+for s in caddy mongo api n8n task-runners; do
+  st=$(docker compose ps --format '{{.State}} {{.Health}}' "$s" 2>/dev/null)
+  case "$st" in running*unhealthy*|"") P+=("container $s: ${st:-missing}");; running*) ;; *) P+=("container $s: $st");; esac
+  id=$(docker compose ps -q "$s"); rc=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)
+  prev=$(cat "$STATE/rc-$s" 2>/dev/null || echo "$rc"); echo "$rc" > "$STATE/rc-$s"
+  [ "$rc" -gt "$prev" ] && P+=("container $s restarted ($rc restarts)")
+done
+h=$(curl -s --max-time 15 "https://$SITE_ADDRESS/api/health" || true)
+echo "$h" | grep -q '"database":"connected"' || P+=("public API/DB check failed: ${h:0:120}")
+end=$(echo | openssl s_client -servername "$SITE_ADDRESS" -connect "$SITE_ADDRESS:443" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
+if [ -n "$end" ]; then days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 )); [ "$days" -lt 14 ] && P+=("TLS certificate expires in $days days"); else P+=("TLS certificate unreadable"); days=?; fi
+disk=$(df --output=pcent / | tail -1 | tr -dc 0-9); [ "$disk" -ge 85 ] && P+=("disk ${disk}% full")
+mem=$(free -m | awk '/Mem:/ {print $7}'); [ "$mem" -lt 400 ] && P+=("low memory: ${mem} MB available")
+load=$(cut -d' ' -f1 /proc/loadavg)
+if [ ${#P[@]} -eq 0 ]; then
+  echo "$(date -u +%FT%TZ) OK disk=${disk}% memfree=${mem}MB load=$load cert_days=$days" >> "$LOG"; rm -f "$STATE/alerted"; exit 0
+fi
+msg=$(printf '%s; ' "${P[@]}"); echo "$(date -u +%FT%TZ) PROBLEM $msg" >> "$LOG"
+last=$(stat -c %Y "$STATE/alerted" 2>/dev/null || echo 0)
+if [ $(( $(date +%s) - last )) -gt 21600 ] && [ -n "${BREVO_API_KEY:-}" ] && [ -n "${ALERT_EMAIL:-}" ]; then
+  body=$(jq -n --arg to "$ALERT_EMAIL" --arg from "${ALERT_SENDER:-$ALERT_EMAIL}" --arg m "$msg" --arg h "$SITE_ADDRESS" \
+    '{sender:{name:"Stitchly monitor",email:$from},to:[{email:$to}],subject:("Stitchly server problem: "+$h),textContent:("Health check found: "+$m+"\nLog: /var/log/stitchly/health.log on the VM.")}')
+  curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H "api-key: $BREVO_API_KEY" -H 'content-type: application/json' -d "$body" https://api.brevo.com/v3/smtp/email | grep -q '^20' && touch "$STATE/alerted"
+fi
+exit 1

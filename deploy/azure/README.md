@@ -1,0 +1,143 @@
+# Stitchly on Microsoft Azure
+
+Production deployment of the Stitchly MERN app plus its n8n email automation on a single Ubuntu VM running Docker Compose.
+This file contains no secrets.
+
+**Public URL:** https://stitchly.southindia.cloudapp.azure.com
+
+## Architecture
+
+```
+Internet ──443/80──▶ Caddy (automatic Let's Encrypt HTTPS, security headers)
+                       ├─ /            → React storefront (static build, SPA fallback)
+                       ├─ /api/*       → api:5000   (Express 5, Node 24)
+                       ├─ /uploads/*   → api:5000   (images served from MongoDB GridFS)
+                       ├─ /webhook/*   → n8n:5678   (production webhooks only)
+                       └─ /api/automation/* → 404   (n8n reaches it privately at http://api:5000)
+Private Docker network: mongo:27017 (MongoDB 9.0.9, auth on) · n8n 3.5.4 · n8n task runners 3.5.4
+Loopback only (SSH tunnel): MongoDB 127.0.0.1:27017 · n8n editor 127.0.0.1:5678
+```
+
+| Item | Value |
+|---|---|
+| Subscription | Azure Free Trial (`FreeTrial_2014-09-01`), spending limit **on** |
+| Region | South India (Chennai) — Central India and UAE North offer no suitable VM sizes to Free Trial subscriptions |
+| Resource group | `stitchly-production-rg` |
+| VM | `stitchly-vm`, Standard_D2as_v5 (2 vCPU, 8 GB RAM) + 2 GB swap, Ubuntu 24.04 LTS |
+| Disk | 64 GB Standard SSD (E6) |
+| Public IP | Standard static, DNS label `stitchly` |
+| Backups | Storage account `stitchlybk…` (Cool, LRS, private, managed-identity access only), container `backups` |
+| Monitoring | Azure metric alerts (CPU, memory, VM availability) + `scripts/health.sh` every 5 minutes |
+
+### Monthly cost (Azure retail prices, South India, USD, checked 2026-12-13)
+
+| Resource | $/month |
+|---|---|
+| VM D2as_v5 Linux ($0.121/h × 730) | 88.33 |
+| OS disk E6 Standard SSD 64 GB | 4.80 |
+| Standard static public IPv4 | 3.65 |
+| Blob backups (~1–3 GB Cool + operations) | < 0.20 |
+| 3 metric alert rules | 0.30 |
+| Outbound data (first 100 GB/month free) | 0.00 |
+| **Total** | **≈ 97.30** |
+
+Budgets: `stitchly-monthly-138` ($138/month) and `stitchly-total-200` ($200), with email alerts at 50 %, 75 %, 90 %,
+100 % and a 100 % forecast alert. **Budget alerts only send email — they never stop resources or spending.**
+On the Free Trial the spending limit stops the subscription when the credit runs out; after the trial period ends the
+subscription is disabled unless it is upgraded to pay-as-you-go (a decision only the account owner should make).
+
+## Security
+
+- NSG: SSH (22) only from the admin's IP; 80/443 from the internet; everything else denied. ufw mirrors this on the VM.
+- SSH: key only (`~/.ssh/stitchly_azure` on the admin PC), no passwords, no root login, fail2ban.
+- Unattended security upgrades, automatic reboot at 03:30 PKT if a kernel update needs it.
+- Docker logs rotate (10 MB × 5). Containers run with `no-new-privileges`; all have `restart: unless-stopped`.
+- MongoDB requires authentication; the API uses a least-privilege user (`readWrite` + `dbAdmin` on `boutique_db`).
+- Secrets live only in `/opt/stitchly/.env` on the VM (mode 600) and in the admin's private copy
+  `C:\Users\user\stitchly-automation\azure-prod\.env`. `env.example` lists the names.
+- The n8n editor is not public. Open it with `scripts/n8n-tunnel.ps1`, then browse to http://localhost:5680.
+
+> **MongoDB version note:** MongoDB 9.0.0–9.0.3 refuse to start on Ubuntu's 7.0 kernels (SERVER-121912). Keep
+> `mongo:9.0.4` or later.
+
+## Files
+
+| Path | Purpose |
+|---|---|
+| `cloud-init.yaml` | First-boot hardening + Docker install |
+| `compose.yaml`, `Caddyfile`, `mongo-init/` | The stack (copied to `/opt/stitchly`) |
+| `../../server/Dockerfile` | API image |
+| `scripts/migrate-data.mjs` | One-time data + image migration (dry run by default) |
+| `scripts/backup.sh` | Daily backup (cron 02:15 PKT) |
+| `scripts/health.sh` | Health check (cron every 5 min) |
+| `scripts/deploy-update.sh` | Ship code changes from the PC |
+| `scripts/update-ssh-ip.ps1` | Re-allow SSH after your home IP changes |
+| `scripts/n8n-tunnel.ps1` | Open the n8n editor over SSH |
+
+## Everyday operations
+
+```powershell
+ssh -i $env:USERPROFILE\.ssh\stitchly_azure azureuser@stitchly.southindia.cloudapp.azure.com
+```
+
+On the VM (`cd /opt/stitchly`):
+
+- Status: `docker compose ps` · Logs: `docker compose logs -f api` · Health log: `tail /var/log/stitchly/health.log`
+- Restart one service: `docker compose restart api` · Run a backup now: `sudo scripts/backup.sh`
+
+Ship code changes (Git Bash, repo root): `bash deploy/azure/scripts/deploy-update.sh`
+
+Stop paying for compute while keeping everything (disk, IP and storage still cost ≈ $9/month):
+
+```powershell
+az vm deallocate -g stitchly-production-rg -n stitchly-vm
+az vm start -g stitchly-production-rg -n stitchly-vm
+```
+
+## Backups and restore
+
+`scripts/backup.sh` writes `/var/backups/stitchly/<UTC timestamp>/` (kept 7 days) and copies it to Blob
+`backups/backups/<timestamp>/` (deleted automatically after 35 days):
+
+- `mongo-boutique_db.archive.gz` — `mongodump` of the whole database, **including all images** (GridFS)
+- `n8n-database.sqlite.gz` — consistent SQLite backup (workflows, credentials, data tables, owner account)
+- `n8n-files.tgz` — the rest of the n8n folder, including the `config` file with the encryption key
+- `config.tgz` — `.env` (all secrets), compose file, Caddyfile, scripts
+- `SHA256SUMS`
+
+The Blob copy contains secrets: the container is private and only the VM's managed identity and the account owner can
+read it.
+
+Restore the database (on the VM):
+
+```bash
+gunzip -c mongo-boutique_db.archive.gz | docker compose exec -T mongo sh -c \
+  'mongorestore -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive --drop'
+```
+
+Restore n8n: `docker compose stop n8n task-runners`, replace `database.sqlite` in the `stitchly_n8n_data` volume with the
+unzipped backup (owner uid 1000, remove any `-wal`/`-shm` files), start again. The `N8N_ENCRYPTION_KEY` in `.env`
+must be the original key.
+
+## Email automation safety
+
+The hosted n8n is a copy of the local installation: same 14 workflows and IDs, both credentials, owner account and
+encryption key. Settings: `MODE=test`, `AUTOMATION_START` unchanged, `STITCHLY_API_BASE=http://api:5000`.
+**The event poller is unpublished.** Going live (publishing the poller, `MODE=live`) needs the owner's explicit
+approval, and only one installation (hosted *or* local) may ever run the poller.
+
+## Verification at deployment (2026-12-13)
+
+| Check | Result |
+|---|---|
+| Pre-migration backup restored into a throwaway DB | identical to live, all 9 collections |
+| Migration (dry run, then apply) | categories 26, products 194 (active only), users 4, orders 3, reviews 1, wishlist 3, carts 3; 858 images SHA-256 verified, 0 duplicates |
+| Excluded | 51 inactive SVG placeholder products, 2 wishlist items and 1 cart line pointing at them |
+| Public ports | 80/443 open; 22 admin IP only; 27017, 5000, 5678, 5679 closed |
+| HTTPS | Let's Encrypt certificate, HTTP→HTTPS redirect, HSTS |
+| API test suite against the public URL | phases 4, 5, 6, 7, 8, A, B and inventory pass; the only differences are expected: placeholder products not migrated (2 checks) and a forged token rejected with 401 instead of 403 (new JWT secret). Phases C/D start their own local servers and are run locally |
+| Storefront | desktop and mobile: 0 broken images, 0 console errors, no horizontal overflow |
+| n8n | 14 workflows (same IDs), 2 credentials decrypt, owner account; poller unpublished, MODE=test |
+| HMAC | n8n → `http://api:5000` signed requests accepted (pending + ack) |
+| Brevo end to end | temporary customer `rimalatif7+azure@gmail.com` → welcome email sent, public links only; fixtures removed by exact IDs |
+| Backup → Blob → restore into a throwaway MongoDB | counts, 42 indexes and image bytes identical; n8n SQLite integrity ok |

@@ -17,9 +17,12 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 export const SERVER_URL = API_URL.replace(/\/api\/?$/, '');
 
 // Note: no default Content-Type — Axios sets JSON for objects and multipart for FormData automatically.
+// The hosted API sleeps when idle and needs up to a minute to wake, so production builds set a longer timeout.
+const API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS) || 8000;
+
 const api = axios.create({
   baseURL: API_URL,
-  timeout: 8000,
+  timeout: API_TIMEOUT_MS,
 });
 
 // Attach the saved JWT (if any) to every request
@@ -119,6 +122,19 @@ export const deleteReview = async (reviewId) => {
   const { data } = await api.delete(`/reviews/${reviewId}`);
   return data;
 };
+
+// ---- AI Outfit Stylist (public) ----
+// Form choices + whether the stylist is switched on (the server never sends its provider key)
+export const getStylistOptions = async () => (await api.get('/stylist/options')).data;
+// The AI can take a while: the server gives up after about a minute (plus one retry)
+export const getStylistRecommendations = async (request) =>
+  (await api.post('/stylist/recommendations', request, { timeout: 150000 })).data;
+
+// ---- AI Boutique Assistant (public) ----
+// Whether the AI is switched on; answers still work from the catalogue when it is not
+export const getAssistantStatus = async () => (await api.get('/assistant/status')).data;
+// { message, history, productId } -> { text, products, suggestions, source, notice? }
+export const askAssistant = async (request) => (await api.post('/assistant/chat', request, { timeout: 90000 })).data;
 
 // ---- Wishlist (customers only) ----
 export const getWishlist = async () => {
@@ -280,3 +296,8 @@ export const deleteProduct = async (id) => {
 };
 
 export default api;
+
+// ---- AI product descriptions (admin) ----
+// Returns a suggestion only ({ description, removedClaims }); nothing is saved until the product form is saved
+export const generateProductDescription = async (facts) =>
+  (await api.post('/admin/ai/product-description', facts, { timeout: 90000 })).data;

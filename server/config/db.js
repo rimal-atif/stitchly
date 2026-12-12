@@ -23,6 +23,16 @@ const connectDB = async () => {
   }
 };
 
+/** Retries the initial connection every 15 s until it succeeds (mongoose reconnects by itself after that). */
+export const keepRetryingConnection = () => {
+  const timer = setInterval(async () => {
+    if (mongoose.connection.readyState === 1) return clearInterval(timer);
+    if (mongoose.connection.readyState === 2) return; // an attempt is already running
+    if (await connectDB()) clearInterval(timer);
+  }, 15000);
+  timer.unref();
+};
+
 mongoose.connection.on('disconnected', () => {
   console.warn('⚠ MongoDB disconnected');
 });

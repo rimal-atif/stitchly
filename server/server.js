@@ -22,7 +22,7 @@ if (process.env.NODE_ENV === 'production' && !/^https:\/\/(?!localhost|127\.)/i.
 
 const app = express();
 
-// Behind a hosting proxy (Render, etc.) the visitor's address is in X-Forwarded-For. Trusting exactly one proxy hop
+// Behind a reverse proxy (Caddy on the Azure VM) the visitor's address is in X-Forwarded-For. Trusting exactly one proxy hop
 // gives each visitor their own req.ip, which the rate limiters rely on. Local development trusts nothing.
 const trustProxy = process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '1' : '0');
 app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);

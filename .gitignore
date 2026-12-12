@@ -53,3 +53,17 @@ desktop.ini
 .idea/
 *.swp
 .claude/
+
+# ---------- Catalogue import working data (scraped research, staged images, backups) ----------
+# Only the templates and READMEs are source; everything else is local working data and must never be pushed.
+server/catalogue-import/*
+!server/catalogue-import/README.md
+!server/catalogue-import/products-template.csv
+!server/catalogue-import/products-example.csv
+!server/catalogue-import/images/
+server/catalogue-import/images/*
+!server/catalogue-import/images/README.md
+
+# ---------- Deployment working data (never commit) ----------
+deploy-secrets/
+*.ejson

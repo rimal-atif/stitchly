@@ -3,8 +3,10 @@
 //
 // Requirements: MongoDB running, the API server running on http://localhost:5000,
 // and server/.env filled in. Tests only create temporary accounts/products
-// (emails ending in @p4.test … @p8.test, products starting with "P6 ", "P7 " …)
+// (emails ending in @p4.test … @p8.test, products starting with "P6 " … "P9 ")
 // and remove them again at the end. Real data is never changed.
+// Automation events the fixtures cause are removed by each file itself, by the exact ids of its own
+// records (lib/testEvents.mjs) — never by email or name patterns, and never in a broad sweep.
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

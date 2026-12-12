@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import Category from '../models/Category.js';
 import Product from '../models/Product.js';
+import { publicPriceFields } from '../utils/pricing.js';
 
 /*
  * Shared rules for what customers are allowed to see.
@@ -20,13 +21,23 @@ export const stockStatus = (stock) => {
 export const toPublicProduct = (p, { withDetails = false } = {}) => ({
   _id: p._id,
   name: p.name,
-  price: p.price,
+  ...publicPriceFields(p), // price = what the customer pays (sale price when on sale), originalPrice, onSale
   images: p.images,
-  category: p.category ? { _id: p.category._id, name: p.category.name } : null,
+  category: p.category
+    ? {
+        _id: p.category._id,
+        name: p.category.name,
+        // parent (e.g. Eastern Wear) when the caller loaded it
+        ...(p.category.parentCategory?.name ? { parent: { _id: p.category.parentCategory._id, name: p.category.parentCategory.name } } : {}),
+      }
+    : null,
   productType: p.productType,
   sizes: p.sizes,
   colors: p.colors,
   fabric: p.fabric,
+  occasions: p.occasions || [],
+  seasons: p.seasons || [],
+  styles: p.styles || [],
   stock: p.stock,
   stockStatus: stockStatus(p.stock),
   isFeatured: p.isFeatured,
@@ -73,7 +84,9 @@ export const withDescendants = (rootIds, categories) => {
 // Returns the product (lean, category populated) if a customer may see it, otherwise null
 export const findVisibleProduct = async (id) => {
   if (!mongoose.isValidObjectId(id)) return null;
-  const product = await Product.findOne({ _id: id, isActive: true }).populate('category', 'name').lean();
+  const product = await Product.findOne({ _id: id, isActive: true })
+    .populate({ path: 'category', select: 'name parentCategory', populate: { path: 'parentCategory', select: 'name' } })
+    .lean();
   if (!product?.category) return null;
   const visibleIds = (await getVisibleCategories()).map((c) => c._id.toString());
   return visibleIds.includes(product.category._id.toString()) ? product : null;

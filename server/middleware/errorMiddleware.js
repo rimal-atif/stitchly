@@ -48,8 +48,9 @@ export const errorHandler = (err, req, res, next) => {
       }[err.code] || 'Image upload failed';
   }
 
-  // Unexpected errors: log the details on the server, but never send internals to the client
-  if (statusCode >= 500) {
+  // Unexpected errors: log the details on the server, but never send internals to the client.
+  // (Errors marked "expose" already carry a safe, customer-friendly message, e.g. "the AI stylist is busy".)
+  if (statusCode >= 500 && !err.expose) {
     console.error(err);
     message = 'Internal server error';
   }

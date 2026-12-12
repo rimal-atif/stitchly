@@ -43,10 +43,14 @@ function Shop() {
   // Price inputs are applied with a button (not on every keystroke)
   const [priceInput, setPriceInput] = useState({ min: filters.minPrice, max: filters.maxPrice });
   const [priceError, setPriceError] = useState('');
-  useEffect(() => {
+  // When the price filter in the URL changes (Back button, "Clear filters"), the boxes follow it
+  // (adjusted while rendering, React's pattern for state that follows newer data)
+  const [priceFrom, setPriceFrom] = useState({ min: filters.minPrice, max: filters.maxPrice });
+  if (priceFrom.min !== filters.minPrice || priceFrom.max !== filters.maxPrice) {
+    setPriceFrom({ min: filters.minPrice, max: filters.maxPrice });
     setPriceInput({ min: filters.minPrice, max: filters.maxPrice });
     setPriceError('');
-  }, [filters.minPrice, filters.maxPrice]);
+  }
 
   const [searchInput, setSearchInput] = useState(filters.search);
   const debouncedSearch = useDebounce(searchInput, 400);
@@ -68,10 +72,11 @@ function Shop() {
 
   // Keep the search box in sync when the URL changes from outside (back button, "Clear filters")
   const urlSearch = params.get('q') || '';
-  useEffect(() => {
+  const [searchFrom, setSearchFrom] = useState(urlSearch); // the URL search the box last followed
+  if (urlSearch !== searchFrom) {
+    setSearchFrom(urlSearch);
     if (urlSearch !== debouncedSearch.trim()) setSearchInput(urlSearch);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlSearch]);
+  }
 
   useEffect(() => {
     if (debouncedSearch.trim() !== filters.search) updateParams({ q: debouncedSearch.trim() });

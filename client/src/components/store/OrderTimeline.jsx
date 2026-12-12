@@ -5,7 +5,7 @@ import { formatDateTime } from '../../utils/format.js';
  * The history entries to show. Orders placed before Phase 7 have no history saved,
  * so we build a simple one from what we know (placed date + current status).
  */
-export const timelineEntries = (order) => {
+const timelineEntries = (order) => {
   const history = order.statusHistory || [];
   if (history.length) return history;
   const entries = [{ from: '', to: 'Pending', changedAt: order.createdAt, note: 'Order placed', inferred: true }];

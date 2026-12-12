@@ -43,11 +43,14 @@ function StockEditor({ product, onSaved, onError }) {
   const stockMutation = useInventoryStockMutation();
   const saving = stockMutation.isPending;
 
-  // When the list reloads with a new number, show it
-  useEffect(() => {
+  // When the list reloads with a new number, show it (adjusted while rendering, React's pattern for
+  // "state that follows a prop")
+  const [shownStock, setShownStock] = useState(product.stock);
+  if (product.stock !== shownStock) {
+    setShownStock(product.stock);
     setValue(String(product.stock));
     setError('');
-  }, [product.stock]);
+  }
 
   const changed = value.trim() !== String(product.stock);
 

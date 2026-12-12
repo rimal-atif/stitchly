@@ -1,6 +1,7 @@
 import Product from '../models/Product.js';
 import { getVisibleCategories, stockStatus } from './catalogService.js';
 import { deliveryFeeFor } from '../config/orders.js';
+import { publicPriceFields, sellingPrice } from '../utils/pricing.js';
 
 /*
  * Turns a saved cart into what the customer sees, checking every line against the LIVE product:
@@ -67,7 +68,7 @@ export const buildCartView = async (cart) => {
       _id: p._id,
       name: p.name,
       image: p.images?.[0] || '',
-      price: p.price,
+      ...publicPriceFields(p), // price = selling price, originalPrice/onSale for display
       stock: p.stock,
       stockStatus: stockStatus(p.stock),
       category: { _id: p.category._id, name: p.category.name },
@@ -94,13 +95,14 @@ export const buildCartView = async (cart) => {
           : `Only ${p.stock} left in stock. Please reduce the quantity to ${p.stock} or less.`;
     }
 
+    const unitPrice = sellingPrice(p); // sale price when on sale — the same rule as the store and checkout
     return {
       ...base,
       product,
-      unitPrice: p.price,
-      lineTotal: p.price * line.quantity,
+      unitPrice,
+      lineTotal: unitPrice * line.quantity,
       maxQuantity,
-      priceChanged: line.priceWhenAdded != null && line.priceWhenAdded !== p.price,
+      priceChanged: line.priceWhenAdded != null && line.priceWhenAdded !== unitPrice,
       status,
       message,
     };

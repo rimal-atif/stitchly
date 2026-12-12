@@ -18,13 +18,13 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
   padding: 0.35rem 0;
-  font-size: 0.78rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--brown-dark);
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ink);
   border-bottom: 1px solid transparent;
+  transition: border-color 0.2s;
 }
 
 .store-nav__icon svg {
@@ -36,7 +36,7 @@
 
 .store-nav__icon:hover,
 .store-nav__icon.is-active {
-  border-color: var(--brown);
+  border-color: var(--brand);
 }
 
 .store-nav__icon-count {
@@ -59,7 +59,7 @@
 
 .pd-note__link {
   font-weight: 500;
-  color: #3f5a33;
+  color: #5c3a26;
   text-decoration: underline;
   text-underline-offset: 3px;
   white-space: nowrap;
@@ -301,8 +301,8 @@
 }
 
 .cart-summary__checkout:disabled {
-  background: #b9a995;
-  border-color: #b9a995;
+  background: #c4ad97;
+  border-color: #c4ad97;
   cursor: not-allowed;
 }
 
@@ -372,7 +372,7 @@
 }
 
 .payment-option.is-selected {
-  background: #fffaf2;
+  background: #fbf7f1;
   border-color: var(--brown);
 }
 
@@ -418,7 +418,7 @@
   height: 70px;
   font-family: var(--font-display);
   font-size: 1.5rem;
-  color: rgba(107, 79, 58, 0.3);
+  color: rgba(62, 39, 35, 0.3);
   background: var(--cream);
   border: 1px solid var(--beige);
 }
@@ -557,7 +557,7 @@
   flex-direction: column;
   gap: 0.2rem;
   font-style: normal;
-  color: #5b4636;
+  color: #4a3127;
 }
 
 .order-address strong {
@@ -577,7 +577,7 @@
 .order-notes {
   margin: 0;
   font-size: 0.92rem;
-  color: #5b4636;
+  color: #4a3127;
   white-space: pre-line;
 }
 
@@ -609,8 +609,8 @@
 }
 
 .order-status--delivered {
-  color: #3f5a33;
-  background: #eef4ea;
+  color: #5c3a26;
+  background: #f3e9dc;
 }
 
 .order-status--cancelled {
@@ -656,7 +656,7 @@
   margin-left: -10px;
   overflow: hidden;
   font-family: var(--font-display);
-  color: rgba(107, 79, 58, 0.3);
+  color: rgba(62, 39, 35, 0.3);
   background: var(--cream);
   border: 2px solid var(--ivory);
 }
@@ -727,8 +727,8 @@
   }
 }
 
-@media (max-width: 960px) {
-  /* Mobile: heart + bag stay in the header next to the menu button */
+@media (max-width: 1100px) {
+  /* Compact header (same width as the menu button in store.css): heart + bag stay next to the menu button */
   .store-nav__icons {
     order: 2;
     margin-left: auto;
@@ -818,7 +818,7 @@
   font-size: 0.9rem;
   color: var(--cream);
   background: var(--brown-dark);
-  box-shadow: 0 14px 34px rgba(63, 46, 34, 0.3);
+  box-shadow: 0 14px 34px rgba(51, 37, 31, 0.3);
   animation: toast-in 0.25s ease;
 }
 

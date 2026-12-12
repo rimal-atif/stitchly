@@ -21,3 +21,9 @@ export const PRODUCT_SORTS = [
   { value: 'name_asc', label: 'Name: A–Z' },
   { value: 'stock_asc', label: 'Stock: lowest first' },
 ];
+
+// Optional product tags (Phase A) — same values as the server (server/config/productAttributes.js)
+// and the AI Stylist's choices, so tagged products match shoppers exactly.
+export const PRODUCT_OCCASIONS = ['Wedding', 'Party', 'University', 'Office', 'Casual', 'Formal Event', 'Festive Occasion'];
+export const PRODUCT_SEASONS = ['Summer', 'Winter', 'Monsoon', 'Spring/Autumn', 'All Season'];
+export const PRODUCT_STYLES = ['Eastern', 'Western', 'Traditional', 'Modern', 'Casual', 'Formal'];

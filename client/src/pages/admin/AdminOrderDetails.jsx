@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useLocation, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useOrderRestockMutation, useOrderShippingMutation, useOrderStatusMutation } from '../../hooks/useAdminMutations.js';
@@ -91,11 +91,13 @@ function AdminOrderDetails() {
   const restocking = restockMutation.isPending;
 
   // The shipping form is refilled from the server copy whenever a new copy of the order arrives
-  // (page load, a "someone else changed it" reload, or the order returned after an action)
-  useEffect(() => {
-    if (order) setShipping({ ...EMPTY_SHIPPING, ...(order.shipping || {}) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderQuery.dataUpdatedAt]);
+  // (page load, a "someone else changed it" reload, or the order returned after an action).
+  // Adjusted while rendering, React's pattern for state that follows newer data.
+  const [shippingFrom, setShippingFrom] = useState(null); // which server copy the form was filled from
+  if (order && orderQuery.dataUpdatedAt !== shippingFrom) {
+    setShippingFrom(orderQuery.dataUpdatedAt);
+    setShipping({ ...EMPTY_SHIPPING, ...(order.shipping || {}) });
+  }
 
   const openDialog = (status) => {
     setTarget(status);

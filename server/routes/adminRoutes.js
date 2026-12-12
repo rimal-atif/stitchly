@@ -7,6 +7,7 @@ import adminReviewRoutes from './adminReviewRoutes.js';
 import adminOrderRoutes from './adminOrderRoutes.js';
 import adminInventoryRoutes from './adminInventoryRoutes.js';
 import adminCustomerRoutes from './adminCustomerRoutes.js';
+import { createProductDescription } from '../controllers/assistantController.js';
 
 const router = Router();
 
@@ -20,5 +21,6 @@ router.use('/reviews', adminReviewRoutes);
 router.use('/orders', adminOrderRoutes);
 router.use('/inventory', adminInventoryRoutes);
 router.use('/customers', adminCustomerRoutes);
+router.post('/ai/product-description', createProductDescription); // AI description suggestion (nothing is saved)
 
 export default router;

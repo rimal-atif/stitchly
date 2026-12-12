@@ -1,28 +1,28 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { getErrorMessage, getMyOrder, getMyOrders, imageUrl } from '../services/api.js';
-import { formatPKR } from '../utils/format.js';
+import { formatDateTime, formatPKR } from '../utils/format.js';
 import { SITE } from '../config/site.js';
-import OrderDetails, { formatDateTime, OrderStatusBadge } from '../components/store/OrderDetails.jsx';
+import OrderDetails, { OrderStatusBadge } from '../components/store/OrderDetails.jsx';
 
 const PAGE_SIZE = 10;
 
 // /my-orders/:orderId — one of the customer's own orders
 export function MyOrderDetails() {
   const { orderId } = useParams({ strict: false });
-  const [order, setOrder] = useState(null);
-  const [error, setError] = useState('');
+  // The answer is stored with the order it belongs to: while another order loads, nothing old is shown
+  const [result, setResult] = useState({ orderId: null, order: null, error: '' });
 
   useEffect(() => {
     let cancelled = false;
-    setOrder(null);
     getMyOrder(orderId)
-      .then((o) => !cancelled && setOrder(o))
-      .catch((err) => !cancelled && setError(getErrorMessage(err, 'Order not found')));
+      .then((o) => !cancelled && setResult({ orderId, order: o, error: '' }))
+      .catch((err) => !cancelled && setResult({ orderId, order: null, error: getErrorMessage(err, 'Order not found') }));
     return () => {
       cancelled = true;
     };
   }, [orderId]);
+  const { order, error } = result.orderId === orderId ? result : { order: null, error: '' };
 
   return (
     <section className="store-section">

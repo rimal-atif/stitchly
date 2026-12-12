@@ -7,6 +7,9 @@ import wishlistRoutes from './wishlistRoutes.js';
 import reviewRoutes from './reviewRoutes.js';
 import cartRoutes from './cartRoutes.js';
 import orderRoutes from './orderRoutes.js';
+import stylistRoutes from './stylistRoutes.js';
+import assistantRoutes from './assistantRoutes.js';
+import automationRoutes from './automationRoutes.js';
 
 // Central API router
 const router = Router();
@@ -18,6 +21,9 @@ router.use('/wishlist', wishlistRoutes); // customers only
 router.use('/reviews', reviewRoutes); // customers: edit/delete own reviews
 router.use('/cart', cartRoutes); // customers: shopping bag
 router.use('/orders', orderRoutes); // customers: checkout + own orders
+router.use('/stylist', stylistRoutes); // AI outfit stylist (guests + customers)
+router.use('/assistant', assistantRoutes); // AI boutique assistant (guests + customers)
 router.use('/admin', adminRoutes); // admin only
+router.use('/automation', automationRoutes); // n8n only — signed requests (N8N_INBOUND_SECRET), no JWT access
 
 export default router;

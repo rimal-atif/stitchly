@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import WishlistItem from '../models/WishlistItem.js';
 import ApiError from '../utils/ApiError.js';
 import { findVisibleProduct, getVisibleCategories, toPublicProduct } from '../services/catalogService.js';
+import { sellingPrice } from '../utils/pricing.js';
 
 /*
  * Wishlist — customers only (enforced in routes/wishlistRoutes.js).
@@ -35,7 +36,7 @@ export const getWishlist = async (req, res) => {
         available,
         product: available
           ? toPublicProduct(p)
-          : { _id: p._id, name: p.name, images: p.images.slice(0, 1), price: p.price },
+          : { _id: p._id, name: p.name, images: p.images.slice(0, 1), price: sellingPrice(p) },
       };
     });
 

@@ -5,6 +5,7 @@ import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import ApiError from '../utils/ApiError.js';
 import { buildCartView } from './cartService.js';
+import { emitEvents, stockAlertEvents } from './automationEvents.js';
 
 /*
  * Order placement — the important part of Phase 6.
@@ -102,13 +103,17 @@ export const placeOrder = async (user, checkout, expectedTotal) => {
     statusHistory: [{ from: '', to: 'Pending', changedAt: new Date(), changedBy: user._id, changedByName: user.name, changedByRole: 'customer', note: 'Order placed' }],
   };
 
+  // Stock alerts (inventory.low_stock / inventory.out_of_stock) found while deducting. They are emitted only
+  // once the order has really been placed; a failed or rolled-back attempt discards them.
+  let stockAlerts = [];
   const deductStock = async (productId, qty, session) => {
-    const result = await Product.updateOne(
+    const result = await Product.findOneAndUpdate(
       { _id: productId, isActive: true, stock: { $gte: qty } },
       { $inc: { stock: -qty } },
-      session ? { session } : {}
-    );
-    if (result.modifiedCount !== 1) {
+      { returnDocument: 'after', projection: { name: 1, stock: 1 }, ...(session ? { session } : {}) }
+    ).lean();
+    if (result) stockAlerts.push(...stockAlertEvents(result, result.stock + qty, result.stock));
+    if (!result) {
       const name = items.find((i) => i.product.toString() === productId)?.name || 'An item';
       throw new StockError(`Sorry, "${name}" no longer has enough stock for your order. Your bag has not been changed.`);
     }
@@ -124,6 +129,7 @@ export const placeOrder = async (user, checkout, expectedTotal) => {
         let order;
         try {
           await session.withTransaction(async () => {
+            stockAlerts = []; // the transaction callback may be retried
             for (const [productId, qty] of qtyByProduct) await deductStock(productId, qty, session);
             [order] = await Order.create([{ ...orderData, orderNumber }], { session });
             await Cart.updateOne({ customer: user._id }, { $set: { items: [] } }, { session });
@@ -131,11 +137,13 @@ export const placeOrder = async (user, checkout, expectedTotal) => {
         } finally {
           await session.endSession();
         }
+        await emitEvents(stockAlerts);
         return order;
       }
 
       // ---- Standalone server: deduct step by step, undo everything on failure ----
       const deducted = [];
+      stockAlerts = [];
       try {
         for (const [productId, qty] of qtyByProduct) {
           await deductStock(productId, qty);
@@ -146,6 +154,7 @@ export const placeOrder = async (user, checkout, expectedTotal) => {
         await Cart.updateOne({ customer: user._id }, { $set: { items: [] } }).catch((err) =>
           console.error('Order placed but cart could not be cleared:', err.message)
         );
+        await emitEvents(stockAlerts);
         return order;
       } catch (error) {
         // Compensation: give back every unit we took

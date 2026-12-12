@@ -117,6 +117,8 @@ const orderSchema = new mongoose.Schema(
 orderSchema.index({ customer: 1, createdAt: -1 });
 orderSchema.index({ orderStatus: 1, createdAt: -1 });
 orderSchema.index({ createdAt: -1 });
+// Automation catch-up looks at orders changed in the last hours (services/automationCatchUp.js)
+orderSchema.index({ updatedAt: -1 });
 
 const Order = mongoose.model('Order', orderSchema);
 export default Order;

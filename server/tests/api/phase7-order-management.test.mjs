@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import { idsOf, removeTestEvents } from './lib/testEvents.mjs';
 // Paths are relative to this file, so the tests work wherever the project is cloned
 const SERVER = fileURLToPath(new URL('../../', import.meta.url)); // the server folder
 const require = createRequire(SERVER + 'package.json');
@@ -35,6 +36,7 @@ const cleanup = async () => {
   await db.collection('orders').deleteMany({ customer: { $in: ids } });
   await db.collection('carts').deleteMany({ customer: { $in: ids } });
   const prods = await db.collection('products').find({ name: /^P7 / }).toArray();
+  await removeTestEvents(db, { users: ids, products: prods });
   await db.collection('products').deleteMany({ _id: { $in: prods.map((p) => p._id) } });
   await db.collection('categories').deleteMany({ name: 'P7 Category' });
   await db.collection('users').deleteMany({ email: /@p7\.test$/ });

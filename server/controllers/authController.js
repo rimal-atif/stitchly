@@ -1,6 +1,7 @@
 import User from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
 import generateToken from '../utils/generateToken.js';
+import { customerRegisteredEvent, emitEvent } from '../services/automationEvents.js';
 import { validateLoginInput, validateProfileInput, validateRegisterInput } from '../utils/validators.js';
 
 // POST /api/auth/register — customers only
@@ -25,6 +26,9 @@ export const register = async (req, res) => {
     phone: data.phone,
     role: 'customer',
   });
+
+  // Email automation: tell n8n (if connected) about the new customer. Fire-and-forget — never blocks or fails registration.
+  await emitEvent(() => customerRegisteredEvent(user));
 
   res.status(201).json({
     success: true,

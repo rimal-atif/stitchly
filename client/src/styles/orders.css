@@ -60,7 +60,7 @@
 .order-progress li.is-current .order-progress__dot {
   color: var(--brown-dark);
   border-color: var(--brown);
-  box-shadow: 0 0 0 4px rgba(107, 79, 58, 0.12);
+  box-shadow: 0 0 0 4px rgba(62, 39, 35, 0.12);
 }
 
 .order-progress__label {
@@ -155,7 +155,7 @@
 .order-timeline__title {
   margin: 0;
   font-size: 0.92rem;
-  color: #5b4636;
+  color: #4a3127;
 }
 
 .order-timeline__title strong {
@@ -173,7 +173,7 @@
   margin: 0.35rem 0 0;
   padding: 0.4rem 0.65rem;
   font-size: 0.82rem;
-  color: #5b4636;
+  color: #4a3127;
   background: var(--cream);
   border-left: 2px solid var(--beige-deep);
 }
@@ -218,7 +218,7 @@
   gap: 1rem;
   padding: 0.55rem 0;
   font-size: 0.9rem;
-  border-bottom: 1px solid #f1e9dc;
+  border-bottom: 1px solid #f1e8dc;
 }
 
 .shipping-info dt {
@@ -252,15 +252,15 @@
   padding: 0.9rem 1rem;
   color: var(--ivory);
   background: linear-gradient(150deg, var(--brown) 0%, var(--brown-dark) 100%);
-  border-radius: 6px;
+  border-radius: 0;
 }
 
 .order-stats__sales .stat-card__label {
-  color: #e9dcc7;
+  color: #e6d9c7;
 }
 
 .order-stats__sales .stat-card__note {
-  color: #d8c3a5;
+  color: #cdb9a4;
 }
 
 .order-stats__sales .stat-card__label {
@@ -308,7 +308,7 @@
   background: var(--white);
   border: 1px solid var(--beige);
   border-top: 3px solid var(--beige-deep);
-  border-radius: 6px;
+  border-radius: 0;
   cursor: pointer;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
@@ -413,7 +413,7 @@
 .restock-box {
   margin-top: 1.25rem;
   padding: 1rem 1.15rem;
-  background: #fdfaf5;
+  background: #fbf7f1;
   border: 1px solid var(--beige);
   border-left: 3px solid var(--success);
 }
@@ -443,7 +443,7 @@
   gap: 1rem;
   padding: 0.4rem 0;
   font-size: 0.86rem;
-  border-bottom: 1px dashed #efe6d8;
+  border-bottom: 1px dashed #e6d9c7;
 }
 
 .restock-box__list--preview {
@@ -489,7 +489,7 @@
   gap: 1rem;
   align-items: center;
   padding: 0.85rem 0;
-  border-top: 1px solid #f1e9dc;
+  border-top: 1px solid #f1e8dc;
 }
 
 .admin-order-items__img {
@@ -502,7 +502,7 @@
   font-size: 1.4rem;
   color: var(--clay);
   background: var(--cream);
-  border-radius: 4px;
+  border-radius: 0;
 }
 
 .admin-order-items__img img {
@@ -569,8 +569,8 @@
 }
 
 .pay-status--paid {
-  color: #3f5a33;
-  background: #eef4ea;
+  color: #5c3a26;
+  background: #f3e9dc;
 }
 
 .pay-status--failed,

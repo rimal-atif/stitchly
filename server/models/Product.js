@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { PRODUCT_OCCASIONS, PRODUCT_SEASONS, PRODUCT_STYLES } from '../config/productAttributes.js';
+import { sellingPrice } from '../utils/pricing.js';
 
 // Broad product families. The specific category (e.g. "Bridal Lehenga") comes from the Category model.
 export const PRODUCT_TYPES = ['Clothing', 'Accessories', 'Bags', 'Footwear', 'Jewelry', 'Other'];
@@ -28,6 +30,24 @@ const productSchema = new mongoose.Schema(
       default: [],
       validate: { validator: (list) => list.length <= 6, message: 'A product can have at most 6 images' },
     },
+    // Optional sale price (PKR). Only used when it is above 0 and below the regular price (utils/pricing.js).
+    salePrice: {
+      type: Number,
+      default: null,
+      validate: {
+        validator(v) {
+          return v == null || (Number.isInteger(v) && v > 0 && (this.price == null || v < this.price));
+        },
+        message: 'Sale price must be a whole number above 0 and below the regular price',
+      },
+    },
+    // What the customer pays right now — kept in step with price/salePrice automatically (see the hook below).
+    // Stored so the store can filter and sort by the real selling price.
+    sellingPrice: { type: Number, min: 0 },
+    // Optional tags (config/productAttributes.js); they help filters, collections and the AI Stylist
+    occasions: { type: [{ type: String, enum: PRODUCT_OCCASIONS }], default: [] },
+    seasons: { type: [{ type: String, enum: PRODUCT_SEASONS }], default: [] },
+    styles: { type: [{ type: String, enum: PRODUCT_STYLES }], default: [] },
     sizes: { type: [String], default: [] }, // e.g. XS, S, M, L / 36, 37 / Free Size
     colors: { type: [String], default: [] },
     fabric: { type: String, trim: true, default: '' }, // optional: not relevant for jewelry etc.
@@ -52,7 +72,13 @@ const productSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Every save (admin create/edit, seed scripts) refreshes the stored selling price
+productSchema.pre('validate', function setSellingPrice() {
+  this.sellingPrice = sellingPrice(this);
+});
+
 productSchema.index({ category: 1, isActive: 1 });
+productSchema.index({ sellingPrice: 1 });
 productSchema.index({ createdAt: -1 });
 productSchema.index({ price: 1 });
 productSchema.index({ ratingAverage: -1, ratingCount: -1 });

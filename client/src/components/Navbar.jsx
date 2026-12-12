@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import Logo from './Logo.jsx';
 import NavLink from './NavLink.jsx';
@@ -11,18 +11,21 @@ const links = [
   { to: '/shop', label: 'Shop', end: true },
   { to: '/categories', label: 'Categories' },
   { to: '/shop', search: { new: 'true' }, label: 'New Arrivals' },
+  { to: '/stylist', label: 'AI Stylist' },
   { to: '/about', label: 'About' },
 ];
 
 function Navbar() {
-  const [open, setOpen] = useState(false);
   const { user, isCustomer, isAdmin, signOut } = useAuth();
   const { count: wishCount } = useWishlist();
   const { count: bagCount } = useCart();
   const location = useLocation();
 
-  // Close the mobile menu whenever the page changes
-  useEffect(() => setOpen(false), [location.pathname, location.searchStr]);
+  // The mobile menu remembers the page it was opened on, so it is closed again on any other page
+  const page = location.pathname + location.searchStr;
+  const [openOn, setOpenOn] = useState(null);
+  const open = openOn === page;
+  const toggleMenu = () => setOpenOn((current) => (current === page ? null : page));
 
   // Menu links ignore the query string, so "Shop" and "New Arrivals" need a custom active check
   const isActive = (link) => {
@@ -34,6 +37,14 @@ function Navbar() {
   const handleLogout = () => signOut('/');
 
   return (
+    <>
+    <div className="announcement" role="note">
+      <span>New season arrivals</span>
+      <span className="announcement__sep announcement__extra" aria-hidden="true">✳</span>
+      <span className="announcement__extra">Curated Pakistani fashion</span>
+      <span className="announcement__sep" aria-hidden="true">✳</span>
+      <span>Cash on Delivery available</span>
+    </div>
     <header className="store-nav">
       <div className="container store-nav__inner">
         <Logo />
@@ -51,7 +62,11 @@ function Navbar() {
                 <path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.5 4.5 7 4.5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.5 0 5.6 3.5 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z" />
               </svg>
               <span className="store-nav__icon-label">Wishlist</span>
-              {wishCount > 0 && <span className="store-nav__count store-nav__icon-count">{wishCount}</span>}
+              {wishCount > 0 && (
+                <span key={wishCount} className="store-nav__count store-nav__icon-count">
+                  {wishCount}
+                </span>
+              )}
             </NavLink>
             <NavLink
               to="/cart"
@@ -63,7 +78,11 @@ function Navbar() {
                 <path d="M9 8V6.5a3 3 0 016 0V8" />
               </svg>
               <span className="store-nav__icon-label">Bag</span>
-              {bagCount > 0 && <span className="store-nav__count store-nav__icon-count">{bagCount}</span>}
+              {bagCount > 0 && (
+                <span key={bagCount} className="store-nav__count store-nav__icon-count">
+                  {bagCount}
+                </span>
+              )}
             </NavLink>
           </div>
         )}
@@ -72,7 +91,7 @@ function Navbar() {
           className="store-nav__toggle"
           aria-label={open ? 'Close menu' : 'Open menu'}
           aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
+          onClick={toggleMenu}
         >
           <span />
           <span />
@@ -137,6 +156,7 @@ function Navbar() {
         </div>
       </div>
     </header>
+    </>
   );
 }
 

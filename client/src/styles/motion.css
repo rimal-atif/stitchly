@@ -1,0 +1,198 @@
+/* =====================================================
+   Stitchly motion — scroll reveals, hovers and feedback
+   (scroll reveals are started by components/ScrollEffects.jsx)
+   Only opacity and transform are animated, so nothing shifts the layout.
+   ===================================================== */
+
+:root {
+  --reveal-distance: 22px;
+  --reveal-duration: 0.75s;
+}
+
+/* ---------- Scroll reveal ----------
+   pending -> shown (fading in) -> done (no reveal styles left, normal hovers apply).
+   "html" raises priority above a component's own transition rules while the fade runs. */
+html [data-reveal='pending'] {
+  opacity: 0;
+  transform: translateY(var(--reveal-distance));
+}
+
+html [data-reveal='shown'] {
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--reveal-duration) var(--ease), transform var(--reveal-duration) var(--ease);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+/* Images settle gently inside their frame as the card is revealed */
+.product-card[data-reveal] .product-card__media img,
+.category-tile[data-reveal] .category-tile__media img {
+  transition: transform 1.1s var(--ease), filter 0.5s var(--ease), opacity 0.6s var(--ease);
+}
+
+.product-card[data-reveal='pending'] .product-card__media img,
+.category-tile[data-reveal='pending'] .category-tile__media img {
+  transform: scale(1.08);
+}
+
+/* ---------- Hero entrance (on page load) ---------- */
+.hero-store__panel > * {
+  animation: rise-in 0.9s var(--ease) both;
+}
+
+.hero-store__panel > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+
+.hero-store__panel > :nth-child(3) {
+  animation-delay: 0.16s;
+}
+
+.hero-store__panel > :nth-child(4) {
+  animation-delay: 0.24s;
+}
+
+.hero-store__panel > :nth-child(5) {
+  animation-delay: 0.32s;
+}
+
+.hero-store__stamp {
+  animation: stamp-in 1s 0.45s var(--ease) both;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+@keyframes stamp-in {
+  from {
+    opacity: 0;
+    transform: rotate(-30deg) scale(0.6);
+  }
+}
+
+/* ---------- Hover: cards ---------- */
+.product-card__mediawrap {
+  transition: transform 0.45s var(--ease), box-shadow 0.45s var(--ease);
+}
+
+.product-card:hover .product-card__mediawrap {
+  transform: translateY(-5px);
+  box-shadow: var(--shadow);
+}
+
+.category-tile__link {
+  transition: transform 0.45s var(--ease), box-shadow 0.45s var(--ease);
+}
+
+.category-tile__link:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow);
+}
+
+/* The caption band deepens and the name slides up a little */
+.category-tile__text {
+  transition: background 0.45s var(--ease), padding 0.45s var(--ease);
+}
+
+.category-tile__name {
+  transition: transform 0.45s var(--ease);
+}
+
+.category-tile__link:hover .category-tile__text {
+  background: linear-gradient(transparent, rgba(62, 39, 35, 0.92));
+}
+
+.category-tile__link:hover .category-tile__name {
+  transform: translateY(-3px);
+}
+
+.account-card,
+.checkout-card,
+.panel {
+  transition: box-shadow 0.35s var(--ease), border-color 0.35s var(--ease);
+}
+
+.account-card:hover,
+.panel:hover {
+  box-shadow: var(--shadow-soft);
+}
+
+/* ---------- Feedback: buttons, wishlist, bag ---------- */
+.btn:active:not(:disabled),
+.product-card__cta:active,
+.store-pagination button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Heart "pops" when a product is saved */
+.wish-btn.is-saved svg {
+  animation: heart-pop 0.45s var(--ease);
+}
+
+@keyframes heart-pop {
+  40% {
+    transform: scale(1.3);
+  }
+}
+
+/* The bag / wishlist count bumps when it changes (the badge is re-created with the new number) */
+.store-nav__count {
+  animation: count-pop 0.4s var(--ease);
+}
+
+@keyframes count-pop {
+  from {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+}
+
+/* Dropdowns and inputs ease into their focus state */
+select,
+input,
+textarea {
+  transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease), background 0.2s var(--ease);
+}
+
+/* Loading skeletons: a warm, slow shimmer */
+.product-card--skeleton .product-card__media,
+.skeleton-line,
+.category-tile--skeleton,
+.skeleton {
+  background: linear-gradient(90deg, var(--paper-2) 0%, var(--beige) 50%, var(--paper-2) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* ---------- Reduced motion: show everything at once, no movement ---------- */
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal],
+  [data-reveal='pending'],
+  .product-card[data-reveal='pending'] .product-card__media img,
+  .category-tile[data-reveal='pending'] .category-tile__media img {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .product-card:hover .product-card__mediawrap,
+  .category-tile__link:hover,
+  .btn:hover:not(:disabled) {
+    transform: none;
+  }
+}

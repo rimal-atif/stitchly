@@ -14,6 +14,28 @@ const addressSchema = new mongoose.Schema(
   { _id: false }
 );
 
+/*
+ * Communication preferences (prepared for email/WhatsApp automation; no UI or endpoint changes them yet).
+ *
+ *   Transactional email (order confirmations, status updates) is part of the service and is NOT a preference.
+ *   marketingEmail — separate, explicit opt-in for promotional email.
+ *   whatsapp       — separate, explicit opt-in for WhatsApp updates, with the number the customer confirmed.
+ *                    A phone number on the account or an order is NOT consent.
+ * Everything defaults to "not opted in". Existing customers are not changed; a missing block simply reads as
+ * "not opted in". An opt-out is recorded with its own time, so the latest of optedInAt / optedOutAt wins.
+ */
+const consentFields = {
+  optedIn: { type: Boolean, default: false },
+  optedInAt: { type: Date },
+  optedOutAt: { type: Date },
+  source: { type: String, trim: true, default: '', maxlength: 40 }, // where consent was given, e.g. "checkout"
+};
+const marketingConsentSchema = new mongoose.Schema(consentFields, { _id: false });
+const whatsappConsentSchema = new mongoose.Schema(
+  { ...consentFields, phone: { type: String, trim: true, default: '', maxlength: 20 } },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -39,6 +61,10 @@ const userSchema = new mongoose.Schema(
     phone: { type: String, trim: true, default: '' },
     role: { type: String, enum: USER_ROLES, default: 'customer' },
     address: { type: addressSchema, default: () => ({}) },
+    communication: {
+      marketingEmail: { type: marketingConsentSchema, default: () => ({}) },
+      whatsapp: { type: whatsappConsentSchema, default: () => ({}) },
+    },
   },
   { timestamps: true } // adds createdAt and updatedAt
 );

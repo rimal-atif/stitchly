@@ -124,6 +124,11 @@ function Cart() {
                           {available && (
                             <p className="cart-item__price">
                               {formatPKR(item.unitPrice)} each
+                              {item.product?.onSale && (
+                                <span className="cart-item__price-note">
+                                  Sale · was <s>{formatPKR(item.product.originalPrice)}</s>
+                                </span>
+                              )}
                               {item.priceChanged && (
                                 <span className="cart-item__price-note">
                                   {item.unitPrice > item.priceWhenAdded ? 'Price increased' : 'Price dropped'} from {formatPKR(item.priceWhenAdded)}

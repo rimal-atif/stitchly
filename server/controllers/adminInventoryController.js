@@ -3,6 +3,7 @@ import Product from '../models/Product.js';
 import ApiError from '../utils/ApiError.js';
 import { escapeRegex, validateStockInput } from '../utils/validators.js';
 import { LOW_STOCK_THRESHOLD } from '../services/catalogService.js';
+import { emitEvents, stockAlertEvents } from '../services/automationEvents.js';
 
 /*
  * Inventory — mounted at /api/admin/inventory (admin token required, see adminRoutes.js).
@@ -33,6 +34,7 @@ const toRow = (p) => ({
   images: p.images?.slice(0, 1) || [],
   category: p.category ? { _id: p.category._id, name: p.category.name } : null,
   price: p.price,
+  salePrice: p.salePrice ?? null,
   stock: p.stock,
   stockStatus: stockStatus(p.stock),
   isActive: p.isActive,
@@ -83,7 +85,7 @@ export const getInventory = async (req, res) => {
 
   const [products, total, summary] = await Promise.all([
     Product.find(filter)
-      .select('name images category price stock isActive isDemo updatedAt')
+      .select('name images category price salePrice stock isActive isDemo updatedAt')
       .populate('category', 'name')
       .sort({ ...SORTS[sort], _id: 1 })
       .collation({ locale: 'en', strength: 2 }) // A–Z ignoring upper/lower case
@@ -123,10 +125,16 @@ export const updateInventoryStock = async (req, res) => {
     condition.stock = check.stock;
   }
 
-  const updated = await Product.findOneAndUpdate(condition, { $set: { stock } }, { returnDocument: 'after', runValidators: true })
-    .select('name images category price stock isActive isDemo updatedAt')
-    .populate('category', 'name')
+  // Atomic write that also tells us the stock just before it (needed to detect a low-stock crossing)
+  const before = await Product.findOneAndUpdate(condition, { $set: { stock } }, { returnDocument: 'before', runValidators: true })
+    .select('name stock')
     .lean();
+  const updated = before
+    ? await Product.findById(req.params.id)
+      .select('name images category price salePrice stock isActive isDemo updatedAt')
+      .populate('category', 'name')
+      .lean()
+    : null;
 
   if (!updated) {
     const current = await Product.findById(req.params.id).select('name stock').lean();
@@ -137,6 +145,8 @@ export const updateInventoryStock = async (req, res) => {
     });
   }
 
+  // Automation: inventory.low_stock / inventory.out_of_stock only when this change crossed the line
+  await emitEvents(stockAlertEvents(before, before.stock, stock));
   res.json({
     success: true,
     message: `Stock for "${updated.name}" set to ${updated.stock}`,

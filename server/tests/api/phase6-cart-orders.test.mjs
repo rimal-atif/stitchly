@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import { idsOf, removeTestEvents } from './lib/testEvents.mjs';
 // Paths are relative to this file, so the tests work wherever the project is cloned
 const SERVER = fileURLToPath(new URL('../../', import.meta.url)); // the server folder
 const require = createRequire(SERVER + 'package.json');
@@ -26,6 +27,7 @@ await mongoose.connect(process.env.MONGO_URI);
 const db = mongoose.connection.db;
 const oid = (id) => new mongoose.Types.ObjectId(String(id));
 const stockOf = async (id) => (await db.collection('products').findOne({ _id: oid(id) })).stock;
+await removeTestEvents(db, { users: await idsOf(db, 'users', { email: /@p6\.test$/ }) });
 await db.collection('users').deleteMany({ email: /@p6\.test$/ });
 
 // Temporary admin (generated password, deleted at the end)
@@ -84,7 +86,6 @@ check('client-sent price is ignored', (await call('POST', '/cart', { token: C1, 
 let cart = (await call('GET', '/cart', { token: C1 })).data;
 const lineM = cart.items.find((i) => i.size === 'M');
 const lineL = cart.items.find((i) => i.size === 'L');
-const lineClutch = cart.items.find((i) => i.product.name === 'P6 Clutch');
 check('cart totals from MongoDB (3×4000 + 1×4000 + 1×2500 = 18,500; free delivery ≥ 10,000)', cart.summary.subtotal === 18500 && cart.summary.deliveryFee === 0 && cart.summary.total === 18500, JSON.stringify(cart.summary));
 const upd = await call('PATCH', `/cart/${lineM._id}`, { token: C1, json: { quantity: 2 } });
 check('decrease quantity', upd.status === 200 && upd.data.items.find((i) => i.size === 'M').quantity === 2);
@@ -227,10 +228,12 @@ check('deleted product removed from carts', (await call('GET', '/cart', { token:
 
 // ---------- Cleanup ----------
 const testUsers = (await db.collection('users').find({ email: /@p6\.test$/ }).project({ _id: 1 }).toArray()).map((u) => u._id);
+await removeTestEvents(db, { products: [P1, P2, P3, P4, P5] });
 for (const p of [P1, P3, P4, P5]) await call('DELETE', `/admin/products/${p._id}`, { token: T });
 await call('DELETE', `/admin/categories/${cat._id}`, { token: T });
 await db.collection('orders').deleteMany({ customer: { $in: testUsers } });
 await db.collection('carts').deleteMany({ customer: { $in: testUsers } });
+await removeTestEvents(db, { users: await idsOf(db, 'users', { email: /@p6\.test$/ }) });
 await db.collection('users').deleteMany({ email: /@p6\.test$/ });
 check('cleanup complete',
   (await db.collection('products').countDocuments({ name: /^P6 / })) === 0 &&

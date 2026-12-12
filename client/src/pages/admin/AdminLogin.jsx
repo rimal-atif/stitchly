@@ -27,8 +27,10 @@ function AdminLogin() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Already logged in as admin → go straight to the dashboard
-  if (status !== 'checking' && isAdmin) {
+  // Already logged in as admin → go straight to the dashboard (or the page that asked for the login).
+  // Not while this form is logging in: then the form itself navigates, and while that page loads the
+  // router already reports the new address (without the saved "from"), which would end on the dashboard.
+  if (status !== 'checking' && isAdmin && !submitting) {
     return <Redirect href={location.state?.from || '/admin/dashboard'} />;
   }
 
@@ -50,6 +52,7 @@ function AdminLogin() {
     try {
       // role: 'admin' → customer accounts are refused here and no session is started
       await login(form.email.trim(), form.password, { role: 'admin' });
+      // (stays "submitting" until the new page is shown, like the customer login page)
       navigate({ href: location.state?.from || '/admin/dashboard', replace: true });
     } catch (err) {
       if (err.isRoleError) setFormError(err.message);
@@ -57,7 +60,6 @@ function AdminLogin() {
         setFormError(getErrorMessage(err, 'Login failed. Please try again.'));
         if (err.response?.data?.errors) setFieldErrors(err.response.data.errors);
       }
-    } finally {
       setSubmitting(false);
     }
   };

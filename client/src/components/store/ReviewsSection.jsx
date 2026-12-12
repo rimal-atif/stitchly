@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { createReview, deleteReview, getErrorMessage, getFieldErrors, getProductReviews, updateReview } from '../../services/api.js';
 import { formatDate } from '../../utils/format.js';
+import { markStoreStale } from '../../config/queryClient.js';
 import { StarInput, Stars } from './Stars.jsx';
 
 const COMMENT_MIN = 10;
 const COMMENT_MAX = 1000;
 const PAGE_SIZE = 5;
+const NO_MORE = { listId: null, reviews: [], page: 1 }; // no extra reviews loaded with "Show more"
 
 // Write / edit form for the customer's own review
 function ReviewForm({ initial, onSubmit, onCancel, submitLabel }) {
@@ -82,45 +85,58 @@ function ReviewForm({ initial, onSubmit, onCancel, submitLabel }) {
  * `onSummaryChange` lets the product page update its rating display after changes.
  */
 function ReviewsSection({ productId, onSummaryChange }) {
-  const { isCustomer, isAdmin, status } = useAuth();
+  const { user, isCustomer, isAdmin, status } = useAuth();
   const location = useLocation();
 
-  const [data, setData] = useState(null);
-  const [extra, setExtra] = useState([]); // reviews loaded with "Show more"
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(''); // a failed "Show more" or delete
   const [mode, setMode] = useState('view'); // view | write | edit
   const [notice, setNotice] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const result = await getProductReviews(productId, { limit: PAGE_SIZE, page: 1 });
-      setData(result);
-      setExtra([]);
-      setPage(1);
-      onSummaryChange?.(result.summary);
-    } catch (err) {
-      setError(getErrorMessage(err, 'Could not load reviews.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [productId, onSummaryChange]);
+  // The first page of reviews (TanStack Query). A customer's answer also contains their own
+  // review ("myReview"), so it is cached per account (removed at logout / account switch);
+  // guests and admins get the same public answer.
+  const userId = isCustomer ? user?._id : null;
+  const reviewsKey = useMemo(
+    () => (userId ? ['customer', userId, 'reviews', productId] : ['store', 'reviews', productId]),
+    [userId, productId]
+  );
+  const reviewsQuery = useQuery({
+    queryKey: reviewsKey,
+    queryFn: () => getProductReviews(productId, { limit: PAGE_SIZE, page: 1 }),
+    enabled: status !== 'checking', // wait until we know who is looking (for "my review")
+    staleTime: 0, // checked again every time a product page opens, as before (one request at a time)
+  });
+  const data = reviewsQuery.data || null;
+  const loadError = reviewsQuery.isError ? getErrorMessage(reviewsQuery.error, 'Could not load reviews.') : '';
 
-  // Reload when the product changes or the user logs in/out (to fetch "my review")
+  // Reviews added with "Show more" are kept together with the list they belong to, so another
+  // product or another viewer automatically starts again from the first page
+  const listId = reviewsKey.join('/');
+  const [more, setMore] = useState({ listId: null, reviews: [], page: 1 });
+  const { reviews: extra, page } = more.listId === listId ? more : NO_MORE;
+
+  // The product page shows the same average rating at the top
+  const summary = data?.summary;
   useEffect(() => {
-    if (status !== 'checking') load();
-  }, [load, status, isCustomer]);
+    if (summary) onSummaryChange?.(summary);
+  }, [summary, onSummaryChange]);
+
+  // Loads the first page again after writing, editing or deleting a review. The product's rating
+  // changed too, so cached shop data (product page, product cards) reloads the next time it is shown.
+  const { refetch } = reviewsQuery;
+  const load = useCallback(async () => {
+    setError('');
+    markStoreStale();
+    await refetch();
+    setMore(NO_MORE);
+  }, [refetch]);
 
   const loadMore = async () => {
     const next = page + 1;
     try {
       const result = await getProductReviews(productId, { limit: PAGE_SIZE, page: next });
-      setExtra((prev) => [...prev, ...result.reviews]);
-      setPage(next);
+      setMore({ listId, reviews: [...extra, ...result.reviews], page: next });
     } catch (err) {
       setError(getErrorMessage(err));
     }
@@ -151,7 +167,7 @@ function ReviewsSection({ productId, onSummaryChange }) {
     }
   };
 
-  if (loading && !data) {
+  if (!data && !reviewsQuery.isError) {
     return (
       <section className="reviews" id="reviews">
         <h2 className="reviews__title">Reviews</h2>
@@ -164,12 +180,12 @@ function ReviewsSection({ productId, onSummaryChange }) {
     return (
       <section className="reviews" id="reviews">
         <h2 className="reviews__title">Reviews</h2>
-        <p className="form-alert">{error}</p>
+        <p className="form-alert">{loadError}</p>
       </section>
     );
   }
 
-  const { summary, myReview } = data;
+  const { myReview } = data;
   const reviews = [...data.reviews, ...extra];
   const hasMore = page < data.pagination.pages;
 
@@ -235,7 +251,7 @@ function ReviewsSection({ productId, onSummaryChange }) {
               </button>
             </div>
           )}
-          {error && <p className="form-alert">{error}</p>}
+          {(error || loadError) && <p className="form-alert">{error || loadError}</p>}
 
           {mode === 'write' && (
             <div className="review-card review-card--form">

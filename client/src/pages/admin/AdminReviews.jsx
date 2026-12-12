@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useDeleteReviewMutation, useReviewStatusMutation } from '../../hooks/useAdminMutations.js';
@@ -52,10 +52,9 @@ function AdminReviews() {
   const load = () => reviewsQuery.refetch();
 
   // If the current page became empty (e.g. after deleting), step back a page
+  // (adjusted while rendering; the next page's request starts straight away)
   const pageIsEmpty = reviewsQuery.isSuccess && !reviewsQuery.isPlaceholderData && data.reviews.length === 0 && page > 1;
-  useEffect(() => {
-    if (pageIsEmpty) setPage((p) => Math.max(1, p - 1));
-  }, [pageIsEmpty]);
+  if (pageIsEmpty) setPage(page - 1);
 
   // Product filter options (only products that have reviews); a failure just leaves the list empty
   const productsQuery = useQuery({ queryKey: ['admin', 'reviewed-products'], queryFn: getReviewedProducts });

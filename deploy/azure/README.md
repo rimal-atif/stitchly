@@ -84,6 +84,10 @@ On the VM (`cd /opt/stitchly`):
 
 - Status: `docker compose ps` · Logs: `docker compose logs -f api` · Health log: `tail /var/log/stitchly/health.log`
 - Restart one service: `docker compose restart api` · Run a backup now: `sudo scripts/backup.sh`
+- Test the alert email: `sudo HEALTH_TEST=1 scripts/health.sh` (sends a labelled test alert), then
+  `sudo rm -f /var/lib/stitchly-health/alerted` so real alerts are not held back for 6 hours.
+  `HEALTH_DRY=1` checks and logs without emailing.
+- `BREVO_API_KEY` in `.env` must be the same valid key as the n8n "Brevo account" credential (health alerts use it).
 
 Ship code changes (Git Bash, repo root): `bash deploy/azure/scripts/deploy-update.sh`
 

@@ -2,6 +2,7 @@ import { Outlet } from '@tanstack/react-router';
 import Navbar from '../components/Navbar.jsx';
 import Footer from '../components/Footer.jsx';
 import CartToast from '../components/store/CartToast.jsx';
+import BoutiqueAssistant from '../components/store/BoutiqueAssistant.jsx';
 
 // children: used by the "page not found" page, which is shown outside the normal route tree
 function MainLayout({ children }) {
@@ -13,6 +14,7 @@ function MainLayout({ children }) {
       </main>
       <Footer />
       <CartToast />
+      <BoutiqueAssistant />
     </div>
   );
 }

@@ -10,7 +10,10 @@
 | 4 | Stitchly branding, customer storefront, public store API, customer registration/login/account | ✅ Done |
 | 5 | Full product page, related products, wishlist, reviews & ratings, admin review moderation, enhanced search & filters | ✅ Done |
 | 6 | Shopping bag (persistent cart), checkout with Cash on Delivery, safe order placement, order confirmation, customer orders | ✅ Done |
-| 7+ | To be announced | — |
+| 7 | Admin order management (status updates, cancellations, restocking), inventory screen, customer management | ✅ Done |
+| 8+ | To be announced | — |
+
+> **Frontend data layer:** the React app loads server data with **TanStack Query** and handles pages/URLs with **TanStack Router** (both are plain frontend libraries inside the existing React + Vite app — the Express API, MongoDB and JWT login are unchanged). See [section 2a](#2a-frontend-data--routing-tanstack-query--tanstack-router).
 
 > Brand settings (name, tagline, hero images, social links) live in one file: `client/src/config/site.js`. The browser title is in `client/index.html`.
 
@@ -23,28 +26,36 @@ stitchly web/                              (project root)
 ├── client/                                React + Vite frontend
 │   ├── public/favicon.svg
 │   ├── src/
+│   │   ├── main.jsx                       Starts React: QueryClientProvider + RouterProvider
+│   │   ├── router.jsx                     TanStack Router: every page and URL (the route tree)
 │   │   ├── components/
 │   │   │   ├── Logo.jsx, Navbar.jsx, Footer.jsx, BackendStatus.jsx
-│   │   │   ├── AdminRoute.jsx             Admin-only pages
-│   │   │   ├── CustomerRoute.jsx          Customer-only pages (/account, /wishlist, /cart, /checkout, /my-orders…)
+│   │   │   ├── AdminRoute.jsx             Guard for admin pages (waits for the session check)
+│   │   │   ├── CustomerRoute.jsx          Guard for customer pages (/account, /wishlist, /cart, /checkout, /my-orders…)
+│   │   │   ├── Redirect.jsx               Sends the visitor to another page once (used by guards and login pages)
+│   │   │   ├── NavLink.jsx                Menu link that knows whether its page is open
 │   │   │   ├── store/                     ProductCard, ProductGrid, CategoryTile, PasswordField,
 │   │   │   │                              WishlistButton, Stars (+ StarInput), ReviewsSection,
-│   │   │   │                              CartSummary, OrderDetails
+│   │   │   │                              CartSummary, CartToast, OrderDetails, OrderTimeline
 │   │   │   └── admin/                     Admin UI components (tables, forms, uploader, modals…)
-│   │   ├── config/                        site.js, adminNav.js, productOptions.js
+│   │   ├── config/                        queryClient.js (TanStack Query setup + cache helpers),
+│   │   │                                  site.js, adminNav.js, productOptions.js, orderStatus.js
 │   │   ├── context/
-│   │   │   ├── AuthContext.jsx            One auth context for admins + customers
+│   │   │   ├── AuthContext.jsx            One auth context for admins + customers (session check via TanStack Query)
 │   │   │   ├── WishlistContext.jsx        Saved-product ids for all heart buttons
 │   │   │   └── CartContext.jsx            Server-validated bag for the navbar, bag page and checkout
-│   │   ├── hooks/                         useDebounce, useStoreCategories
-│   │   ├── layouts/                       MainLayout (storefront), AdminLayout (sidebar)
+│   │   ├── hooks/                         useAdminMutations (all admin actions), useStoreCategories,
+│   │   │                                  useUrlSearchParams, useUrlFilters, useDebounce
+│   │   ├── layouts/                       RootLayout (app-wide providers + "page not found"),
+│   │   │                                  MainLayout (storefront), AdminLayout (sidebar)
 │   │   ├── pages/
 │   │   │   ├── Home, Shop, Categories, ProductDetails, About, NotFound
 │   │   │   ├── Login, Register, Account, Wishlist, Cart, Checkout, OrderSuccess, MyOrders
-│   │   │   └── admin/                     AdminLogin, AdminDashboard, AdminProducts…, AdminCategories, AdminReviews
+│   │   │   └── admin/                     AdminLogin, AdminDashboard, AdminProducts…, AdminCategories, AdminReviews,
+│   │   │                                  AdminOrders…, AdminInventory, AdminCustomers…
 │   │   ├── services/api.js                Axios instance + every API call
-│   │   ├── styles/                        global, store, store-product, store-cart, admin, admin-catalog
-│   │   └── utils/format.js
+│   │   ├── styles/                        global, store, store-product, store-cart, orders, admin, admin-catalog, admin-manage
+│   │   └── utils/                         format.js, linkTo.js
 │   └── package.json
 │
 ├── server/                                Node + Express backend
@@ -78,13 +89,107 @@ stitchly web/                              (project root)
 
 | Layer      | Technology                                          |
 | ---------- | --------------------------------------------------- |
-| Frontend   | React 19, Vite 8, React Router 7, Axios             |
+| Frontend   | React 19, Vite 8, TanStack Query 5, TanStack Router 1, Axios |
 | Backend    | Node.js, Express 5, dotenv, cors, multer            |
 | Database   | MongoDB, Mongoose 9                                 |
 | Security   | bcryptjs (password hashing), jsonwebtoken (JWT)     |
 | Dev tools  | nodemon, concurrently                               |
 
 No PHP, MySQL, Next.js, Laravel, Python or Firebase. No UI component library — plain CSS. **Phases 4 and 5 added no new dependencies.**
+
+## 2a. Frontend data & routing (TanStack Query + TanStack Router)
+
+The app is still a classic **MERN** project: the browser talks to the **Express REST API** through **Axios** (`client/src/services/api.js`), the API reads and writes **MongoDB** with Mongoose, and logins use a **JWT** stored in `localStorage` (`stitchly_token`). TanStack Query and TanStack Router are ordinary React libraries inside the Vite app — there is no TanStack Start, no server-side rendering and no Next.js.
+
+### How the app starts
+
+`client/src/main.jsx` renders `<QueryClientProvider client={queryClient}>` (the data cache) around `<RouterProvider router={router}>` (the pages). The root route (`layouts/RootLayout.jsx`) then renders the `AuthProvider`, `WishlistProvider` and `CartProvider` once for every page — they use router hooks, so they live inside the router, and they never remount when the page changes.
+
+### TanStack Query — server data
+
+**Setup** (`config/queryClient.js`): one shared `QueryClient`.
+
+| Default | Value | Why |
+| ------- | ----- | --- |
+| `staleTime` | 1 minute | Revisiting a shop page within a minute makes no new request |
+| `gcTime` | 5 minutes | Unused data is dropped from memory after 5 minutes |
+| `retry` | once, only for no answer / 5xx | A 400 or 404 will not change on a second try |
+| `refetchOnWindowFocus` | off | Lists do not reload just because the tab was focused |
+| `refetchOnReconnect` | on | Data reloads when the internet comes back |
+| Admin keys (`['admin', …]`) | `staleTime: 0` | Admin data is re-checked every time an admin page opens (the cached copy shows instantly meanwhile) |
+| Customer keys (`['customer', …]`) | `staleTime: 0` | The bag, wishlist and own reviews are always re-checked |
+
+**Query keys** — the first part says *whose* data it is, which makes clean-up simple:
+
+| Key | Data | Used in |
+| --- | ---- | ------- |
+| `['auth', 'me']` | The logged-in user (session check) | `AuthContext` |
+| `['store', 'categories']` | Category tree | `useStoreCategories` |
+| `['store', 'products', filters]` | Product lists (one entry per filter combination) | Home, Shop |
+| `['store', 'product', id]`, `['store', 'related', id]` | One product and its related products | ProductDetails |
+| `['store', 'reviews', productId]` | First page of reviews for guests and admins | ReviewsSection |
+| `['customer', userId, 'cart' \| 'wishlist-ids' \| 'wishlist']` | One customer's bag and wishlist | CartContext, WishlistContext, Wishlist page |
+| `['customer', userId, 'reviews', productId]` | Reviews as seen by that customer (includes their own `myReview`) | ReviewsSection |
+| `['admin', area, …]` | Admin lists and details, e.g. `['admin', 'products', filters]`, `['admin', 'order', id]`, `['admin', 'dashboard-stats']` | Admin pages |
+
+The JWT is **never** part of a query key.
+
+**After a change (cache invalidation):**
+
+- Every admin action is a `useMutation` in `hooks/useAdminMutations.js`. On success it updates the changed item from the server's answer and calls `invalidateAdmin([...areas])` for the other admin lists that depend on it, plus `markStoreStale()` so shop pages reload their data the next time they are shown. A per-action lock stops a fast double-click from sending the same action twice.
+- Cart actions store the full, server-validated cart the API returns; wishlist hearts change instantly and are changed back if the server refuses. A slower background reload can never overwrite a newer action.
+- Writing, editing or deleting a review reloads the reviews and marks shop data stale (the product's rating changed).
+
+**Session clean-up:** `clearSessionData()` removes everything under `['auth']`, `['customer']` and `['admin']` (shop data under `['store']` is kept). It runs on logout, on an automatic logout after a 401, and **before** a new login is shown, so one account's bag, wishlist, reviews or admin data can never appear for another account. Because customer keys contain the user id, a cached copy is also never shown to a different customer.
+
+**Loading / error states:** pages read `isPending`, `isError`, `isFetching` and `isPlaceholderData` from their query; paged lists use `placeholderData: keepPreviousData` so the old page stays visible while the next one loads.
+
+### Authentication & protected pages
+
+`AuthContext` is the only source of login state. `useAuth().status` is one of:
+
+| Status | Meaning | What protected pages show |
+| ------ | ------- | ------------------------- |
+| `guest` | No saved login | Redirect to `/login` (customers) or `/admin/login` (admin), then back to the page afterwards |
+| `checking` | A saved login is being verified with `GET /api/auth/me` | "Loading your account…" / "Verifying your session…" |
+| `authenticated` | The server confirmed the user and role | The page |
+| `unavailable` | A saved login exists but the server cannot be reached (no answer, timeout or 5xx) | "We can't reach the server right now…" with a **Try again** button — the login is **kept** |
+
+Only a **401** ends the session. Temporary failures are retried 3 times with growing pauses, then every 15 s, whenever the connection comes back, and when "Try again" is pressed. Logging in, out or switching account in another browser tab is followed by every open tab (the `storage` event on `stitchly_token`).
+
+`CustomerRoute` and `AdminRoute` are layout routes: they render nothing private until `status` is `authenticated` with the right role. Admins opening customer pages go to `/admin/dashboard`; customers opening admin pages go to `/`.
+
+### TanStack Router — pages and URLs
+
+All routes are defined in code in `client/src/router.jsx` (no file-based routing, no code generation):
+
+```
+root (RootLayout: providers)            not found → storefront "Page not found" (also for unknown /admin/… URLs)
+├── storefront layout (MainLayout)
+│   ├── /  /shop  /categories  /products/$id  /about  /login  /register
+│   └── customer guard (CustomerRoute)
+│       └── /account  /wishlist  /cart  /checkout  /order-success/$orderId  /my-orders  /my-orders/$orderId
+├── /admin/login
+└── /admin (AdminRoute guard) → admin layout (AdminLayout)
+    ├── /admin → redirects to /admin/dashboard
+    └── dashboard, products, products/new, products/$id, products/$id/edit, categories, reviews,
+        orders, orders/$id, inventory, customers, customers/$id
+```
+
+- **Search parameters stay plain strings** (`?page=2&category=…`), exactly as before — the router is set up with `URLSearchParams`-based `parseSearch` / `stringifySearch`. Pages read and change them with `hooks/useUrlSearchParams.js` (or `useUrlFilters.js` for admin lists), so filters survive refreshes and the Back button.
+- **Scroll:** a new page starts at the top; Back/Forward return to where you were (`scrollRestoration`); filter, sort and page changes keep the scroll position; `#reviews` links scroll to the reviews.
+- **Links:** use `<Link to="/shop" search={{ category: id }}>` (the query string goes in `search`, not in `to`). `utils/linkTo.js` turns a saved URL such as `/shop?new=true` into those props. Menu links use `components/NavLink.jsx`.
+- **Redirects** inside components use `components/Redirect.jsx` (it navigates once). The `/admin` index redirect uses `beforeLoad` + `redirect()`.
+- No route loaders and no link preloading are used — pages load their data with TanStack Query, so there are no duplicate requests.
+- TanStack Router puts itself on `window.__TSR_ROUTER__` for its developer tools; the production build removes that global again.
+
+### Conventions for contributors
+
+- Load server data with `useQuery` and change it with `useMutation`; give every query a key from the table above (`['store', …]` public, `['customer', userId, …]` per customer, `['admin', area, …]` admin) and never put the token in a key.
+- After an admin change, invalidate the affected `['admin', area]` lists and call `markStoreStale()` if shoppers can see the data.
+- Never render TanStack Router's `<Navigate>` in a guard (use `Redirect`), and never derive state that writes back to the URL from `useLocation()` — while the next page loads, the router already reports the new URL although the old page is still on screen. Read a page's own query with `useUrlSearchParams` / `useSearch({ strict: false })`.
+- State that follows a prop or newer server data is adjusted while rendering (compare with the value it was last set from), not with `setState` inside `useEffect`.
+- Test data must use its own prefix (e.g. `@m6f.test`, "M6F …"); the API test suites own `@p4.test`–`@p8.test` and product names starting with "P4 "–"P8 ", and their clean-up deletes everything with those prefixes.
 
 ## 3. Setup
 
@@ -124,7 +229,9 @@ Changing `ADMIN_EMAIL`/`ADMIN_PASSWORD` in `.env` does not change an existing ad
 | ------- | ----- | ------------ |
 | `npm run dev` | root | Backend + frontend together |
 | `npm run dev` | `server/` or `client/` | Run one app |
-| `npm run build` | root or `client/` | Production build of the frontend |
+| `npm run build` | root or `client/` | Production build of the frontend (`client/dist`) |
+| `npm run preview` | `client/` | Serve the production build locally (port 4173 by default; the API only accepts the origin in `CLIENT_URL`) |
+| `npm run test:api` | `server/` | Run every API test suite (`server/tests/api`). Needs MongoDB, `server/.env` and the API running on port 5000. Tests create and remove their own temporary data |
 | `npm run seed:admin` | `server/` | Create the first admin (safe to repeat) |
 | `npm run seed:categories` | `server/` | Create starter categories (safe to repeat) |
 | `npm run seed:demo` | `server/` | Create the 20 demo products + placeholder images (safe to repeat) |
@@ -178,7 +285,11 @@ Prices range from Rs 2,250 to Rs 285,000, with realistic fabrics (lawn, chiffon,
 | `/admin/products…` | Product management |
 | `/admin/categories` | Category management |
 | `/admin/reviews` | **Review moderation (Phase 5)** |
-| `/admin/orders`, `/customers`, `/inventory` | Placeholders for later phases (orders are already counted on the dashboard) |
+| `/admin/orders`, `/admin/orders/:id` | Order management: status updates, shipping details, cancellations and restocking (Phase 7) |
+| `/admin/inventory` | Stock levels with search, filters and quick stock edits (Phase 7) |
+| `/admin/customers`, `/admin/customers/:id` | Customer list and customer details with order history (Phase 7) |
+
+Unknown URLs (including unknown `/admin/…` URLs) show the storefront "Page not found" page. `/admin` redirects to `/admin/dashboard`.
 
 **Role-aware routing:** guests visiting `/account` or `/wishlist` go to `/login` and return afterwards; customers visiting `/admin/*` go back to the store; admins visiting `/login`, `/register`, `/account` or `/wishlist` go to `/admin/dashboard`. Admins never see hearts, wishlist links or the review form.
 
@@ -390,8 +501,6 @@ Tested on 2026-11-28 against local MongoDB, using temporary test data that was r
 
 ## 13. Not implemented yet (future phases)
 
-- Admin order processing (status updates, cancellations, restocking cancelled orders) — Phase 7
-- Admin customer and inventory screens
 - Online payments (only Cash on Delivery by design), order emails / notifications
 - Per-size stock levels (stock is tracked per product)
 - Password reset, notifications, AI features, deployment
@@ -404,5 +513,5 @@ Tested on 2026-11-28 against local MongoDB, using temporary test data that was r
 - Reviews are not yet tied to purchases, so any logged-in customer can review a product once.
 - The local MongoDB is standalone, so orders use the rollback (compensation) strategy instead of a transaction; running MongoDB as a replica set (or Atlas) enables the transaction path automatically.
 - Customers cannot cancel orders themselves yet; delivery fee is a single flat rate (no per-city rates).
-- Hero photos are loaded from `images.unsplash.com`; uploaded images are stored on the server's local disk.
+- The home page hero uses Stitchly-branded artwork (`client/public/hero/`), and the demo catalogue uses placeholder images: 56 Beechtree demo products whose photos are not licensed for reuse. Their stock figures are Stitchly demo values, not Beechtree supplier stock. Uploaded images are stored on the server's local disk.
 - No rate limiting on login, registration or review submission yet.

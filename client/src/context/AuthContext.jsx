@@ -26,14 +26,33 @@ export function AuthProvider({ children }) {
   const queryClient = useQueryClient();
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
   const tokenRef = useRef(token); // the token this tab is using (read by the cross-tab listener)
-  tokenRef.current = token;
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
+
+  // Ends the session in this tab. Safe to call more than once (e.g. by the 401 interceptor and the
+  // session check at the same time): it only removes the saved token and this person's cached data.
+  const logout = useCallback(() => {
+    localStorage.removeItem(TOKEN_KEY);
+    clearSessionData();
+    setToken(null);
+  }, []);
 
   // "Who am I?" — asked once per saved login (TanStack Query). Temporary failures are retried a few
   // times with growing pauses; after that, every 15 s while it still fails, when the connection
   // comes back, or when "Try again" is pressed. A 401 is never retried.
   const meQuery = useQuery({
     queryKey: ME_KEY,
-    queryFn: getCurrentUser,
+    // The server said the saved login is invalid, expired or belongs to a removed user (401): sign out.
+    // (This first check can start before the 401 interceptor below is registered, so it signs out itself.)
+    queryFn: async () => {
+      try {
+        return await getCurrentUser();
+      } catch (error) {
+        if (isSessionRejected(error)) logout();
+        throw error;
+      }
+    },
     enabled: Boolean(token),
     staleTime: Infinity, // only re-checked on purpose: on reconnect, on "Try again", or after a new login
     retry: (failureCount, error) => !isSessionRejected(error) && failureCount < 3,
@@ -49,14 +68,6 @@ export function AuthProvider({ children }) {
   if (!token) status = 'guest';
   else if (user) status = 'authenticated';
   else if (failure && !isSessionRejected(failure)) status = 'unavailable';
-
-  // Ends the session in this tab. Safe to call more than once (e.g. by the 401 interceptor and the
-  // session check at the same time): it only removes the saved token and this person's cached data.
-  const logout = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY);
-    clearSessionData();
-    setToken(null);
-  }, []);
 
   // Starts a new session. The previous person's cached data is removed BEFORE the new user is shown.
   const saveSession = useCallback(
@@ -84,12 +95,6 @@ export function AuthProvider({ children }) {
     },
     [navigate, logout]
   );
-
-  // The server said the saved login is invalid, expired or belongs to a removed user (401): sign out
-  const sessionRejected = Boolean(token) && meQuery.isError && isSessionRejected(meQuery.error);
-  useEffect(() => {
-    if (sessionRejected) logout();
-  }, [sessionRejected, logout]);
 
   // If any request comes back 401 while logged in (e.g. token expired), log out
   useEffect(() => {

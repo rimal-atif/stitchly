@@ -1,10 +1,12 @@
 import Product, { PRODUCT_TYPES } from '../models/Product.js';
 import Category from '../models/Category.js';
+import { PRODUCT_ATTRIBUTE_OPTIONS } from '../config/productAttributes.js';
 import ApiError from '../utils/ApiError.js';
 import { escapeRegex, toStringList, validateProductInput, validateStockInput } from '../utils/validators.js';
 import { deleteUploadedFiles, toPublicPath } from '../utils/fileStorage.js';
 import { MAX_PRODUCT_IMAGES } from '../config/uploads.js';
 import { LOW_STOCK_THRESHOLD } from '../services/catalogService.js';
+import { emitEvents, stockAlertEvents } from '../services/automationEvents.js';
 import Review from '../models/Review.js';
 import WishlistItem from '../models/WishlistItem.js';
 import Cart from '../models/Cart.js';
@@ -20,7 +22,7 @@ const SORT_OPTIONS = {
 
 // Validates the body, checks the category exists, and throws a 400 with field errors if anything is wrong
 const parseProduct = async (body) => {
-  const { errors, data } = validateProductInput(body, PRODUCT_TYPES);
+  const { errors, data } = validateProductInput(body, PRODUCT_TYPES, PRODUCT_ATTRIBUTE_OPTIONS);
   if (!errors.category && data.category && !(await Category.exists({ _id: data.category }))) {
     errors.category = 'Selected category does not exist';
   }
@@ -33,6 +35,7 @@ export const getProductMeta = (req, res) => {
   res.json({
     success: true,
     productTypes: PRODUCT_TYPES,
+    ...PRODUCT_ATTRIBUTE_OPTIONS, // occasions, seasons, styles
     maxImages: MAX_PRODUCT_IMAGES,
     lowStockThreshold: LOW_STOCK_THRESHOLD,
   });
@@ -122,8 +125,11 @@ export const updateProduct = async (req, res) => {
     }
 
     const removed = product.images.filter((img) => !keep.includes(img));
+    const stockBefore = product.stock;
     product.set({ ...data, images });
     await product.save();
+    // Automation: a stock change made in the product editor can cross the low-stock line too
+    await emitEvents(stockAlertEvents(product, stockBefore, product.stock));
     await deleteUploadedFiles(removed);
 
     await product.populate('category', 'name isActive');
@@ -152,11 +158,11 @@ export const setProductStatus = async (req, res) => {
 export const updateProductStock = async (req, res) => {
   const { stock, error } = validateStockInput(req.body?.stock);
   if (error) throw new ApiError(400, error, { stock: error });
-  const product = await Product.findByIdAndUpdate(req.params.id, { stock }, { returnDocument: 'after' }).populate(
-    'category',
-    'name isActive'
-  );
-  if (!product) throw new ApiError(404, 'Product not found');
+  // Atomic write that also returns the stock just before it (needed to detect a low-stock crossing)
+  const before = await Product.findByIdAndUpdate(req.params.id, { stock }, { returnDocument: 'before' }).select('name stock').lean();
+  if (!before) throw new ApiError(404, 'Product not found');
+  const product = await Product.findById(req.params.id).populate('category', 'name isActive');
+  await emitEvents(stockAlertEvents(before, before.stock, stock));
   res.json({ success: true, message: 'Stock updated', product });
 };
 

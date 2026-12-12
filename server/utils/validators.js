@@ -213,9 +213,11 @@ export const validateCategoryInput = (body = {}) => {
 };
 
 // ---------- Product ----------
-export const validateProductInput = (body = {}, productTypes = []) => {
+// attributeOptions = { occasions, seasons, styles } — allowed tag values (config/productAttributes.js)
+export const validateProductInput = (body = {}, productTypes = [], attributeOptions = {}) => {
   const errors = {};
   const priceText = text(body.price);
+  const salePriceText = text(body.salePrice);
   const stockText = text(body.stock);
 
   const data = {
@@ -224,6 +226,7 @@ export const validateProductInput = (body = {}, productTypes = []) => {
     category: text(body.category),
     productType: text(body.productType) || 'Clothing',
     price: Number(priceText),
+    salePrice: Number(salePriceText),
     sizes: toStringList(body.sizes),
     colors: toStringList(body.colors),
     fabric: text(body.fabric),
@@ -261,6 +264,29 @@ export const validateProductInput = (body = {}, productTypes = []) => {
   else if (data.colors.some((c) => c.length > 30)) errors.colors = 'Each colour must be 30 characters or fewer';
 
   if (data.fabric.length > 60) errors.fabric = 'Fabric cannot exceed 60 characters';
+
+  // Optional sale price: empty = no sale. Must be a whole number below the regular price.
+  if (salePriceText === '') data.salePrice = null;
+  else if (!Number.isFinite(data.salePrice)) errors.salePrice = 'Sale price must be a valid number';
+  else {
+    data.salePrice = Math.round(data.salePrice);
+    if (data.salePrice <= 0) errors.salePrice = 'Sale price must be greater than 0';
+    else if (!errors.price && data.salePrice >= data.price) errors.salePrice = 'Sale price must be lower than the regular price';
+  }
+
+  // Optional tags: only known values, each once (case-insensitive input is matched to the official spelling)
+  for (const [field, label] of [['occasions', 'occasion'], ['seasons', 'season'], ['styles', 'style']]) {
+    const allowed = attributeOptions[field] || [];
+    const picked = [];
+    const unknown = [];
+    for (const value of toStringList(body[field])) {
+      const match = allowed.find((a) => a.toLowerCase() === value.toLowerCase());
+      if (!match) unknown.push(value);
+      else if (!picked.includes(match)) picked.push(match);
+    }
+    data[field] = picked;
+    if (unknown.length) errors[field] = `Unknown ${label}: ${unknown.slice(0, 3).join(', ')}. Choose from: ${allowed.join(', ')}`;
+  }
 
   return { errors, data };
 };

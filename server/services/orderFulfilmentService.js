@@ -164,18 +164,23 @@ export const restoreStock = async (orderId) => {
   return Order.findById(orderId);
 };
 
-/** Adds or updates courier details. Not allowed on cancelled orders. */
+/**
+ * Adds or updates courier details. Not allowed on cancelled orders.
+ * @returns { order, previous } — the updated order (null if it was cancelled meanwhile) and the shipping block
+ *          before this change (used to decide whether the customer-facing details changed).
+ */
 export const saveShipping = async (orderId, shipping) => {
-  const order = await Order.findById(orderId).select('orderStatus').lean();
+  const order = await Order.findById(orderId).select('orderStatus shipping').lean();
   if (!order) throw new ApiError(404, 'Order not found');
   if (!['Preparing', 'Shipped', 'Delivered'].includes(order.orderStatus)) {
     throw new ApiError(409, 'Shipping details can be added once the order is being prepared, shipped or delivered.', {
       code: 'INVALID_STATUS',
     });
   }
-  return Order.findOneAndUpdate(
+  const updated = await Order.findOneAndUpdate(
     { _id: orderId, orderStatus: { $ne: 'Cancelled' } },
     { $set: { shipping: { ...shipping, updatedAt: new Date() } } },
     { returnDocument: 'after', runValidators: true }
   );
+  return { order: updated, previous: order.shipping || null };
 };

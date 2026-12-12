@@ -4,9 +4,6 @@ import { SITE } from '../../config/site.js';
 import { STATUS_HELP } from '../../config/orderStatus.js';
 import OrderTimeline, { OrderProgress } from './OrderTimeline.jsx';
 
-// Kept here too because other pages import it from this file
-export { formatDateTime };
-
 export function OrderStatusBadge({ status }) {
   return <span className={`order-status order-status--${status.toLowerCase()}`}>{status}</span>;
 }

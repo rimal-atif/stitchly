@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getErrorMessage, getRelatedProducts, getStoreProduct, imageUrl } from '../services/api.js';
-import { formatPKR } from '../utils/format.js';
 import { SITE } from '../config/site.js';
 import ProductGrid from '../components/store/ProductGrid.jsx';
 import WishlistButton from '../components/store/WishlistButton.jsx';
 import ReviewsSection from '../components/store/ReviewsSection.jsx';
 import { Stars } from '../components/store/Stars.jsx';
 import { useCart } from '../context/CartContext.jsx';
+import Price from '../components/store/Price.jsx';
 
 const STOCK_TEXT = {
   in_stock: 'In stock',
@@ -64,8 +64,10 @@ function ProductDetails() {
   // A background re-check of the same product does not reset what the customer already chose.
   const loadedId = product?._id;
   const singleColor = product?.colors.length === 1 ? product.colors[0] : '';
-  useEffect(() => {
-    if (!loadedId) return;
+  // (adjusted while rendering, React's pattern for state that follows newer data)
+  const [selectionFor, setSelectionFor] = useState(undefined); // the product the selection belongs to
+  if (loadedId && loadedId !== selectionFor) {
+    setSelectionFor(loadedId);
     setActive(0);
     setSize('');
     setColor(singleColor); // a single colour is pre-selected
@@ -73,8 +75,10 @@ function ProductDetails() {
     setSelectionErrors({});
     setSelectionNote('');
     setRating(null); // back to the product's own rating until the reviews section reports newer numbers
-    window.scrollTo({ top: 0 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }
+  // A different product starts at the top of the page
+  useEffect(() => {
+    if (loadedId) window.scrollTo({ top: 0 });
   }, [loadedId]);
 
   // Reviews section reports the latest numbers (after adding/editing/deleting a review)
@@ -157,7 +161,12 @@ function ProductDetails() {
             <Link to="/">Home</Link> / <Link to="/shop">Shop</Link>
             {product.category && (
               <>
-                {' '}
+                {product.category.parent && (
+                  <>
+                    {' '}
+                    / <Link to="/shop" search={{ category: product.category.parent._id }}>{product.category.parent.name}</Link>
+                  </>
+                )}{' '}
                 / <Link to="/shop" search={{ category: product.category._id }}>{product.category.name}</Link>
               </>
             )}
@@ -234,7 +243,9 @@ function ProductDetails() {
                 )}
               </a>
 
-              <p className="pd-info__price">{formatPKR(product.price)}</p>
+              <p className="pd-info__price">
+                <Price price={product.price} originalPrice={product.originalPrice} />
+              </p>
               <p className={`stock-dot stock-dot--${product.stockStatus}`}>
                 {STOCK_TEXT[product.stockStatus]}
                 {product.stockStatus === 'low_stock' && ` — ${product.stock} left`}

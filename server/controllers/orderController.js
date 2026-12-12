@@ -3,6 +3,7 @@ import Order from '../models/Order.js';
 import ApiError from '../utils/ApiError.js';
 import { validateCheckoutInput } from '../utils/validators.js';
 import { placeOrder, toCustomerOrder } from '../services/orderService.js';
+import { emitEvent, orderCreatedEvent } from '../services/automationEvents.js';
 
 /*
  * Customer orders — logged-in customers only (see routes/orderRoutes.js).
@@ -15,6 +16,9 @@ export const createOrder = async (req, res) => {
   if (Object.keys(errors).length) throw new ApiError(400, 'Please correct the highlighted fields', errors);
 
   const order = await placeOrder(req.user, data, req.body?.expectedTotal);
+  // Automation: stored only after the order (and its stock changes) are saved; the push to n8n runs in the
+  // background and can never fail or delay the checkout.
+  await emitEvent(() => orderCreatedEvent(order, req.user));
   res.status(201).json({ success: true, message: 'Your order has been placed', order: toCustomerOrder(order) });
 };
 

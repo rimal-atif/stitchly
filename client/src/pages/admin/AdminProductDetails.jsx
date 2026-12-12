@@ -51,17 +51,17 @@ function AdminProductDetails() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Show the first image when a product is opened
+  // A newly opened product starts on its first image, and the stock box follows the stock saved on
+  // the server (on load and after every refresh). Adjusted while rendering, React's pattern for
+  // state that follows newer data.
   const loadedId = product?._id;
-  useEffect(() => {
-    if (loadedId) setActiveImage(0);
-  }, [loadedId]);
-
-  // The stock box follows the stock saved on the server (on load and after every refresh)
   const serverStock = product?.stock;
-  useEffect(() => {
-    if (serverStock !== undefined) setStockInput(String(serverStock));
-  }, [loadedId, serverStock]);
+  const [shown, setShown] = useState({ id: undefined, stock: undefined });
+  if (loadedId && (loadedId !== shown.id || serverStock !== shown.stock)) {
+    if (loadedId !== shown.id) setActiveImage(0);
+    setStockInput(String(serverStock));
+    setShown({ id: loadedId, stock: serverStock });
+  }
 
   const toggleActive = () => {
     if (busy) return;

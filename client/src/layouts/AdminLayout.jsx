@@ -5,7 +5,6 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { ADMIN_NAV } from '../config/adminNav.js';
 import Icon from '../components/admin/Icon.jsx';
 import Logo from '../components/Logo.jsx';
-import { clearAdminQueries } from '../config/queryClient.js';
 
 function AdminLayout() {
   const { user, logout } = useAuth();
@@ -22,8 +21,7 @@ function AdminLayout() {
     .toUpperCase();
 
   const handleLogout = () => {
-    logout();
-    clearAdminQueries(); // no admin data stays in memory after logging out
+    logout(); // also removes all cached admin data
     navigate({ to: '/admin/login', replace: true });
   };
 

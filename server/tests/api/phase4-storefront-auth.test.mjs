@@ -1,6 +1,7 @@
 // Phase 4 API tests (run from the scratchpad; uses the server's node_modules)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { idsOf, removeTestEvents } from './lib/testEvents.mjs';
 // Paths are relative to this file, so the tests work wherever the project is cloned
 const SERVER = fileURLToPath(new URL('../../', import.meta.url)); // the server folder
 const require = createRequire(SERVER + 'package.json');
@@ -109,6 +110,7 @@ check('store has no write endpoints (POST -> 404)', (await call('POST', '/store/
 
 console.log('\n--- Registration');
 const email = 'p4.customer@test.local';
+await removeTestEvents(db, { users: await idsOf(db, 'users', { email: { $regex: /@test\.local$/ } }) });
 await db.collection('users').deleteMany({ email: { $regex: /@test\.local$/ } });
 const reg = await call('POST', '/auth/register', { json: { name: 'Ayesha Test', email: 'P4.Customer@Test.local', password: 'Secret123', phone: '+92 300 1234567', role: 'admin' } });
 check('register customer -> 201 with token', reg.status === 201 && !!reg.data.token, reg.data.message);
@@ -156,8 +158,10 @@ check('invalid profile -> 400', (await call('PUT', '/auth/me', { token: CT, json
 check('profile update without token -> 401', (await call('PUT', '/auth/me', { json: { name: 'X Y' } })).status === 401);
 
 // ---------- Cleanup ----------
+await removeTestEvents(db, { products: [pFeatured, pNew, pOut, pInactive, pHiddenCat, pOrphan] });
 for (const p of [pFeatured, pNew, pOut, pInactive, pHiddenCat, pOrphan]) await call('DELETE', `/admin/products/${p._id}`, { token: T });
 for (const c of [child, orphan, parent, hiddenCat]) await call('DELETE', `/admin/categories/${c._id}`, { token: T });
+await removeTestEvents(db, { users: await idsOf(db, 'users', { email: { $regex: /@test\.local$/ } }) });
 await db.collection('users').deleteMany({ email: { $regex: /@test\.local$/ } });
 check('cleanup complete', (await db.collection('products').countDocuments({ name: /^P4 / })) === 0 && (await db.collection('categories').countDocuments({ name: /^P4 / })) === 0);
 

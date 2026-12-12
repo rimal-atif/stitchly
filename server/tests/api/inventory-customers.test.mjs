@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import { idsOf, removeTestEvents } from './lib/testEvents.mjs';
 // Paths are relative to this file, so the tests work wherever the project is cloned
 const SERVER = fileURLToPath(new URL('../../', import.meta.url)); // the server folder
 const require = createRequire(SERVER + 'package.json');
@@ -19,7 +20,7 @@ const call = async (method, url, { token, json, form } = {}) => {
   if (form) body = form;
   const r = await fetch(B + url, { method, headers, body });
   const text = await r.text();
-  let data = null; try { data = JSON.parse(text); } catch {}
+  let data = null; try { data = JSON.parse(text); } catch { /* not JSON (e.g. an HTML error page): data stays null */ }
   return { status: r.status, data, text };
 };
 const formOf = (o) => { const f = new FormData(); Object.entries(o).forEach(([k, v]) => f.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))); return f; };
@@ -35,6 +36,7 @@ const cleanup = async () => {
   const ids = users.map((u) => u._id);
   await db.collection('orders').deleteMany({ customer: { $in: ids } });
   await db.collection('carts').deleteMany({ customer: { $in: ids } });
+  await removeTestEvents(db, { users: ids, products: await idsOf(db, 'products', { name: /^P8 / }) });
   await db.collection('products').deleteMany({ name: /^P8 / });
   await db.collection('categories').deleteMany({ name: 'P8 Category' });
   await db.collection('users').deleteMany({ email: /@p8\.test$/ });
@@ -58,7 +60,7 @@ const C1 = await reg('Zainab Qureshi', 'zainab@p8.test', '0345 1234567');
 await sleep(30);
 const C2 = await reg('Faraz Ahmed', 'faraz@p8.test', '0311-7654321');
 await sleep(30);
-const C3 = await reg('Ayla Noor', 'ayla@p8.test', '');
+await reg('Ayla Noor', 'ayla@p8.test', ''); // a third customer (no phone) for the customer list tests
 const ids = Object.fromEntries((await db.collection('users').find({ email: /@p8\.test$/ }).toArray()).map((u) => [u.email, String(u._id)]));
 const adminId = ids['admin@p8.test'];
 const address = (n, e) => ({ fullName: n, phone: '0300-1234567', email: e, street: 'House 1, Street 2, Model Town', city: 'Lahore', province: 'Punjab', postalCode: '54000' });

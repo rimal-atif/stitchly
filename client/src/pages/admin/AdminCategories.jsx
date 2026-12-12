@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -76,13 +76,6 @@ function AdminCategories() {
   const viewing = viewingRow ? viewQuery.data || { ...viewingRow, products: null, subcategories: null } : null;
   const viewLoading = Boolean(viewingRow) && viewQuery.isPending;
   const setViewing = (value) => setViewingRow(value);
-  useEffect(() => {
-    if (viewingRow && viewQuery.isError) {
-      setNotice({ type: 'error', message: getErrorMessage(viewQuery.error) });
-      queryClient.removeQueries({ queryKey: ['admin', 'category', viewingRow._id] }); // try again fresh next time
-      setViewingRow(null);
-    }
-  }, [viewingRow, viewQuery.isError, viewQuery.error, queryClient]);
 
   const openCreate = () => {
     setEditing(null);
@@ -112,7 +105,19 @@ function AdminCategories() {
     });
   };
 
-  const openView = (category) => setViewingRow(category);
+  // Opens the details popup. The popup and this call share one request (same query key). If the
+  // category cannot be loaded (after the usual retry), the popup closes again with the reason.
+  const openView = async (category) => {
+    setViewingRow(category);
+    const key = ['admin', 'category', category._id];
+    try {
+      await queryClient.fetchQuery({ queryKey: key, queryFn: () => getCategory(category._id) });
+    } catch (err) {
+      setNotice({ type: 'error', message: getErrorMessage(err) });
+      queryClient.removeQueries({ queryKey: key }); // try again fresh next time
+      setViewingRow((current) => (current?._id === category._id ? null : current));
+    }
+  };
 
   const confirmDelete = () => {
     if (deleteMutation.isPending) return;

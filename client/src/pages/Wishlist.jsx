@@ -4,8 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clearWishlist, getErrorMessage, getWishlist, imageUrl, removeFromWishlist } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useWishlist } from '../context/WishlistContext.jsx';
-import { formatPKR } from '../utils/format.js';
 import { SITE } from '../config/site.js';
+import Price from '../components/store/Price.jsx';
 
 const STOCK_LABELS = { in_stock: 'In stock', low_stock: 'Few left', out_of_stock: 'Out of stock' };
 const NO_ITEMS = [];
@@ -124,7 +124,9 @@ function Wishlist() {
                         <h3 className="product-card__name">
                           {item.available ? <Link to={`/products/${p._id}`}>{p.name}</Link> : p.name}
                         </h3>
-                        <p className="product-card__price">{formatPKR(p.price)}</p>
+                        <p className="product-card__price">
+                          <Price price={p.price} originalPrice={p.originalPrice} />
+                        </p>
                         {item.available ? (
                           <span className={`stock-dot stock-dot--${p.stockStatus}`}>{STOCK_LABELS[p.stockStatus]}</span>
                         ) : (

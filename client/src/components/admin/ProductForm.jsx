@@ -3,11 +3,15 @@ import { Link } from '@tanstack/react-router';
 import ImageUploader from './ImageUploader.jsx';
 import TagInput from './TagInput.jsx';
 import Toggle from './Toggle.jsx';
+import DescriptionGenerator from './DescriptionGenerator.jsx';
 import { getErrorMessage, getFieldErrors } from '../../services/api.js';
 import {
   COLOR_SUGGESTIONS,
   FABRIC_SUGGESTIONS,
   MAX_PRODUCT_IMAGES,
+  PRODUCT_OCCASIONS,
+  PRODUCT_SEASONS,
+  PRODUCT_STYLES,
   PRODUCT_TYPES,
   SIZE_SUGGESTIONS,
 } from '../../config/productOptions.js';
@@ -18,6 +22,10 @@ const toFormState = (product) => ({
   category: product?.category?._id || product?.category || '',
   productType: product?.productType || 'Clothing',
   price: product?.price ?? '',
+  salePrice: product?.salePrice ?? '', // empty = not on sale
+  occasions: product?.occasions || [],
+  seasons: product?.seasons || [],
+  styles: product?.styles || [],
   stock: product?.stock ?? 0,
   sizes: product?.sizes || [],
   colors: product?.colors || [],
@@ -43,6 +51,13 @@ const validate = (form) => {
   if (form.price === '' || !Number.isFinite(price)) errors.price = 'Price must be a valid number';
   else if (price <= 0) errors.price = 'Price must be greater than 0';
 
+  if (String(form.salePrice).trim() !== '') {
+    const sale = Number(form.salePrice);
+    if (!Number.isFinite(sale)) errors.salePrice = 'Sale price must be a valid number';
+    else if (sale <= 0) errors.salePrice = 'Sale price must be greater than 0';
+    else if (!errors.price && sale >= price) errors.salePrice = 'Sale price must be lower than the regular price';
+  }
+
   const stock = Number(form.stock);
   if (form.stock === '' || !Number.isInteger(stock)) errors.stock = 'Stock must be a whole number';
   else if (stock < 0) errors.stock = 'Stock cannot be negative';
@@ -50,6 +65,26 @@ const validate = (form) => {
   if (form.fabric.length > 60) errors.fabric = 'Fabric cannot exceed 60 characters';
   return errors;
 };
+
+// A row of on/off chips for one tag list (occasions, seasons or styles)
+function TagChoices({ id, label, hint, options, values, onChange, error }) {
+  const toggle = (option) => onChange(values.includes(option) ? values.filter((v) => v !== option) : [...values, option]);
+  return (
+    <fieldset className={`field tag-choices ${error ? 'field--error' : ''}`} id={id}>
+      <legend>{label}</legend>
+      <div className="tag-choices__list">
+        {options.map((option) => (
+          <label key={option} className={`tag-choice ${values.includes(option) ? 'is-on' : ''}`}>
+            <input type="checkbox" checked={values.includes(option)} onChange={() => toggle(option)} />
+            {option}
+          </label>
+        ))}
+      </div>
+      {hint && <p className="field__hint">{hint}</p>}
+      {error && <p className="field__error">{error}</p>}
+    </fieldset>
+  );
+}
 
 /**
  * Add / edit product form. Calls `onSubmit(formData)` with multipart FormData.
@@ -127,6 +162,11 @@ function ProductForm({ product, categories, onSubmit, submitLabel = 'Save produc
               <textarea {...field('description')} rows={5} placeholder="Design, embroidery, what's included, care instructions…" />
               <p className="field__hint">{form.description.length}/3000</p>
               {err('description')}
+              <DescriptionGenerator
+                form={form}
+                categoryName={(categories.find((c) => c._id === form.category)?.label || '').slice(0, 80)}
+                onUse={(text) => set('description', text)}
+              />
             </div>
             <div className="form-row">
               <div className={cls('category')}>
@@ -197,6 +237,14 @@ function ProductForm({ product, categories, onSubmit, submitLabel = 'Save produc
               {err('fabric')}
             </div>
           </section>
+
+          <section className="panel form-section">
+            <h2 className="form-section__title">Occasion, season &amp; style</h2>
+            <p className="field__hint">Optional tags. They power collections (Wedding, Summer, …) and help the AI Stylist pick the right pieces.</p>
+            <TagChoices id="product-occasions" label="Occasions" options={PRODUCT_OCCASIONS} values={form.occasions} onChange={(v) => set('occasions', v)} error={errors.occasions} />
+            <TagChoices id="product-seasons" label="Seasons" options={PRODUCT_SEASONS} values={form.seasons} onChange={(v) => set('seasons', v)} error={errors.seasons} />
+            <TagChoices id="product-styles" label="Styles" options={PRODUCT_STYLES} values={form.styles} onChange={(v) => set('styles', v)} error={errors.styles} />
+          </section>
         </div>
 
         <aside className="product-form__side">
@@ -209,6 +257,15 @@ function ProductForm({ product, categories, onSubmit, submitLabel = 'Save produc
                 <input {...field('price')} type="number" min="1" step="1" inputMode="numeric" placeholder="0" />
               </div>
               {err('price')}
+            </div>
+            <div className={cls('salePrice')}>
+              <label htmlFor="product-salePrice">Sale price (PKR)</label>
+              <div className="input-prefix">
+                <span>Rs</span>
+                <input {...field('salePrice')} type="number" min="1" step="1" inputMode="numeric" placeholder="Not on sale" />
+              </div>
+              <p className="field__hint">Optional. Customers pay this price everywhere (shop, bag, checkout, AI Stylist). Leave empty to end a sale.</p>
+              {err('salePrice')}
             </div>
             <div className={cls('stock')}>
               <label htmlFor="product-stock">Stock quantity *</label>

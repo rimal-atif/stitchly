@@ -4,6 +4,7 @@ import User from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
 import { escapeRegex, validateOrderStatusInput, validateShippingInput } from '../utils/validators.js';
 import { allowedNextStatuses, changeOrderStatus, restoreStock, saveShipping } from '../services/orderFulfilmentService.js';
+import { emitEvent, orderShippingUpdatedEvent, orderStatusEvent } from '../services/automationEvents.js';
 
 /*
  * Admin order management — mounted at /api/admin/orders (admin token required, see adminRoutes.js).
@@ -40,8 +41,15 @@ const toListRow = (o) => ({
 // Full details for the admin page (+ which actions are allowed right now)
 const toAdminOrder = (o) => {
   const order = typeof o.toObject === 'function' ? o.toObject() : o;
+  // The customer's consent block is loaded for the automation events only — not part of the admin view
+  let customer = order.customer;
+  if (customer && customer.communication !== undefined) {
+    const { communication, ...rest } = customer; // eslint-disable-line no-unused-vars
+    customer = rest;
+  }
   return {
     ...order,
+    customer,
     statusHistory: order.statusHistory || [],
     allowedStatuses: allowedNextStatuses(order.orderStatus),
   };
@@ -120,7 +128,8 @@ export const getAdminOrder = async (req, res) => {
   res.json({ success: true, order: toAdminOrder(order) });
 };
 
-const reload = (id) => Order.findById(id).populate('customer', 'name email phone').lean();
+// communication = the customer's WhatsApp/marketing consent (read by the automation events; never sent to the admin UI)
+const reload = (id) => Order.findById(id).populate('customer', 'name email phone communication').lean();
 
 // PATCH /api/admin/orders/:id/status  body: { status, note?, cancelReason?, shipping? }
 export const updateOrderStatus = async (req, res) => {
@@ -129,6 +138,11 @@ export const updateOrderStatus = async (req, res) => {
 
   await changeOrderStatus(req.params.id, req.user, data);
   const order = await reload(req.params.id);
+
+  // Email automation: one event for the change that was just saved (order.cancelled for cancellations,
+  // order.status_changed otherwise). Fire-and-forget — the status change has already succeeded.
+  const change = [...(order.statusHistory || [])].reverse().find((h) => h.to === data.status);
+  if (order.customer && change) await emitEvent(() => orderStatusEvent(order, order.customer, change));
 
   let message = `Order ${order.orderNumber} is now ${order.orderStatus}`;
   if (data.status === 'Cancelled') {
@@ -145,9 +159,17 @@ export const updateOrderShipping = async (req, res) => {
   if (Object.keys(errors).length) throw new ApiError(400, Object.values(errors)[0], errors);
   if (!data.courier && !data.trackingNumber && !data.notes) throw new ApiError(400, 'Enter at least a courier, tracking number or note');
 
-  const saved = await saveShipping(req.params.id, data);
+  const { order: saved, previous } = await saveShipping(req.params.id, data);
   if (!saved) throw new ApiError(409, 'This order was cancelled — shipping details cannot be added');
-  res.json({ success: true, message: 'Shipping details saved', order: toAdminOrder(await reload(req.params.id)) });
+  const order = await reload(req.params.id);
+
+  // Automation: only when the customer-relevant part (courier / tracking number) actually changed.
+  // Internal shipping notes never trigger a message.
+  const changedFields = ['courier', 'trackingNumber'].filter((f) => (previous?.[f] || '') !== (order.shipping?.[f] || ''));
+  if (order.customer && changedFields.length && (order.shipping?.courier || order.shipping?.trackingNumber)) {
+    await emitEvent(() => orderShippingUpdatedEvent(order, order.customer, changedFields));
+  }
+  res.json({ success: true, message: 'Shipping details saved', order: toAdminOrder(order) });
 };
 
 // POST /api/admin/orders/:id/restock — finishes a stock restore that was interrupted (safe to repeat)

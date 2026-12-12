@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { HERO_IMAGES, SITE } from '../config/site.js';
-import { getStoreProducts } from '../services/api.js';
+import { BRAND_BAND_PRODUCTS, HERO_PRODUCTS, SITE } from '../config/site.js';
+import { getStoreProduct, getStoreProducts, imageUrl } from '../services/api.js';
+import { formatPKR } from '../utils/format.js';
 import linkTo from '../utils/linkTo.js';
 import useStoreCategories from '../hooks/useStoreCategories.js';
 import ProductGrid from '../components/store/ProductGrid.jsx';
@@ -23,6 +24,61 @@ function useProducts(params) {
   };
 }
 
+// Hero photographs: for each slot, the first listed product that is still active in the store (never the same
+// product twice). A missing product is skipped; if a slot has none left it stays a plain chocolate panel.
+async function loadProductSlots(config) {
+  const used = new Set();
+  const slots = [];
+  for (const slot of config) {
+    let product = null;
+    for (const id of slot.ids) {
+      if (used.has(id)) continue;
+      try {
+        const p = await getStoreProduct(id);
+        if (p?.images?.length) { product = p; used.add(id); break; }
+      } catch {
+        // inactive or removed product: try the next one
+      }
+    }
+    slots.push({ label: slot.label, product });
+  }
+  return slots;
+}
+
+function HeroPhoto({ slot, main }) {
+  const p = slot?.product;
+  if (!p) return <figure className={main ? 'hero-store__main' : 'hero-store__small'} aria-hidden="true" />;
+  const price = p.sellingPrice ?? p.salePrice ?? p.price;
+  return (
+    <figure className={main ? 'hero-store__main' : 'hero-store__small'}>
+      <Link to={`/products/${p._id}`} className="hero-store__photo">
+        <img
+          src={imageUrl(p.images[0])}
+          alt={p.name}
+          fetchPriority={main ? 'high' : undefined}
+          decoding="async"
+        />
+        <figcaption className="hero-store__caption">
+          <span className="hero-store__caption-label">{slot.label}</span>
+          <span className="hero-store__caption-name">{p.name}</span>
+          <span className="hero-store__caption-price">{formatPKR(price)}</span>
+        </figcaption>
+      </Link>
+    </figure>
+  );
+}
+
+// Photograph in the "About" band (links to its product; a plain panel while loading or if no product is left)
+function BandPhoto({ slot, className }) {
+  const p = slot?.product;
+  if (!p) return <span className={`brand-band__photo ${className}`} aria-hidden="true" />;
+  return (
+    <Link to={`/products/${p._id}`} className={`brand-band__photo ${className}`} aria-label={p.name}>
+      <img src={imageUrl(p.images[0])} alt="" loading="lazy" decoding="async" />
+    </Link>
+  );
+}
+
 function SectionHead({ eyebrow, title, link, linkLabel }) {
   return (
     <div className="section-head">
@@ -32,15 +88,20 @@ function SectionHead({ eyebrow, title, link, linkLabel }) {
       </div>
       {link && (
         <Link {...linkTo(link)} className="text-arrow">
-          {linkLabel} →
+          {linkLabel} <span aria-hidden="true">↗</span>
         </Link>
       )}
     </div>
   );
 }
 
+// Words for the scrolling band under the hero (the fabrics and collections the shop carries)
+const TICKER_WORDS = ['Everyday lawn', 'Chiffon & organza', 'Festive formals', 'Western wear', 'Unstitched suits', 'Finishing touches'];
+
 function Home() {
   const { categories, loading: catLoading } = useStoreCategories();
+  const { data: heroSlots } = useQuery({ queryKey: ['store', 'hero'], queryFn: () => loadProductSlots(HERO_PRODUCTS), staleTime: 5 * 60 * 1000 });
+  const { data: bandSlots } = useQuery({ queryKey: ['store', 'brand-band'], queryFn: () => loadProductSlots(BRAND_BAND_PRODUCTS), staleTime: 5 * 60 * 1000 });
   const featured = useProducts({ featured: 'true', limit: 8 });
   const newArrivals = useProducts({ newArrival: 'true', limit: 8 });
   const latest = useProducts({ sort: 'newest', limit: 8 });
@@ -58,51 +119,76 @@ function Home() {
   return (
     <>
       {/* ---------- Hero ---------- */}
-      <section className="hero-store">
-        <div className="container hero-store__inner">
-          <div className="hero-store__copy">
-            <p className="eyebrow">New season · Pakistani fashion</p>
-            <h1 className="hero-store__title">
-              Stitched with care,
-              <br />
-              <em>made to be worn.</em>
-            </h1>
-            <p className="hero-store__text">
-              Welcome to {SITE.name} — lawn, chiffon, festive formals and finishing touches, chosen for everyday
-              comfort and special occasions. All prices in Pakistani Rupees.
-            </p>
-            <div className="hero-store__actions">
-              <Link to="/shop" className="btn btn--primary">
-                Shop now
-              </Link>
-              <Link to="/shop" search={{ new: 'true' }} className="btn btn--ghost">
-                New arrivals
-              </Link>
-            </div>
+      <section className="hero-store" aria-labelledby="hero-title">
+        <div className="hero-store__panel">
+          <p className="hero-store__eyebrow">
+            <span className="hero-store__dot" aria-hidden="true" /> New season · Pakistani fashion
+          </p>
+          <h1 className="hero-store__title" id="hero-title">
+            Pakistani fashion,
+            <br />
+            curated with <em>care.</em>
+          </h1>
+          <p className="hero-store__text">
+            Lawn, chiffon, festive formals and finishing touches from {SITE.name} — chosen for everyday comfort and
+            special occasions.
+          </p>
+          <div className="hero-store__actions">
+            <Link to="/shop" className="btn btn--accent">
+              Shop the collection <span className="btn__arrow" aria-hidden="true">↗</span>
+            </Link>
+            <Link to="/shop" search={{ new: 'true' }} className="hero-store__link">
+              New arrivals
+            </Link>
           </div>
+          <p className="hero-store__footnote">
+            <span className="hero-store__rule" aria-hidden="true" />
+            Cash on Delivery
+          </p>
+        </div>
 
-          <div className="hero-store__gallery">
-            <figure className="hero-store__main">
-              <img src={HERO_IMAGES.main.src} alt={HERO_IMAGES.main.alt} />
-            </figure>
-            {HERO_IMAGES.secondary.map((img) => (
-              <figure key={img.src} className="hero-store__small">
-                <img src={img.src} alt={img.alt} />
-              </figure>
-            ))}
-            <span className="hero-store__stamp" aria-hidden="true">
-              All prices in
-              <br />
-              <strong>Rupees</strong>
-            </span>
+        <div className={`hero-store__gallery ${heroSlots ? '' : 'is-loading'}`}>
+          <HeroPhoto slot={heroSlots?.[0]} main />
+          <div className="hero-store__side">
+            <HeroPhoto slot={heroSlots?.[1]} />
+            <HeroPhoto slot={heroSlots?.[2]} />
           </div>
+          <span className="hero-store__index" aria-hidden="true">
+            Nº 01 — The season edit
+          </span>
+          <span className="hero-store__stamp" aria-hidden="true">
+            <span className="hero-store__stamp-small">The</span>
+            <strong>Stitchly</strong>
+            <span className="hero-store__stamp-small">Edit</span>
+          </span>
+        </div>
+      </section>
+
+      {/* ---------- Scrolling band ---------- */}
+      <section className="ticker" aria-label={`${SITE.name} collections`}>
+        <div className="ticker__track" aria-hidden="true">
+          {[...TICKER_WORDS, ...TICKER_WORDS].map((word, i) => (
+            <span key={i} className="ticker__item">
+              <span className="ticker__word">{word}</span>
+              <span className="ticker__star">✳</span>
+            </span>
+          ))}
         </div>
       </section>
 
       {/* ---------- Categories ---------- */}
       <section className="store-section" id="categories">
         <div className="container">
-          <SectionHead eyebrow="Explore" title="Shop by category" link="/categories" linkLabel="All categories" />
+          <SectionHead
+            eyebrow="Explore"
+            title={
+              <>
+                Shop by <em>category.</em>
+              </>
+            }
+            link="/categories"
+            linkLabel="All categories"
+          />
           {catLoading ? (
             <div className="category-grid">
               {Array.from({ length: 4 }, (_, i) => (
@@ -125,7 +211,16 @@ function Home() {
       {(featured.loading || featured.products.length > 0) && (
         <section className="store-section store-section--white">
           <div className="container">
-            <SectionHead eyebrow="Handpicked" title="Featured pieces" link="/shop?featured=true" linkLabel="View all" />
+            <SectionHead
+              eyebrow="Handpicked"
+              title={
+                <>
+                  Featured <em>pieces.</em>
+                </>
+              }
+              link="/shop?featured=true"
+              linkLabel="View all"
+            />
             <ProductGrid products={featured.products} loading={featured.loading} skeletonCount={4} />
           </div>
         </section>
@@ -136,7 +231,17 @@ function Home() {
         <div className="container">
           <SectionHead
             eyebrow="Just in"
-            title={showLatestInstead ? 'Latest additions' : 'New arrivals'}
+            title={
+              showLatestInstead ? (
+                <>
+                  Latest <em>additions.</em>
+                </>
+              ) : (
+                <>
+                  New <em>arrivals.</em>
+                </>
+              )
+            }
             link={showLatestInstead ? '/shop' : '/shop?new=true'}
             linkLabel="Shop all"
           />
@@ -153,26 +258,73 @@ function Home() {
         </div>
       </section>
 
+      {/* ---------- AI Outfit Stylist ---------- */}
+      <section className="stylist-cta" aria-labelledby="stylist-cta-title">
+        <div className="container stylist-cta__inner">
+          <div>
+            <p className="eyebrow">New · AI Outfit Stylist</p>
+            <h2 id="stylist-cta-title" className="stylist-cta__title">
+              Not sure what to wear? <em>Ask our stylist.</em>
+            </h2>
+            <p className="stylist-cta__text">
+              Share the occasion, weather and your budget — get up to three complete looks from pieces in stock today.
+            </p>
+          </div>
+          <Link to="/stylist" className="btn btn--primary">
+            Style my look
+          </Link>
+        </div>
+      </section>
+
       {/* ---------- Brand introduction ---------- */}
       <section className="brand-band">
         <div className="container brand-band__inner">
-          <div>
+          <div className="brand-band__copy">
             <p className="eyebrow eyebrow--light">About {SITE.name}</p>
-            <h2 className="brand-band__title">Pakistani style, from our rack to your door.</h2>
+            <h2 className="brand-band__title">
+              Pakistani style, from our rack <em>to your door.</em>
+            </h2>
+            <Link to="/about" className="text-arrow text-arrow--light">
+              Our story <span aria-hidden="true">↗</span>
+            </Link>
           </div>
-          <div className="brand-band__points">
+          <div className="brand-band__art">
+            <BandPhoto slot={bandSlots?.[0]} className="brand-band__round" />
+            <p className="brand-band__caption">
+              Stitched with care,
+              <br />
+              made to be <em>worn.</em>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------- What shopping with Stitchly means ---------- */}
+      <section className="values-strip" aria-label={`Shopping with ${SITE.name}`}>
+        <div className="container values-strip__grid">
+          <div className="value-card">
+            <span className="value-card__number">01 /</span>
             <div>
               <h3>Curated collections</h3>
-              <p>Eastern, western and festive wear alongside bags, footwear and jewellery — organised so you can find pieces quickly.</p>
+              <p>Eastern, western and festive wear with bags, footwear and jewellery — organised so you find pieces quickly.</p>
             </div>
+            <span className="value-card__glyph" aria-hidden="true">↗</span>
+          </div>
+          <div className="value-card">
+            <span className="value-card__number">02 /</span>
             <div>
               <h3>Clear, honest details</h3>
-              <p>Every product shows its fabric, available sizes, colours and stock status, with prices in Rupees.</p>
+              <p>Every piece shows its fabric, sizes, colours and stock, with prices in Rupees.</p>
             </div>
+            <span className="value-card__glyph" aria-hidden="true">✳</span>
+          </div>
+          <div className="value-card">
+            <span className="value-card__number">03 /</span>
             <div>
-              <h3>Simple shopping</h3>
-              <p>Create a free account to manage your details now — ordering and delivery tracking are on the way.</p>
+              <h3>Simple, safe ordering</h3>
+              <p>Pay with Cash on Delivery and follow every order from your account until it reaches you.</p>
             </div>
+            <span className="value-card__glyph" aria-hidden="true">∞</span>
           </div>
         </div>
       </section>

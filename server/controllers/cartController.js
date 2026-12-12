@@ -4,6 +4,7 @@ import ApiError from '../utils/ApiError.js';
 import { findVisibleProduct } from '../services/catalogService.js';
 import { buildCartView, matchOption } from '../services/cartService.js';
 import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD, MAX_QTY_PER_ITEM } from '../config/orders.js';
+import { sellingPrice } from '../utils/pricing.js';
 
 /*
  * Shopping cart — logged-in customers only (see routes/cartRoutes.js).
@@ -91,9 +92,9 @@ export const addToCart = async (req, res) => {
 
   if (existing) {
     existing.quantity += quantity; // same variant → increase quantity instead of a duplicate line
-    existing.priceWhenAdded = product.price;
+    existing.priceWhenAdded = sellingPrice(product);
   } else {
-    cart.items.push({ product: product._id, size, color, quantity, priceWhenAdded: product.price });
+    cart.items.push({ product: product._id, size, color, quantity, priceWhenAdded: sellingPrice(product) });
   }
   await cart.save();
 

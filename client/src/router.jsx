@@ -1,8 +1,6 @@
-import { Outlet, createRootRouteWithContext, createRoute, createRouter, redirect } from '@tanstack/react-router';
+import { createRootRouteWithContext, createRoute, createRouter, redirect } from '@tanstack/react-router';
 import { queryClient } from './config/queryClient.js';
-import { AuthProvider } from './context/AuthContext.jsx';
-import { WishlistProvider } from './context/WishlistContext.jsx';
-import { CartProvider } from './context/CartContext.jsx';
+import { AppProviders, NotFoundPage } from './layouts/RootLayout.jsx';
 import MainLayout from './layouts/MainLayout.jsx';
 import AdminLayout from './layouts/AdminLayout.jsx';
 import AdminRoute from './components/AdminRoute.jsx';
@@ -13,6 +11,7 @@ import Shop from './pages/Shop.jsx';
 import Categories from './pages/Categories.jsx';
 import ProductDetails from './pages/ProductDetails.jsx';
 import About from './pages/About.jsx';
+import Stylist from './pages/Stylist.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import Account from './pages/Account.jsx';
@@ -21,7 +20,6 @@ import Cart from './pages/Cart.jsx';
 import Checkout from './pages/Checkout.jsx';
 import OrderSuccess from './pages/OrderSuccess.jsx';
 import MyOrders, { MyOrderDetails } from './pages/MyOrders.jsx';
-import NotFound from './pages/NotFound.jsx';
 // Admin
 import AdminLogin from './pages/admin/AdminLogin.jsx';
 import AdminDashboard from './pages/admin/AdminDashboard.jsx';
@@ -50,31 +48,6 @@ const stringifySearch = (search) => {
   const str = params.toString();
   return str ? `?${str}` : '';
 };
-
-/**
- * The root route renders the session, wishlist and bag providers once, for every page
- * (they use router hooks, so they live inside the router). They never remount on navigation.
- */
-function AppProviders() {
-  return (
-    <AuthProvider>
-      <WishlistProvider>
-        <CartProvider>
-          <Outlet />
-        </CartProvider>
-      </WishlistProvider>
-    </AuthProvider>
-  );
-}
-
-// Unknown URLs (including unknown /admin/… paths) show the storefront "page not found" page
-function NotFoundPage() {
-  return (
-    <MainLayout>
-      <NotFound />
-    </MainLayout>
-  );
-}
 
 const rootRoute = createRootRouteWithContext()({
   component: AppProviders,
@@ -110,6 +83,7 @@ const routeTree = rootRoute.addChildren([
     page('/categories', Categories),
     page('/products/$id', ProductDetails),
     page('/about', About),
+    page('/stylist', Stylist), // AI Outfit Stylist (guests + customers)
     page('/login', Login),
     page('/register', Register),
     customerArea.addChildren([
@@ -153,3 +127,8 @@ export const router = createRouter({
   scrollRestoration: true,
   defaultPreload: false, // no extra requests when hovering links
 });
+
+// TanStack Router always puts itself on window.__TSR_ROUTER__ (for its developer tools). That is
+// handy while developing, but the live site does not need the router (and its cached data) as a
+// global, so a production build removes it again. The app itself never reads it.
+if (import.meta.env.PROD && typeof window !== 'undefined') delete window.__TSR_ROUTER__;

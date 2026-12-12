@@ -12,8 +12,10 @@ import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_SIZE_MB } from '../../config/productOpti
 function ImageUploader({ images, onChange, max = 6, error, label = 'Images' }) {
   const inputRef = useRef(null);
   const [localError, setLocalError] = useState('');
-  const latest = useRef(images);
-  latest.current = images;
+  const latest = useRef(images); // the images shown last (read when the component is removed)
+  useEffect(() => {
+    latest.current = images;
+  });
 
   // Free preview memory when the component is removed
   useEffect(

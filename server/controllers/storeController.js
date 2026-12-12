@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import ApiError from '../utils/ApiError.js';
 import { escapeRegex } from '../utils/validators.js';
+import { PRODUCT_OCCASIONS, PRODUCT_SEASONS, PRODUCT_STYLES } from '../config/productAttributes.js';
 import {
   findVisibleProduct,
   getVisibleCategories,
@@ -17,8 +18,9 @@ import {
 
 const SORTS = {
   newest: { createdAt: -1 },
-  price_asc: { price: 1, createdAt: -1 },
-  price_desc: { price: -1, createdAt: -1 },
+  // by the price the customer actually pays (sale price when on sale)
+  price_asc: { sellingPrice: 1, createdAt: -1 },
+  price_desc: { sellingPrice: -1, createdAt: -1 },
   name_asc: { name: 1 },
   rating: { ratingAverage: -1, ratingCount: -1, createdAt: -1 },
 };
@@ -80,6 +82,7 @@ export const getStoreCategories = async (req, res) => {
 
 // GET /api/store/products
 //   ?search=&category=&minPrice=&maxPrice=&availability=in|out&featured=true&newArrival=true
+//   &onSale=true&occasion=&season=&style=   (collections such as Sale, Wedding, Summer, Eid)
 //   &sort=newest|price_asc|price_desc|name_asc|rating&page=&limit=
 export const getStoreProducts = async (req, res) => {
   const { search = '', category, availability, sort = 'newest' } = req.query;
@@ -115,14 +118,26 @@ export const getStoreProducts = async (req, res) => {
     filter.$or = [{ name: regex }, { description: regex }, { fabric: regex }, { category: { $in: matchingCategories } }];
   }
   if (minPrice !== null || maxPrice !== null) {
-    filter.price = {};
-    if (minPrice !== null) filter.price.$gte = minPrice;
-    if (maxPrice !== null) filter.price.$lte = maxPrice;
+    filter.sellingPrice = {};
+    if (minPrice !== null) filter.sellingPrice.$gte = minPrice;
+    if (maxPrice !== null) filter.sellingPrice.$lte = maxPrice;
   }
   if (availability === 'in') filter.stock = { $gt: 0 };
   if (availability === 'out') filter.stock = 0;
   if (req.query.featured === 'true') filter.isFeatured = true;
   if (req.query.newArrival === 'true') filter.isNewArrival = true;
+  if (req.query.onSale === 'true') filter.salePrice = { $gt: 0 }; // salePrice is always below price (validated)
+  for (const [param, field, allowed] of [
+    ['occasion', 'occasions', PRODUCT_OCCASIONS],
+    ['season', 'seasons', PRODUCT_SEASONS],
+    ['style', 'styles', PRODUCT_STYLES],
+  ]) {
+    const value = req.query[param];
+    if (value === undefined || value === '') continue;
+    const match = allowed.find((a) => a.toLowerCase() === String(value).toLowerCase());
+    if (!match) throw new ApiError(400, `Unknown ${param}. Choose from: ${allowed.join(', ')}`);
+    filter[field] = match;
+  }
 
   const [products, total, priceStats] = await Promise.all([
     Product.find(filter)
@@ -135,7 +150,7 @@ export const getStoreProducts = async (req, res) => {
     // aggregate() does not convert strings to ObjectIds automatically, so do it here
     Product.aggregate([
       { $match: { isActive: true, category: { $in: categoryIds.map((id) => new mongoose.Types.ObjectId(id)) } } },
-      { $group: { _id: null, min: { $min: '$price' }, max: { $max: '$price' } } },
+      { $group: { _id: null, min: { $min: '$sellingPrice' }, max: { $max: '$sellingPrice' } } },
     ]),
   ]);
 

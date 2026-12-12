@@ -1,0 +1,657 @@
+/* =====================================================
+   AI Outfit Stylist (Phase 8) — /stylist page + Home entry band
+   Luxury brown palette only (tokens in global.css).
+   ===================================================== */
+
+/* ---------- Home entry band ---------- */
+.stylist-cta {
+  background: var(--beige-panel);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.stylist-cta__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  padding-top: clamp(2.5rem, 5vw, 4rem);
+  padding-bottom: clamp(2.5rem, 5vw, 4rem);
+}
+
+.stylist-cta__title {
+  margin: 0.4rem 0 0.6rem;
+  font-size: clamp(1.7rem, 3.4vw, 2.6rem);
+  color: var(--chocolate);
+  line-height: 1.15;
+}
+
+.stylist-cta__title em,
+.stylist-intro__title em {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+}
+
+.stylist-cta__title em {
+  color: var(--accent-text);
+}
+
+.stylist-cta__text {
+  max-width: 46ch;
+  color: var(--muted);
+}
+
+/* ---------- Intro ---------- */
+.stylist-intro {
+  background: var(--chocolate);
+  color: var(--paper);
+}
+
+.stylist-intro__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 2.5rem;
+  align-items: end;
+  padding-top: clamp(2.75rem, 6vw, 4.5rem);
+  padding-bottom: clamp(2.75rem, 6vw, 4.5rem);
+}
+
+.stylist-intro__title {
+  margin: 0.5rem 0 1rem;
+  font-size: clamp(2.1rem, 5vw, 3.6rem);
+  line-height: 1.05;
+  color: var(--paper);
+}
+
+.stylist-intro__title em {
+  color: var(--accent-light);
+}
+
+.stylist-intro__text {
+  max-width: 54ch;
+  color: rgba(248, 244, 238, 0.82);
+}
+
+.stylist-intro__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.stylist-intro__steps li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgba(227, 195, 160, 0.28);
+  color: var(--paper);
+  animation: rise-in 0.8s var(--ease) both;
+}
+
+.stylist-intro__steps li:nth-child(2) {
+  animation-delay: 0.1s;
+}
+
+.stylist-intro__steps li:nth-child(3) {
+  animation-delay: 0.2s;
+}
+
+.stylist-intro__steps span {
+  font-family: var(--font-serif);
+  font-size: 1.4rem;
+  color: var(--accent-light);
+}
+
+/* ---------- Layout ---------- */
+.stylist-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+.stylist-form {
+  position: sticky;
+  top: 1.25rem;
+  display: grid;
+  gap: 1.25rem;
+}
+
+.stylist-form__title {
+  font-size: 1.5rem;
+  color: var(--chocolate);
+}
+
+.stylist-muted {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.stylist-privacy {
+  margin-top: -0.5rem;
+  font-size: 0.82rem;
+}
+
+.stylist-off {
+  border-color: var(--accent);
+  background: var(--blush);
+}
+
+/* ---------- Choice chips ---------- */
+.stylist-choices,
+.stylist-budget {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.stylist-choices__legend {
+  margin-bottom: 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--chocolate);
+}
+
+.stylist-choices__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.stylist-choice {
+  position: relative;
+  cursor: pointer;
+}
+
+.stylist-choice input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  cursor: pointer;
+}
+
+.stylist-choice span {
+  display: inline-block;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--line-strong);
+  background: var(--white);
+  font-size: 0.9rem;
+  color: var(--ink);
+  transition: background 0.25s var(--ease), color 0.25s var(--ease), border-color 0.25s var(--ease), transform 0.25s var(--ease);
+}
+
+.stylist-choice:hover span {
+  border-color: var(--brand);
+  transform: translateY(-1px);
+}
+
+.stylist-choice input:focus-visible + span {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.stylist-choice.is-selected span {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--paper);
+}
+
+.stylist-choices.is-invalid .stylist-choice span {
+  border-color: var(--danger);
+}
+
+.stylist-budget__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.stylist-budget .field,
+.stylist-more .field {
+  margin: 0;
+}
+
+/* ---------- Optional preferences ---------- */
+.stylist-more {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 0.85rem 0;
+}
+
+.stylist-more summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--brand);
+}
+
+.stylist-more__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+
+.stylist-more__wide {
+  grid-column: 1 / -1;
+}
+
+.stylist-more .field__hint {
+  text-align: right;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.stylist-submit {
+  padding-top: 0.95rem;
+  padding-bottom: 0.95rem;
+}
+
+/* ---------- Results ---------- */
+.stylist-results {
+  display: grid;
+  gap: 1.5rem;
+  scroll-margin-top: 1rem;
+  min-width: 0;
+}
+
+.stylist-placeholder,
+.stylist-empty {
+  padding: clamp(2rem, 5vw, 3.5rem);
+  border: 1px dashed var(--line-strong);
+  text-align: center;
+  background: var(--paper-2);
+}
+
+.stylist-placeholder h2,
+.stylist-empty h2 {
+  font-size: 1.5rem;
+  color: var(--chocolate);
+  margin-bottom: 0.4rem;
+}
+
+.stylist-placeholder p,
+.stylist-empty > p {
+  color: var(--muted);
+  max-width: 48ch;
+  margin: 0 auto;
+}
+
+.stylist-placeholder__mark {
+  display: inline-block;
+  font-size: 2.2rem;
+  color: var(--accent-text);
+  margin-bottom: 0.5rem;
+  animation: stylist-spin 12s linear infinite;
+}
+
+@keyframes stylist-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.stylist-loading {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.stylist-loading__text {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.stylist-loading__dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: stylist-pulse 1.2s ease-in-out infinite;
+  flex: none;
+}
+
+@keyframes stylist-pulse {
+  50% {
+    transform: scale(1.6);
+    opacity: 0.4;
+  }
+}
+
+.outfit-card--skeleton {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.outfit-skeleton-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 1rem;
+}
+
+.outfit-skeleton-row .skeleton {
+  aspect-ratio: 3 / 4;
+}
+
+.stylist-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.stylist-summary__text {
+  font-size: 1.1rem;
+  color: var(--ink);
+  margin: 0.4rem 0;
+  max-width: 70ch;
+}
+
+.stylist-summary__budget {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* ---------- Outfit card ---------- */
+.outfit-card {
+  background: var(--white);
+  border: 1px solid var(--beige);
+  padding: clamp(1.25rem, 3vw, 1.9rem);
+  transition: box-shadow 0.35s var(--ease), border-color 0.35s var(--ease);
+}
+
+.outfit-card:hover {
+  box-shadow: var(--shadow-soft);
+  border-color: var(--beige-deep);
+}
+
+.outfit-card__label {
+  display: inline-block;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.outfit-card__label--best {
+  background: var(--brand);
+  color: var(--paper);
+}
+
+.outfit-card__label--budget-friendly,
+.outfit-card__label--budget {
+  background: var(--beige-panel);
+}
+
+.outfit-card__title {
+  margin: 0.6rem 0 0.4rem;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: clamp(1.45rem, 2.6vw, 1.9rem);
+  color: var(--chocolate);
+}
+
+.outfit-card__explanation {
+  color: var(--muted);
+  max-width: 70ch;
+}
+
+.outfit-card__items {
+  list-style: none;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.outfit-item {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.outfit-item__media {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: var(--paper-2);
+  color: var(--taupe);
+}
+
+.outfit-item__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.6s var(--ease);
+}
+
+.outfit-item__media:hover img {
+  transform: scale(1.05);
+}
+
+.outfit-item__category {
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.outfit-item__name {
+  margin: 0.15rem 0 0.25rem;
+  font-size: 1.05rem;
+}
+
+.outfit-item__name a {
+  color: var(--chocolate);
+  text-decoration: none;
+}
+
+.outfit-item__name a:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.outfit-item__price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.outfit-item__price .stock-dot {
+  font-weight: 500;
+}
+
+.outfit-item__reason {
+  margin: 0.45rem 0 0;
+  color: var(--ink);
+  font-size: 0.93rem;
+}
+
+.outfit-item__buy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  align-items: center;
+}
+
+.outfit-item__select select {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line-strong);
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  min-height: 2.4rem;
+}
+
+.outfit-item__buy .btn {
+  min-height: 2.4rem;
+}
+
+.outfit-item__added {
+  margin-top: 0.5rem;
+  color: var(--success);
+  font-weight: 600;
+  font-size: 0.9rem;
+  animation: rise-in 0.4s var(--ease) both;
+}
+
+.outfit-item__note {
+  margin-top: 0.6rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.outfit-card__totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2rem;
+  align-items: baseline;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line-strong);
+}
+
+.outfit-card__totals div {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.outfit-card__totals span {
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.outfit-card__totals strong {
+  font-size: 1.25rem;
+  color: var(--chocolate);
+}
+
+.outfit-card__hint {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.stylist-again {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem 1.25rem;
+  margin-top: 0.5rem;
+}
+
+/* ---------- No match: closest alternatives ---------- */
+.stylist-empty__sub {
+  margin: 1.75rem 0 0.9rem;
+  font-size: 1rem;
+  color: var(--chocolate);
+}
+
+.stylist-alts {
+  list-style: none;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 1rem;
+  text-align: left;
+}
+
+.stylist-alt {
+  display: grid;
+  gap: 0.35rem;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.stylist-alt img {
+  aspect-ratio: 3 / 4;
+  width: 100%;
+  object-fit: cover;
+  background: var(--paper);
+}
+
+.stylist-alt__name {
+  font-weight: 600;
+}
+
+.stylist-alt__price em {
+  display: block;
+  font-style: normal;
+  font-size: 0.82rem;
+  color: var(--danger);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1000px) {
+  .stylist-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .stylist-form {
+    position: static;
+  }
+
+  .stylist-intro__inner {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .stylist-cta__inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .stylist-more__grid,
+  .stylist-budget__row {
+    grid-template-columns: 1fr;
+  }
+
+  .stylist-form.panel {
+    padding: 1.25rem;
+  }
+
+  .outfit-item {
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 0.85rem;
+  }
+
+  .outfit-item__buy select {
+    flex: 1 1 auto;
+  }
+
+  .outfit-item__buy .btn {
+    flex: 1 1 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stylist-placeholder__mark,
+  .stylist-loading__dot {
+    animation: none;
+  }
+}

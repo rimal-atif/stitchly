@@ -21,6 +21,9 @@ export const CART_ACTIONS = [
   'cart_add_product', 'cart_size', 'cart_color', 'cart_qty', 'cart_pick', 'cart_confirm', 'cart_cancel', 'cart_continue',
   'cart_remove', 'cart_inc', 'cart_dec', 'cart_view',
 ];
+// Order tracking / cancellation / changes (Milestone 3). Values: a card version, an index into what the server
+// showed, a change type, or a typed value (size, colour, quantity, phone, city) — never an order id or a customer.
+export const ORDER_ACTIONS = ['order_view', 'order_pick', 'order_confirm', 'order_cancel_action', 'order_change', 'order_value', 'order_pick_item'];
 
 export const SUPPORT_LIMITS = {
   text: 1000, // characters in one customer message

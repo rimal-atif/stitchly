@@ -7,6 +7,7 @@ import { SITE } from '../../config/site.js';
 import Price from './Price.jsx';
 import AssistantCheckout from './AssistantCheckout.jsx';
 import AssistantCart from './AssistantCart.jsx';
+import AssistantOrderAction from './AssistantOrderAction.jsx';
 
 /*
  * "Ask Stitchly" — the website support chat (one floating panel; the Chatwoot bubble stays separate).
@@ -131,9 +132,9 @@ function AssistantProduct({ product, onOpen, onOrder, onAdd, busy }) {
   );
 }
 
-function AssistantOrder({ order, onOpen }) {
+function AssistantOrder({ order, onOpen, onView, busy }) {
   return (
-    <li className="assistant-order">
+    <li className={`assistant-order ${order.lines ? 'assistant-order--detail' : ''}`}>
       <div className="assistant-order__top">
         <span className="assistant-order__number">{order.orderNumber}</span>
         <span className={`assistant-order__status assistant-order__status--${STATUS_CLASS[order.status] || 'wait'}`}>{order.status}</span>
@@ -141,7 +142,26 @@ function AssistantOrder({ order, onOpen }) {
       <p className="assistant-order__meta">
         Placed {fmtDate(order.placedAt)} · {order.itemCount} item{order.itemCount === 1 ? '' : 's'} · {order.totalText}
       </p>
-      {order.items?.length > 0 && (
+      {order.lines?.length > 0 && (
+        <ul className="assistant-order__lines">
+          {order.lines.map((l, i) => (
+            <li key={i}>
+              {l.image ? <img src={imageUrl(l.image)} alt="" loading="lazy" /> : <span className="assistant-order__noimg" />}
+              <span>
+                <strong>{l.name}</strong>
+                <small>{[l.size && `Size ${l.size}`, l.color, `Qty ${l.quantity}`].filter(Boolean).join(' · ')} · Rs {Number(l.lineTotal).toLocaleString('en-PK')}</small>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {order.lines && (
+        <p className="assistant-order__meta">
+          {order.paymentMethod} · Delivery {order.deliveryCharges ? `Rs ${Number(order.deliveryCharges).toLocaleString('en-PK')}` : 'free'}
+          {order.delivery ? ` · To ${[order.delivery.street, order.delivery.city].filter(Boolean).join(', ')}${order.delivery.phone ? ` (${order.delivery.phone})` : ''}` : ''}
+        </p>
+      )}
+      {!order.lines && order.items?.length > 0 && (
         <p className="assistant-order__items">
           {order.items.join(', ')}
           {order.itemCount > order.items.length ? '…' : ''}
@@ -150,9 +170,16 @@ function AssistantOrder({ order, onOpen }) {
       {(order.courier || order.trackingNumber) && (
         <p className="assistant-order__meta">{[order.courier, order.trackingNumber && `Tracking ${order.trackingNumber}`].filter(Boolean).join(' · ')}</p>
       )}
-      <Link to="/my-orders" className="assistant-order__link" onClick={onOpen}>
-        View in My Orders
-      </Link>
+      <div className="assistant-order__links">
+        {onView && (
+          <button type="button" className="assistant-order__link" disabled={busy} onClick={onView}>
+            View details
+          </button>
+        )}
+        <Link to="/my-orders" className="assistant-order__link" onClick={onOpen}>
+          View in My Orders
+        </Link>
+      </div>
     </li>
   );
 }
@@ -312,6 +339,7 @@ function BoutiqueAssistant() {
       handoverQueued: data.handoverQueued,
       checkout: data.checkout,
       cartAction: data.cartAction,
+      orderAction: data.orderAction,
       messages: mergeMessages(old?.messages, data.messages),
     }));
     // The assistant changed the real cart: the website's bag reloads it from the server at once
@@ -444,6 +472,10 @@ function BoutiqueAssistant() {
   const cartActive = (m) =>
     !humanMode && !outgoing && m.seq === lastCartSeq && (m.cart.step === 'cart' || m.cart.version == null || session?.cartAction?.version === m.cart.version);
 
+  // Order cancel/change cards: live only while they are the open action on the server (same version)
+  const lastOrderSeq = [...messages].reverse().find((m) => m.orderAction)?.seq;
+  const orderActive = (m) => !humanMode && !outgoing && m.seq === lastOrderSeq && session?.orderAction?.version === m.orderAction.version;
+
   return (
     <div className={`assistant ${open ? 'assistant--open' : ''}`}>
       {open && (
@@ -563,6 +595,9 @@ function BoutiqueAssistant() {
                       onLogin={rememberCarry}
                     />
                   )}
+                  {m.orderAction && m.orderAction.step !== 'done' && m.orderAction.step !== 'closed' && m.orderAction.step !== 'hint' && (
+                    <AssistantOrderAction card={m.orderAction} active={orderActive(m)} busy={send.isPending} act={act} />
+                  )}
                   {m.loginRequired && !user && m.checkout?.step !== 'login' && m.cart?.step !== 'login' && (
                     <Link to="/login" className="assistant-msg__login" onClick={closeOnMobile}>
                       Log in to check your orders
@@ -584,8 +619,14 @@ function BoutiqueAssistant() {
                   )}
                   {m.orders?.length > 0 && (
                     <ul className="assistant-orders">
-                      {m.orders.map((o) => (
-                        <AssistantOrder key={o.orderNumber} order={o} onOpen={closeOnMobile} />
+                      {m.orders.map((o, i) => (
+                        <AssistantOrder
+                          key={o.orderNumber}
+                          order={o}
+                          onOpen={closeOnMobile}
+                          busy={send.isPending}
+                          onView={m.orderList && !o.lines && !humanMode ? () => act('order_view', `${m.orderList}:${i}`, `Show order ${o.orderNumber}`) : undefined}
+                        />
                       ))}
                     </ul>
                   )}

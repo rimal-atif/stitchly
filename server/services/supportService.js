@@ -12,8 +12,9 @@ import { answerOrderQuestion, isOrderQuestion, isPolicyQuestion, orderContextFor
 import * as chatwoot from './chatwootService.js';
 import { checkoutReminder, endDraftForHandover, handleCheckoutTurn, hasActiveCheckout, isPlaceOrderRequest } from './supportCheckoutService.js';
 import { endCartActionForHandover, handleCartTurn, hasOpenCartAction } from './supportCartService.js';
+import { detectOrderIntent, endOrderActionForHandover, handleOrderTurn, hasOpenOrderAction } from './supportOrderActionService.js';
 import { detectLanguage, normalize, replyLanguage, say } from './supportLanguage.js';
-import { CART_ACTIONS, CHECKOUT_ACTIONS } from '../config/support.js';
+import { CART_ACTIONS, CHECKOUT_ACTIONS, ORDER_ACTIONS } from '../config/support.js';
 import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD } from '../config/orders.js';
 
 /*
@@ -63,7 +64,10 @@ export const validateMessageInput = (body) => {
   if (body.action !== undefined && body.action !== null) {
     const a = body.action;
     const value = typeof a?.value === 'string' || typeof a?.value === 'number' ? String(a.value).slice(0, 40) : '';
-    if (typeof a !== 'object' || (!CHECKOUT_ACTIONS.includes(a.type) && !CART_ACTIONS.includes(a.type))) errors.action = 'action is not valid';
+    if (typeof a !== 'object' || (!CHECKOUT_ACTIONS.includes(a.type) && !CART_ACTIONS.includes(a.type) && !ORDER_ACTIONS.includes(a.type))) errors.action = 'action is not valid';
+    else if (a.type === 'order_view' && !/^\d{1,6}:\d{1,2}$/.test(value)) errors.action = 'action is not valid';
+    else if (['order_confirm', 'order_cancel_action', 'order_pick', 'order_pick_item'].includes(a.type) && !/^\d{1,6}$/.test(value)) errors.action = 'action is not valid';
+    else if (a.type === 'order_change' && !['address', 'phone', 'size', 'color', 'quantity', 'remove_item'].includes(value)) errors.action = 'action is not valid';
     else if (['order_product', 'cart_add_product'].includes(a.type) && !mongoose.isValidObjectId(value)) errors.action = 'action is not valid';
     else if (['cart_remove', 'cart_inc', 'cart_dec'].includes(a.type) && !/^\d{1,6}:\d{1,3}$/.test(value)) errors.action = 'action is not valid';
     else if (['cart_confirm', 'cart_qty', 'cart_pick'].includes(a.type) && !/^\d{1,6}$/.test(value)) errors.action = 'action is not valid';
@@ -146,6 +150,9 @@ const toView = (m) => ({
   ...(m.checkout ? { checkout: m.checkout } : {}),
   ...(m.cart ? { cart: m.cart } : {}),
   ...(m.cartChanged ? { cartChanged: true } : {}),
+  ...(m.orderAction ? { orderAction: m.orderAction } : {}),
+  ...(m.orderList ? { orderList: m.orderList } : {}),
+  ...(m.orderChanged ? { orderChanged: true } : {}),
 });
 
 // The ordering draft as the browser may see it: which summary is current (buttons on older ones are disabled)
@@ -163,6 +170,7 @@ export const sessionView = async (session, after = 0) => {
     handoverQueued: Boolean(fresh.handover?.pending) || undefined,
     checkout: checkoutView(fresh.checkout),
     cartAction: hasOpenCartAction(fresh) ? { version: fresh.cartAction.version } : undefined,
+    orderAction: hasOpenOrderAction(fresh) ? { version: fresh.orderAction.version } : undefined,
     messages: messages.map(toView),
   };
 };
@@ -234,6 +242,23 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
   // English is parsed as typed; Roman Urdu / Urdu through English keywords
   const norm = detectLanguage(text) === 'en' ? text : normalize(text);
   const type = input.action?.type || '';
+  const isOrderAction = ORDER_ACTIONS.includes(type); // (not 'order_product': that is the Milestone 1 "Order this" button)
+
+  // Orders (Milestone 3): tracking, cancellation and changes of the customer's OWN orders. Not while a chat order
+  // (Milestone 1) is being collected — there "cancel it" means that draft — unless an order number is named.
+  const checkoutBusy = hasActiveCheckout(session) && session.focus !== 'order';
+  // ("Order number STL-… ka status?" starts with "order" but asks about an existing order)
+  const aboutExisting = /\bSTL?-[A-Z0-9-]{3,20}\b/i.test(text) || /\b(?:status|where|when|track\w*|cancel\w*|dispatched|arrived|previous|latest)\b/i.test(norm)
+    || ['modify', 'cancel'].includes(detectOrderIntent(norm, text)?.intent);
+  if (!isPlaceOrderRequest(norm) || isOrderAction || aboutExisting) {
+    if (isOrderAction || !checkoutBusy || /\bSTL-\d{6}-[A-Z0-9]{5}\b/i.test(text)) {
+      const orderReply = await handleOrderTurn({
+        session, user, norm, raw: text, lang, action: isOrderAction ? input.action : null,
+        otherPending: hasOpenCartAction(session) || hasActiveCheckout(session),
+      });
+      if (orderReply) return orderReply.handoverOffered && !canHandover ? { ...orderReply, handoverOffered: false } : orderReply;
+    }
+  }
 
   // Cart (Milestone 2) — the customer's real cart. Unless they asked to place an order, or the order being
   // collected asked the last question, a cart request or an open cart question is answered first.
@@ -288,6 +313,10 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
   const result = await answerQuestion({ message: text, history, ...(input.productId ? { productId: input.productId } : {}) }, { beforeProvider, lang, normalized: norm === text ? undefined : norm, normalizer: (t) => (detectLanguage(t) === 'en' ? t : normalize(t)), ...(provider ? { provider, aiEnabled: true } : {}) });
   // Gemini may recognise a cart request the rules did not ("cart ko update kar dein, black wala nahi chahiye").
   // It only names the intent and one of the products it was shown; the cart service checks everything again.
+  if (result.intent && !type && ['track_order', 'cancel_order', 'modify_order'].includes(result.intent.intent)) {
+    const orderReply = await handleOrderTurn({ session, user, norm, raw: text, lang, aiIntent: result.intent, otherPending: true });
+    if (orderReply) return orderReply.handoverOffered && !canHandover ? { ...orderReply, handoverOffered: false } : orderReply;
+  }
   if (result.intent && !type) {
     const cart = await handleCartTurn({ session, user, norm, lang, pageProductId: input.productId, aiIntent: result.intent, checkoutActive, outfitProvider, beforeProvider });
     if (cart) return cart;
@@ -322,6 +351,15 @@ const contactFor = async (session) => {
   return { name: v.name || 'Website visitor', email: v.email || '', user: null, label: `${v.name || 'Website visitor'}${v.email ? ` (${v.email})` : ''} — guest, not logged in` };
 };
 
+// An order cancellation/change the customer was asked to confirm when they asked for a person (never applied)
+const orderRequest = (session) => {
+  const a = session.orderAction;
+  if (!a || a.endedReason !== 'handover') return '';
+  return a.kind === 'cancel'
+    ? `Unfinished request in the chat (NOT applied): cancel order ${a.orderNumber}.`
+    : `Unfinished request in the chat (NOT applied): change order ${a.orderNumber || ''}${a.change?.type ? ` — ${a.change.type}` : ''}${a.preview?.totalAfter !== undefined && a.preview.difference ? `, new total would be Rs ${a.preview.totalAfter}` : ''}.`;
+};
+
 const transcriptNote = async (session, contact) => {
   const msgs = await SupportMessage.find({ session: session._id, role: { $in: ['customer', 'ai'] } }).sort({ seq: -1 }).limit(SUPPORT_LIMITS.transcript).lean();
   const lines = msgs.reverse().map((m) => {
@@ -343,6 +381,7 @@ const transcriptNote = async (session, contact) => {
     session.handover?.reason ? `Reason given: ${session.handover.reason}` : '',
     orders ? `Recent orders on this account:\n${orders}` : '',
     draft,
+    orderRequest(session),
     '',
     `Conversation with the AI assistant (oldest first${msgs.length === SUPPORT_LIMITS.transcript ? `, last ${SUPPORT_LIMITS.transcript} messages` : ''}):`,
     ...lines,
@@ -518,6 +557,9 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
       ...(reply.checkout ? { checkout: reply.checkout } : {}),
       ...(reply.cart ? { cart: reply.cart } : {}),
       ...(reply.cartChanged ? { cartChanged: true } : {}),
+      ...(reply.orderAction ? { orderAction: reply.orderAction } : {}),
+      ...(reply.orderList ? { orderList: reply.orderList } : {}),
+      ...(reply.orderChanged ? { orderChanged: true } : {}),
     });
   }
   return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
@@ -553,6 +595,7 @@ export const requestHandover = async ({ token, user, body }) => {
   if (!moved) return withToken(); // already with the team: nothing new is created
   await endDraftForHandover(session); // an unfinished chat order is never placed later by itself
   await endCartActionForHandover(session); // nor is an unanswered cart confirmation applied later
+  await endOrderActionForHandover(session); // nor an order cancellation / change
 
   await addMessage(session, { role: 'system', text: 'Connecting you with the Stitchly team. A person will reply here — you can keep typing your question.' });
   await touch(session);

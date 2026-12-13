@@ -18,7 +18,7 @@
 
 const URDU_SCRIPT = /[؀-ۿ]/;
 // Words that are (almost) never English. One strong word, or two weaker ones, means Roman Urdu.
-const STRONG = /\b(mujhe|mjhe|mujhy|muje|mjhy|krdo|kardo|kr\s?do|kar\s?do|karo|kro|krna|karna|kardein|kar\s?dein|chahiye|chaheye|chahye|chaiye|chahie|chahiyay|nahi|nhi|nahin|nae|haan|han\s?ji|jee|ji\s?haan|theek|thik|acha|accha|achha|dikhao|dikha\s?do|batao|btao|bata\s?do|kitna|kitne|kitni|hazar|hazaar|hzar|daal|dal\s?do|hata|hatao|htado|rehne|rehny|rehnay|rehn[ae]?\s?do|pasand|wala|wali|waly|walay|mera|meri|mere|mra|iski|iska|isko|isay|aur|koi|sasta|sasti|saste|mehnga|mehenga|abhi|sirf|rakhna|rakho|bana\s?do|bna\s?do|banao|kapr[ae]y?|jora|joda|shadi|shaadi|kya|kyun|kaise|kahan|lekin|bhi|wapis|nikal|hatado|barha|barhao|ghata|zyada|kam\s?kar|hain|hai\b|tha\b|thi\b|hoon|hun\b|aap|ap\s?ka|apka|shukriya|dusra|doosra|dusri|pehla|pehli|teesra|aakhri)\b/i;
+const STRONG = /\b(mujhe|mjhe|mujhy|muje|mjhy|krdo|kardo|kr\s?do|kar\s?do|karo|kro|krna|karna|kardein|kar\s?dein|chahiye|chaheye|chahye|chaiye|chahie|chahiyay|nahi|nhi|nahin|nae|haan|han\s?ji|jee|ji\s?haan|theek|thik|acha|accha|achha|dikhao|dikha\s?do|batao|btao|bata\s?do|kitna|kitne|kitni|hazar|hazaar|hzar|daal|dal\s?do|hata|hatao|htado|rehne|rehny|rehnay|rehn[ae]?\s?do|pasand|wala|wali|waly|walay|mera|meri|mere|mra|iski|iska|isko|isay|aur|koi|sasta|sasti|saste|mehnga|mehenga|abhi|sirf|rakhna|rakho|bana\s?do|bna\s?do|banao|kapr[ae]y?|jora|joda|shadi|shaadi|kya|kyun|kaise|kahan|lekin|bhi|wapis|nikal|hatado|barha|barhao|ghata|zyada|kam\s?kar|hain|hai\b|tha\b|thi\b|hoon|hun\b|aap|ap\s?ka|apka|shukriya|dusra|doosra|dusri|pehla|pehli|teesra|aakhri|kahan|kahaan|kidhar|kab|pohancha|pohncha|pahuncha|pohanch|pichla|pichle|pichli|krwana|karwana|krwani|karwani|rok)\b/i;
 
 export const detectLanguage = (text = '') => {
   if (URDU_SCRIPT.test(text)) return 'ur';
@@ -43,9 +43,10 @@ const COUNT_NOUN = String.raw`(?:pieces?|pcs|piece|suits?|dresses?|items?|kurt[a
 
 const RULES = [
   // Urdu script — the most common words
+  [/کہاں|کدھر/g, ' where '], // before ہاں (yes), which is part of کہاں
   [/ہاں|جی ہاں/g, ' yes '], [/نہیں|نہی/g, ' no '], [/کارٹ|ٹوکری/g, ' cart '], [/شامل|ڈال/g, ' add '], [/ہٹا|نکال/g, ' remove '],
   [/دکھاؤ|دکھائیں|دکھا/g, ' show '], [/کتنا|کتنے|کتنی/g, ' how much '], [/ہزار/g, ' thousand '], [/آرڈر/g, ' order '], [/سائز/g, ' size '],
-  [/مجھے/g, ' i '], [/چاہیے|چاہئے/g, ' want '], [/یہ/g, ' this '], [/شادی/g, ' wedding '], [/سستا|سستی/g, ' cheaper '],
+  [/مجھے/g, ' i '], [/کب/g, ' when '], [/منسوخ|کینسل/g, ' cancel '], [/پتہ|ایڈریس/g, ' address '], [/میرا|میری|میرے/g, ' my '], [/حالت|اسٹیٹس/g, ' status '], [/چاہیے|چاہئے/g, ' want '], [/یہ/g, ' this '], [/شادی/g, ' wedding '], [/سستا|سستی/g, ' cheaper '],
 
   // budgets: "15 hazar sy kam", "20 hazar ke andar", "10k tak" → "under 15 thousand"
   [/(\d[\d,]*(?:\.\d+)?)\s*(k\b|hazar|hazaar|hzar|thousand|lakh|lac)?\s*(?:rs|rupay|rupees?|rupy)?\s*(?:se|sy|say|sey)\s*(?:kam|neechay|neeche|nichy|kum)\b/gi, (m, n, u) => ` under ${n} ${unit(u)} `],
@@ -55,6 +56,15 @@ const RULES = [
 
   [/\b(?:ghata|ghatao|ghata\s?do|kam\s+(?:kar|kr|karo|kro|krdo|kardo))\b/gi, ' decrease '],
   [/\b(?:cart|bag|tokri|basket)\s+(?:mein|me|main|mai|mn)\b/gi, (m) => `${m.split(/\s+/)[0]} in`],
+  // order tracking / cancellation / changes (Milestone 3)
+  [/\b(?:kahan|kahaan|kidhar|kidr)\b/gi, ' where '], [/\bkab\b/gi, ' when '],
+  [/\b(?:pohancha|pohncha|pahuncha|pohanch\w*|pahunch\w*|puhancha)\b/gi, ' arrived '],
+  [/\bdeliver\s+(?:hoga|hogi|ho\s+ga|ho\s+jayega|hoga\?)/gi, ' will deliver '],
+  [/\b(?:dispatch|ship)\s+(?:hua|huwa|ho\s+gaya|hogaya|ho\s+gya|kiya|kia)\b/gi, ' dispatched '],
+  [/\b(?:pichla|pichle|pichli|pichlay|purana|purane)\b/gi, ' previous '],
+  [/\b(?:rok|roko|rok\s?do|rokdo|rok\s?dein)\b/gi, ' cancel '],
+  [/\b(?:krwana|karwana|krwani|karwani|krwa|karwa|krwao|karwao)\b/gi, ' '],
+  [/\bconfirm\s+(?:kar|kr)\w*/gi, ' confirm '],
   // ordering phrases (Milestone 1 checkout): "ye order kar do", "order karna hai"
   [/\border\s+(?:karna|krna|karni|krni|dena|deni)\s+(?:hai|he|h|hy|chahti|chahta)\b/gi, ' want to order '],
   [/\border\s+(?:kar|kr)\s?(?:do|dein|den|dijiye)\b|\border\s+(?:krdo|kardo|kardein|karwa\s?do|krwa\s?do|place\s+kr\w*)\b/gi, ' order it '],
@@ -106,7 +116,7 @@ const RULES = [
   [/\b(?:delivery\s+charges?|delivery\s+fee|shipping\s+charges?)\b/gi, ' delivery charges '],
   [/\b(?:size)\s+(?:ka|ki|ke)\b/gi, ' size '],
   [/\b(?:kya\s+kya|kya)\b/gi, ' what '],
-  [/\b(?:ka|ki|ke|ko|se|sy|say|par|pe|tou|bhi|hai|hain|hy|ho|hon|raha|rahi|rahe|ban|liye|lye|wa|gaya|gayi)\b/gi, ' '],
+  [/\b(?:ka|ki|ke|ko|se|sy|say|par|pe|tou|bhi|hai|hain|hy|ho|hon|raha|rahi|rahe|ban|liye|lye|wa|gaya|gayi|hua|huwa)\b/gi, ' '],
 ];
 function unit(u) {
   if (!u) return '';
@@ -276,6 +286,92 @@ const MESSAGES = {
   delivery: {
     en: ({ fee, freeAbove }) => `Delivery is ${fmt(fee)} per order${freeAbove ? `, and free on orders of ${fmt(freeAbove)} or more` : ''}. Payment is Cash on Delivery.`,
     roman_ur: ({ fee, freeAbove }) => `Delivery charges ${fmt(fee)} per order hain${freeAbove ? `, aur ${fmt(freeAbove)} ya us se zyada ke order par delivery free hai` : ''}. Payment Cash on Delivery hai.`,
+  },
+  // ---- orders (Milestone 3) ----
+  orderLogin: {
+    en: () => 'I can check and change your orders once you are logged in — order details are only shown to the account that placed them. Please log in, then ask me again.',
+    roman_ur: () => 'Orders dekhne ya change karne ke liye pehle login kar lein — order details sirf usi account ko dikhayi jati hain jis ne order kiya. Login kar ke dobara poochein.',
+  },
+  orderNotFound: {
+    en: ({ number }) => `I couldn't find order ${number} on your account. Please check the number.`,
+    roman_ur: ({ number }) => `Aap ke account par order ${number} nahi mila. Number dobara check kar lein.`,
+  },
+  noOrders: { en: () => 'You don\'t have any orders on this account yet.', roman_ur: () => 'Is account par abhi koi order nahi hai.' },
+  noOpenOrders: {
+    en: () => 'You have no order that is still in progress — your orders are already delivered or cancelled.',
+    roman_ur: () => 'Aap ka koi order abhi process mein nahi hai — orders deliver ya cancel ho chuke hain.',
+  },
+  whichOrder: { en: () => 'Which order do you mean? Tap one:', roman_ur: () => 'Kaunsa order? Ek select kar dein:' },
+  cancelAsk: {
+    en: ({ number }) => `You are asking to cancel order ${number}. Nothing has been cancelled yet — do you confirm the cancellation?`,
+    roman_ur: ({ number }) => `Aap order ${number} cancel karne ki request kar rahe hain. Abhi kuch cancel nahi hua — kya aap confirm karte hain?`,
+  },
+  cancelClarify: {
+    en: ({ number }) => `Just to be sure: should I cancel order ${number}? Please tap "Yes, cancel order" or "Keep my order".`,
+    roman_ur: ({ number }) => `Sirf confirm karne ke liye: kya order ${number} cancel karna hai? "Yes, cancel order" ya "Keep my order" dabayein.`,
+  },
+  cancelDone: {
+    en: ({ number }) => `Your order ${number} has been cancelled. Nothing will be delivered or charged, and you'll receive a confirmation email.`,
+    roman_ur: ({ number }) => `Aap ka order ${number} cancel ho gaya hai. Na kuch deliver hoga na koi charge — confirmation email aa jayegi.`,
+  },
+  cancelAlready: { en: ({ number }) => `Order ${number} is already cancelled — nothing else was changed.`, roman_ur: ({ number }) => `Order ${number} pehle hi cancel ho chuka hai — kuch aur change nahi kiya.` },
+  cancelKept: { en: ({ number }) => `No problem — order ${number} has NOT been cancelled.`, roman_ur: ({ number }) => `Theek hai — order ${number} cancel NAHI kiya.` },
+  cancelNegated: { en: () => 'Okay — I won\'t cancel anything.', roman_ur: () => 'Theek hai — main kuch cancel nahi kar rahi.' },
+  notCancellable: {
+    en: ({ number, reason }) => ({
+      shipped: `Order ${number} has already been shipped, so it can't be cancelled here.`,
+      delivered: `Order ${number} has already been delivered, so it can't be cancelled.`,
+      preparing: `Order ${number} is already being prepared, so it can't be cancelled automatically.`,
+      payment: `Order ${number} can't be cancelled automatically because of its payment status.`,
+    }[reason] || `Order ${number} can't be cancelled automatically.`) + ' Our team can look at it for you — tap "Talk to our team".',
+    roman_ur: ({ number, reason }) => ({
+      shipped: `Order ${number} ship ho chuka hai, is liye yahan se cancel nahi ho sakta.`,
+      delivered: `Order ${number} deliver ho chuka hai, is liye cancel nahi ho sakta.`,
+      preparing: `Order ${number} tayyar ho raha hai, is liye automatically cancel nahi ho sakta.`,
+      payment: `Order ${number} payment status ki wajah se automatically cancel nahi ho sakta.`,
+    }[reason] || `Order ${number} automatically cancel nahi ho sakta.`) + ' Hamari team help kar sakti hai — "Talk to our team" dabayein.',
+  },
+  notModifiable: {
+    en: ({ number, status, what }) => `Order ${number} is ${status}, so its ${what} can't be changed automatically. Our team can help — tap "Talk to our team".`,
+    roman_ur: ({ number, status, what }) => `Order ${number} ${status} hai, is liye ${what} automatically change nahi ho sakta. Hamari team help kar sakti hai — "Talk to our team" dabayein.`,
+  },
+  askStreet: {
+    en: ({ number }) => `Sure — please type the new delivery address for order ${number} (house, street and area).`,
+    roman_ur: ({ number }) => `Zaroor — order ${number} ka naya delivery address likh dein (ghar, gali aur area).`,
+  },
+  askCity: { en: ({ city }) => `Which city?${city ? ` Tap "${city}" if it stays the same.` : ''}`, roman_ur: ({ city }) => `City kaunsi hai?${city ? ` Same ho to "${city}" dabayein.` : ''}` },
+  askPhone: {
+    en: ({ number }) => `Please type the new contact number for order ${number} (e.g. 0300 1234567).`,
+    roman_ur: ({ number }) => `Order ${number} ke liye naya contact number likh dein (jaise 0300 1234567).`,
+  },
+  askItem: { en: () => 'Which item of the order do you want to change? Tap one:', roman_ur: () => 'Order ka kaunsa item change karna hai? Ek select kar dein:' },
+  askOrderSize: { en: ({ name, sizes }) => `Which size should ${name} be? Available: ${sizes.join(', ')}.`, roman_ur: ({ name, sizes }) => `${name} ka kaunsa size karna hai? Available: ${sizes.join(', ')}.` },
+  askOrderColor: { en: ({ name, colors }) => `Which colour should ${name} be? Available: ${colors.join(', ')}.`, roman_ur: ({ name, colors }) => `${name} ka kaunsa colour karna hai? Available: ${colors.join(', ')}.` },
+  askOrderQty: { en: ({ name }) => `How many of ${name} would you like in the order?`, roman_ur: ({ name }) => `Order mein ${name} kitne chahiye?` },
+  askWhatChange: {
+    en: ({ number }) => `What would you like to change in order ${number}? You can change the delivery address or contact number${'{items}'}.`,
+    roman_ur: ({ number }) => `Order ${number} mein kya change karna hai? Delivery address ya contact number${'{items}'} change ho sakta hai.`,
+  },
+  modifyAsk: {
+    en: ({ number, diff }) => `Here is the change for order ${number}. Nothing has been changed yet — please confirm.${diff}`,
+    roman_ur: ({ number, diff }) => `Order ${number} ki ye change hai. Abhi kuch change nahi hua — confirm kar dein.${diff}`,
+  },
+  modifyDone: {
+    en: ({ number, total }) => `Done — order ${number} has been updated. The total to pay on delivery is ${fmt(total)}.`,
+    roman_ur: ({ number, total }) => `Ho gaya — order ${number} update ho gaya. Delivery par pay karne ka total ${fmt(total)} hai.`,
+  },
+  modifyKept: { en: ({ number }) => `No problem — order ${number} has not been changed.`, roman_ur: ({ number }) => `Theek hai — order ${number} mein kuch change nahi kiya.` },
+  modifyChanged: {
+    en: () => 'This order changed since you saw the summary (for example its status, stock or price), so nothing was applied. Here is the current order.',
+    roman_ur: () => 'Summary dikhane ke baad order mein kuch change hua (status, stock ya price), is liye kuch apply nahi kiya. Ye current order hai.',
+  },
+  orderActionFailed: {
+    en: () => 'Sorry — I couldn\'t update your order because of a technical problem. Nothing was changed; please try again or talk to our team.',
+    roman_ur: () => 'Maazrat — technical masle ki wajah se order update nahi ho saka. Kuch change nahi hua; dobara try karein ya team se baat karein.',
+  },
+  orderLimit: {
+    en: () => 'You have changed orders several times in a short while. Please wait a little, or talk to our team.',
+    roman_ur: () => 'Aap ne thore waqt mein kai dafa order change kiya hai. Thora intezar karein, ya team se baat karein.',
   },
   // ---- outfits ----
   outfitAskBudget: {

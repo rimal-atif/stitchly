@@ -1209,3 +1209,156 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- order details, cancel and change cards (Milestone 3) ---- */
+.assistant-order__lines {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0.2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.assistant-order__lines li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.8rem;
+}
+
+.assistant-order__lines img,
+.assistant-order__noimg {
+  flex: none;
+  width: 40px;
+  height: 50px;
+  object-fit: cover;
+  background: var(--paper-2);
+}
+
+.assistant-order__lines span {
+  display: grid;
+  min-width: 0;
+}
+
+.assistant-order__lines strong {
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.assistant-order__lines small {
+  color: var(--muted);
+}
+
+.assistant-order__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+}
+
+button.assistant-order__link {
+  padding: 0;
+  font: inherit;
+  font-size: 0.8rem;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+button.assistant-order__link:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.assistant-orderact {
+  margin-top: 0.55rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--white);
+  border: 1px solid var(--line-strong);
+}
+
+.assistant-orderact__title {
+  margin: 0 0 0.45rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--chocolate);
+}
+
+.assistant-orderact__grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.7rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.assistant-orderact__grid dt {
+  color: var(--muted);
+}
+
+.assistant-orderact__grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.assistant-orderact__new {
+  font-weight: 600;
+  color: var(--brand);
+}
+
+.assistant-orderact__note,
+.assistant-orderact__closed {
+  margin: 0.5rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.assistant-orderact__actions,
+.assistant-orderact__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.assistant-orderact__actions button,
+.assistant-orderact__chips button {
+  min-height: 34px;
+  padding: 0.35rem 0.75rem;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--brand);
+  background: var(--white);
+  border: 1px solid var(--brand);
+  cursor: pointer;
+}
+
+.assistant-orderact__actions .assistant-orderact__primary {
+  color: var(--cream);
+  background: var(--brand);
+}
+
+.assistant-orderact__actions .assistant-orderact__danger {
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.assistant-orderact__actions .assistant-orderact__ghost,
+.assistant-orderact__chips .assistant-orderact__ghost {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.assistant-orderact__actions button:disabled,
+.assistant-orderact__chips button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 420px) {
+  .assistant-orderact__actions button {
+    flex: 1 1 100%;
+  }
+}

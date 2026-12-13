@@ -42,15 +42,66 @@ const transitionError = (from, to) => {
   return `A ${from} order can only move to ${next}${CANCELLABLE.includes(from) ? ' or Cancelled' : ''}.`;
 };
 
-const historyEntry = (from, to, admin, note = '') => ({
+// actor: the admin (default) or the customer cancelling their own order ({ ...user, role: 'customer' })
+const historyEntry = (from, to, actor, note = '') => ({
   from,
   to,
   changedAt: new Date(),
-  changedBy: admin._id,
-  changedByName: admin.name,
-  changedByRole: 'admin',
+  changedBy: actor._id,
+  changedByName: actor.name,
+  changedByRole: actor.role === 'customer' ? 'customer' : 'admin',
   note,
 });
+
+/*
+ * Customer self-service (AI Shopping Agent, Milestone 3).
+ * A customer may cancel their OWN order while it has not started being prepared: Pending or Confirmed.
+ * From Preparing on, the boutique may already have cut/packed it, so only the team (admin) can cancel it —
+ * the admin workflow above is unchanged. Shipped/Delivered/Cancelled can never be cancelled by anyone here.
+ */
+export const CUSTOMER_CANCELLABLE = ['Pending', 'Confirmed'];
+
+/** Why this customer cannot cancel the order right now, or '' when they can. */
+export const customerCancelBlock = (order) => {
+  if (order.orderStatus === 'Cancelled') return 'already_cancelled';
+  if (order.orderStatus === 'Delivered') return 'delivered';
+  if (order.orderStatus === 'Shipped') return 'shipped';
+  if (!CUSTOMER_CANCELLABLE.includes(order.orderStatus)) return 'preparing';
+  if (order.paymentStatus && order.paymentStatus !== 'Pending') return 'payment';
+  return '';
+};
+
+/**
+ * The customer cancels their own order. Compare-and-set on (id, customer, status): ownership and eligibility are
+ * checked in the same atomic write, so a second request (double click, two tabs) finds nothing to cancel.
+ * Stock goes back through restoreStock (claimed per line, never twice).
+ * @returns { order } the cancelled order, or { already: true, order } when it was cancelled meanwhile
+ */
+export const cancelOrderAsCustomer = async (orderId, customer, { reason = '' } = {}) => {
+  const order = await Order.findOne({ _id: orderId, customer: customer._id }).lean();
+  if (!order) throw new ApiError(404, 'Order not found');
+  const block = customerCancelBlock(order);
+  if (block === 'already_cancelled') return { already: true, order };
+  if (block) throw new ApiError(409, transitionError(order.orderStatus, 'Cancelled'), { code: 'NOT_CANCELLABLE', reason: block, current: order.orderStatus });
+
+  const from = order.orderStatus;
+  const now = new Date();
+  const actor = { _id: customer._id, name: customer.name || 'Customer', role: 'customer' };
+  const updated = await Order.findOneAndUpdate(
+    { _id: orderId, customer: customer._id, orderStatus: from },
+    {
+      $set: { orderStatus: 'Cancelled', cancelledAt: now, cancelReason: reason || 'Cancelled by the customer', restock: { status: 'pending', items: restockLinesFor(order) } },
+      $push: { statusHistory: historyEntry(from, 'Cancelled', actor, reason || 'Cancelled by the customer in the chat') },
+    },
+    { returnDocument: 'after', runValidators: true }
+  );
+  if (!updated) {
+    const fresh = await Order.findOne({ _id: orderId, customer: customer._id }).lean();
+    if (fresh?.orderStatus === 'Cancelled') return { already: true, order: fresh };
+    throw new ApiError(409, `This order was just updated (it is now ${fresh?.orderStatus || 'unknown'}).`, { code: 'STATUS_CHANGED', current: fresh?.orderStatus });
+  }
+  return { order: await restoreStock(updated._id) };
+};
 
 /**
  * Moves an order to a new status.

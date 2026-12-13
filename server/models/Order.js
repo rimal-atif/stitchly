@@ -85,6 +85,21 @@ const restockSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// Milestone 3 — changes the customer made to their own order in the chat (audit trail for the team).
+// Kept apart from statusHistory: a modification is not a status change and must not trigger status e-mails.
+const modificationSchema = new mongoose.Schema(
+  {
+    at: { type: Date, default: Date.now },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    byRole: { type: String, enum: ['customer', 'admin'], default: 'customer' },
+    type: { type: String, enum: ['address', 'phone', 'size', 'color', 'quantity', 'remove_item'], required: true },
+    summary: { type: String, trim: true, default: '', maxlength: 500 }, // "Size M → L (PG Suit)"
+    totalBefore: { type: Number, min: 0 },
+    totalAfter: { type: Number, min: 0 },
+  },
+  { _id: false }
+);
+
 const orderSchema = new mongoose.Schema(
   {
     // Human-friendly reference shown to customers, e.g. STL-261128-7K3QD
@@ -110,6 +125,7 @@ const orderSchema = new mongoose.Schema(
     cancelledAt: { type: Date },
     cancelReason: { type: String, trim: true, default: '', maxlength: 300 },
     restock: { type: restockSchema }, // only set on cancelled orders
+    modifications: { type: [modificationSchema], default: undefined }, // Milestone 3 chat changes (audit)
   },
   { timestamps: true }
 );

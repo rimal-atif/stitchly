@@ -26,6 +26,9 @@ const supportMessageSchema = new mongoose.Schema(
     checkout: { type: mongoose.Schema.Types.Mixed, default: undefined }, // ordering step / summary / result shown in the chat
     cart: { type: mongoose.Schema.Types.Mixed, default: undefined }, // cart / outfit card or cart question (Milestone 2)
     cartChanged: { type: Boolean, default: undefined },
+    orderAction: { type: mongoose.Schema.Types.Mixed, default: undefined }, // order cancel/change card (Milestone 3)
+    orderList: { type: Number, default: undefined }, // version of the order list shown ("View details" buttons)
+    orderChanged: { type: Boolean, default: undefined }, // this reply cancelled or changed an order
     answeringAt: { type: Date, default: undefined, select: false }, // the AI is answering this customer message (one reply per message) // this reply changed the customer's cart (the website refreshes its bag)
     attachments: { type: [{ _id: false, name: String, url: String }], default: undefined },
     clientId: { type: String, default: undefined },

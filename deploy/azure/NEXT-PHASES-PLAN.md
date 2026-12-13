@@ -1,6 +1,6 @@
 # Stitchly — next phases on the existing Azure VM
 
-**Status:** Phases 1, 2 and 3 done 2026-12-13 (see README). Phase 3 (Chatwoot) awaits review; Phase 4+ not started.
+**Status:** Phases 1, 2 and 3 done 2026-12-13 (see README). Post-Phase-3 hardening done (Redis isolation, memory limits, 2FA support, SMTP prepared). Phase 4+ not started.
 
 Audit date: 2026-12-13. Nothing in this plan has been provisioned. No secrets in this file.
 

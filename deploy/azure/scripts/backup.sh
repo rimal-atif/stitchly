@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Daily Stitchly backup: MongoDB (incl. GridFS images), n8n (SQLite + files incl. encryption-key config), PostgreSQL
-# (all databases + roles, incl. Chatwoot), Redis snapshot, WAHA session storage (SQLite copied consistently), Chatwoot
+# (all databases + roles, incl. Chatwoot), Redis snapshots (Chatwoot's and WAHA's instances), WAHA session storage (SQLite copied consistently), Chatwoot
 # uploads (ActiveStorage files), stack config.
 # Copies to Azure Blob Storage with the VM's managed identity (no keys stored). Keeps 7 days locally; Blob keeps 35.
 set -euo pipefail
@@ -23,6 +23,11 @@ fi
 if docker compose ps --status running -q redis | grep -q .; then
   docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_ADMIN_PASSWORD" redis-cli --no-auth-warning --user admin --rdb /tmp/backup.rdb >/dev/null && cat /tmp/backup.rdb && rm -f /tmp/backup.rdb' > "$W/redis.rdb"
   head -c 5 "$W/redis.rdb" | grep -q REDIS
+fi
+# WAHA's own Redis (queues of its Chatwoot app)
+if docker compose ps --status running -q redis-waha | grep -q .; then
+  docker compose exec -T redis-waha sh -c 'REDISCLI_AUTH="$REDIS_WAHA_ADMIN_PASSWORD" redis-cli --no-auth-warning --user admin --rdb /tmp/backup.rdb >/dev/null && cat /tmp/backup.rdb && rm -f /tmp/backup.rdb' > "$W/redis-waha.rdb"
+  head -c 5 "$W/redis-waha.rdb" | grep -q REDIS
 fi
 # WAHA sessions (WhatsApp session state + WAHA's own SQLite database). SQLite files are copied with ".backup"
 # (consistent while WAHA runs) and integrity-checked; -wal/-shm files are not needed after that.

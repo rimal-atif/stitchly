@@ -147,4 +147,34 @@ Client production build OK.
 
 ## 13. Backup, deployment and rollback
 
-See "Production verification" below (added after deployment).
+- **Backup before deploy:** `/var/backups/stitchly/20261213T212019Z` (backup.sh; 9 checksums OK, Mongo archive
+  `gzip -t` OK) + manual copies `/var/backups/stitchly-manual/pre-milestone3` (.env, compose.yaml, Caddyfiles,
+  server.tgz, web.tgz; root-only).
+- **Deployed commit:** `5521645` on `deploy/production` (author Bisma Aslam, pushed as bismaaslam655). Only the
+  `api` container was rebuilt/recreated and the web bundle rsynced; n8n, PostgreSQL, Redis, Chatwoot and WAHA were
+  not restarted.
+- **Database:** no migration. New optional fields only (`Order.modifications`, `SupportSession.orderAction /
+  orderList / orderFocus`, `SupportMessage.orderAction / orderList / orderChanged`, focus value `order`). Old
+  documents are valid as they are; the previous code ignores the new fields.
+- **Rollback:** restore the code only (no data rollback needed):
+  ```
+  cd /opt/stitchly && sudo rm -rf server && sudo tar -xzf /var/backups/stitchly-manual/pre-milestone3/server.tgz
+  sudo docker compose build api && sudo docker compose up -d --no-deps api
+  sudo rm -rf web && sudo tar -xzf /var/backups/stitchly-manual/pre-milestone3/web.tgz
+  ```
+  (or redeploy commit `bd619a9`). A full data restore from the backup above is only for a data incident.
+
+## 14. Production verification (2026-12-14)
+
+- Health: api healthy, site/API/Chatwoot 200, `health.sh` OK; all 12 containers up, untouched ones not restarted.
+- Live smoke (inside the api container, controlled user `rimalatif7+m3smoke…@gmail.com` and orders/products,
+  backdated at once): **25/25** — Roman Urdu and English tracking, specific order with stored courier/tracking,
+  history + View details, cross-customer blocked, "Nahi abhi cancel nahi karna" kept, "Haan ji confirm" cancelled
+  (stock +1 once, exactly one `order.cancelled` event — deleted by exact eventId with the test order 0.1 s later,
+  before dispatch and before the catch-up age), shipped order refused with team offer, address change with
+  preview, size change confirmed with "haan", quantity change with total difference and stock −1, no events from
+  changes, M2 cart add, M1 "Order this", handover available, real orders unchanged (count + fingerprint).
+- Cleanup by exact ids: 2 orders, 2 products, 1 category, 2 users, 1 cart, 3 chat sessions / 48 messages; the
+  guest browser check session (2 messages) removed by its token hash.
+- Integrations: n8n 16 active workflows, poller 15/15 successful in the last 30 min, MODE live, WHATSAPP_MODE off,
+  no automation events stored or sent in the last 30 min, Brevo: no events for the smoke addresses.

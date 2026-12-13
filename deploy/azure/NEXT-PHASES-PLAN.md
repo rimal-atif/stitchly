@@ -1,6 +1,6 @@
 # Stitchly — next phases on the existing Azure VM
 
-**Status:** Phases 1, 2 and 3 done 2026-12-13 (see README). Post-Phase-3 hardening done (Redis isolation, memory limits, 2FA support, Chatwoot SMTP); Chatwoot admin password changed and 2FA enabled by the owner (2026-12-13). **Phase 4 (AI customer support + Chatwoot handover) done 2026-12-13** (see README). **AI Shopping Agent Milestone 1 (conversational ordering) done 2026-12-13.** **Milestone 2 (AI cart management + Roman Urdu) done 2026-12-13.** Phase 5 (WhatsApp) not started — needs separate approval.
+**Status:** Phases 1, 2 and 3 done 2026-12-13 (see README). Post-Phase-3 hardening done (Redis isolation, memory limits, 2FA support, Chatwoot SMTP); Chatwoot admin password changed and 2FA enabled by the owner (2026-12-13). **Phase 4 (AI customer support + Chatwoot handover) done 2026-12-13** (see README). **AI Shopping Agent Milestone 1 (conversational ordering) done 2026-12-13.** **Milestone 2 (AI cart management + Roman Urdu) done 2026-12-13.** **Milestone 3 (AI order tracking, cancellation + modification) done 2026-12-14** (commit 5521645, see server/docs/MILESTONE3-ORDER-TRACKING-MODIFICATION.md). Phase 5 (WhatsApp) not started — needs separate approval.
 
 Audit date: 2026-12-13. Nothing in this plan has been provisioned. No secrets in this file.
 
@@ -183,7 +183,7 @@ Each milestone builds on the Boutique Assistant + support chat (`/api/support`) 
 |---|---|---|
 | 1 | Conversational order placement + saved customer details (see `server/docs/MILESTONE1-CONVERSATIONAL-ORDERING.md`) | ✅ done — deployed and verified in production 2026-12-13 (commit 6393cc2) |
 | 2 | AI cart management + Roman Urdu/Urdu/English understanding (see `server/docs/MILESTONE2-CHAT-CART-LANGUAGE.md`) | ✅ done — deployed and verified in production 2026-12-13 (commit 012f839) |
-| 3 | Order tracking + modification from the chat | not started |
+| 3 ✅ | Order tracking + modification from the chat | done 2026-12-14 — commit 5521645, verified in production (25/25 live smoke) |
 | 4 | AI reorder | not started |
 | 5 | Smart admin automation | not started |
 | — | WhatsApp (Phase 5) | not started; `WHATSAPP_MODE=off`; needs separate approval |

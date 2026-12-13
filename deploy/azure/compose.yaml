@@ -27,8 +27,8 @@ services:
     depends_on:
       api: { condition: service_started }
     logging: *logging
-    mem_limit: 256m
-    memswap_limit: 320m
+    mem_limit: 192m
+    memswap_limit: 240m
 
   mongo:
     image: mongo:9.0.9 # 9.0.4+ required: older 9.0 builds refuse to start on Ubuntu 7.0 kernels (SERVER-121912)
@@ -50,8 +50,8 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
-    mem_limit: 1750m # WiredTiger cache capped at 1 GB + overhead
-    memswap_limit: 2200m
+    mem_limit: 1536m # WiredTiger cache capped at 1 GB + overhead
+    memswap_limit: 1920m
     logging: *logging
 
   api:
@@ -74,8 +74,8 @@ services:
     depends_on:
       mongo: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 512m
-    memswap_limit: 640m
+    mem_limit: 384m
+    memswap_limit: 480m
     logging: *logging
 
   n8n:
@@ -113,8 +113,8 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
-    mem_limit: 1536m
-    memswap_limit: 1920m
+    mem_limit: 1280m
+    memswap_limit: 1600m
     logging: *logging
 
   task-runners:
@@ -129,8 +129,8 @@ services:
     depends_on:
       n8n: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 512m
-    memswap_limit: 640m
+    mem_limit: 384m
+    memswap_limit: 480m
     logging: *logging
 
   # ---- Phase 1: shared data services for Chatwoot (Phase 3) and WAHA's Chatwoot app (Phase 2). Private only. ----
@@ -155,8 +155,8 @@ services:
       retries: 5
       start_period: 30s
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 768m
-    memswap_limit: 960m
+    mem_limit: 512m
+    memswap_limit: 640m
     shm_size: 128m
     logging: *logging
 
@@ -167,9 +167,8 @@ services:
     environment:
       REDIS_ADMIN_PASSWORD: ${REDIS_ADMIN_PASSWORD:?}
       REDIS_CHATWOOT_PASSWORD: ${REDIS_CHATWOOT_PASSWORD:?}
-      REDIS_WAHA_PASSWORD: ${REDIS_WAHA_PASSWORD:?}
-    # ACL users: default user disabled; "admin" for health checks/backups; "chatwoot" cannot run admin commands;
-    # "waha" is limited to WAHA's own keys (waha-<worker id>:* job queues), no admin or dangerous commands.
+    # Chatwoot's Redis. ACL users: default user disabled; "admin" for health checks/backups; "chatwoot" cannot run
+    # admin commands. WAHA has NO login here: it uses its own instance (redis-waha) on a network Chatwoot can't reach.
     command:
       - sh
       - -c
@@ -178,9 +177,8 @@ services:
         printf '%s\n' \
           "user default off" \
           "user admin on >$$REDIS_ADMIN_PASSWORD ~* &* +@all" \
-          "user chatwoot on >$$REDIS_CHATWOOT_PASSWORD ~* &* +@all -@admin -flushall -flushdb -debug -shutdown" \
-          "user waha on >$$REDIS_WAHA_PASSWORD resetkeys ~waha-* resetchannels &waha-* +@all -@admin -@dangerous +info -select -swapdb -move" > /tmp/users.acl
-        exec redis-server --aclfile /tmp/users.acl --appendonly yes --maxmemory 192mb --maxmemory-policy noeviction --save 900 1 --save 300 100
+          "user chatwoot on >$$REDIS_CHATWOOT_PASSWORD ~* &* +@all -@admin -flushall -flushdb -debug -shutdown" > /tmp/users.acl
+        exec redis-server --aclfile /tmp/users.acl --appendonly yes --maxmemory 160mb --maxmemory-policy noeviction --save 900 1 --save 300 100
     volumes:
       - redis_data:/data
     healthcheck:
@@ -189,8 +187,39 @@ services:
       timeout: 5s
       retries: 5
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 256m
-    memswap_limit: 320m
+    mem_limit: 224m
+    memswap_limit: 288m
+    logging: *logging
+
+  # ---- WAHA's own Redis (job queues of its Chatwoot app). Separate process, data and network from Chatwoot's Redis:
+  # only WAHA is on the "waha-redis" network, so Chatwoot cannot even connect to it, and WAHA has no login on "redis".
+  redis-waha:
+    image: redis:7.4.6-alpine
+    restart: unless-stopped
+    networks: [waha-redis]
+    environment:
+      REDIS_WAHA_ADMIN_PASSWORD: ${REDIS_WAHA_ADMIN_PASSWORD:?}
+      REDIS_WAHA_PASSWORD: ${REDIS_WAHA_PASSWORD:?}
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf '%s\n' \
+          "user default off" \
+          "user admin on >$$REDIS_WAHA_ADMIN_PASSWORD ~* &* +@all" \
+          "user waha on >$$REDIS_WAHA_PASSWORD ~* &* +@all -@admin -@dangerous +info" > /tmp/users.acl
+        exec redis-server --aclfile /tmp/users.acl --appendonly yes --maxmemory 48mb --maxmemory-policy noeviction --save 900 1 --save 300 100
+    volumes:
+      - redis_waha_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --user admin --pass \"$$REDIS_WAHA_ADMIN_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    memswap_limit: 128m
     logging: *logging
 
   # ---- Phase 2: WAHA (WhatsApp HTTP API), GOWS engine. Private: no published port, no Caddy route. ----
@@ -198,7 +227,7 @@ services:
   waha:
     image: devlikeapro/waha:gows-2026.11.1 # Apache-2.0; Core edition includes all former Plus features since 2026.6.1
     restart: unless-stopped
-    networks: [automation, data]
+    networks: [automation, waha-redis, waha-chatwoot] # not on "data": WAHA cannot reach PostgreSQL or Chatwoot's Redis
     environment:
       TZ: Asia/Karachi
       NODE_OPTIONS: "--max-old-space-size=320 --network-family-autoselection-attempt-timeout=2000" # image default allows 16 GB
@@ -227,7 +256,7 @@ services:
       WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "2"
       WAHA_APPS_ENABLED: "true"
       WAHA_APPS_ON: chatwoot # ready for Phase 3; inert until a Chatwoot app is configured on a session
-      REDIS_URL: redis://waha:${REDIS_WAHA_PASSWORD}@redis:6379
+      REDIS_URL: redis://waha:${REDIS_WAHA_PASSWORD}@redis-waha:6379
     volumes:
       - waha_sessions:/app/.sessions
     healthcheck:
@@ -237,17 +266,17 @@ services:
       retries: 5
       start_period: 40s
     depends_on:
-      redis: { condition: service_healthy }
+      redis-waha: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 640m
-    memswap_limit: 800m
+    mem_limit: 512m
+    memswap_limit: 640m
     logging: *logging
 
   # ---- Phase 3: Chatwoot (customer support). Public only through caddy-chat on :8443; app port private. ----
   chatwoot-web:
     image: &chatwoot_image chatwoot/chatwoot:v4.20.3-ce
     restart: unless-stopped
-    networks: [chat, data]
+    networks: [chat, data, waha-chatwoot]
     ports:
       - "127.0.0.1:3002:3000" # loopback only: super-admin console over an SSH tunnel (blocked on the public port)
     environment: &chatwoot_env
@@ -274,11 +303,28 @@ services:
       SIDEKIQ_CONCURRENCY: "5"
       MALLOC_ARENA_MAX: "2"
       RACK_TIMEOUT_SERVICE_TIMEOUT: "60" # WAHA app recommendation
-      DISABLE_TELEMETRY: "true" # no usage metrics to Chatwoot's hub (version check still sends host + version)
+      DISABLE_TELEMETRY: "true" # no usage metrics; the daily version check is blocked by extra_hosts below
+      # Active Record encryption (encrypts 2FA secrets/backup codes and integration tokens). Required for 2FA.
+      # Losing these keys makes encrypted fields unreadable: they are in .env and in every config.tgz backup.
+      ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY: ${CHATWOOT_AR_PRIMARY_KEY:?}
+      ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY: ${CHATWOOT_AR_DETERMINISTIC_KEY:?}
+      ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: ${CHATWOOT_AR_KEY_DERIVATION_SALT:?}
       MAILER_SENDER_EMAIL: Stitchly Support <${ALERT_SENDER:-noreply@example.com}>
-      # SMTP_* intentionally unset until a Brevo SMTP key is provided (see README)
+      # Brevo SMTP relay. Inactive while CHATWOOT_SMTP_ADDRESS is empty (Chatwoot then sends nothing).
+      # The password is a Brevo SMTP key (Brevo -> SMTP & API -> SMTP), never the Brevo API key.
+      SMTP_ADDRESS: ${CHATWOOT_SMTP_ADDRESS:-}
+      SMTP_PORT: "587"
+      SMTP_USERNAME: ${CHATWOOT_SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${CHATWOOT_SMTP_PASSWORD:-}
+      SMTP_AUTHENTICATION: login
+      SMTP_ENABLE_STARTTLS_AUTO: "true"
+      SMTP_DOMAIN: ${SITE_ADDRESS}
+      SMTP_OPEN_TIMEOUT: "10"
+      SMTP_READ_TIMEOUT: "20"
     entrypoint: docker/entrypoints/rails.sh
     command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+    # Chatwoot's hub (daily version check/registration with this host name; mobile push relay, unused) is unreachable
+    extra_hosts: ["hub.2.chatwoot.com:127.0.0.1"]
     volumes:
       - chatwoot_storage:/app/storage
     healthcheck:
@@ -298,9 +344,11 @@ services:
   chatwoot-sidekiq:
     image: *chatwoot_image
     restart: unless-stopped
-    networks: [chat, data]
+    networks: [chat, data, waha-chatwoot]
     environment: *chatwoot_env
     command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+    # Chatwoot's hub (daily version check/registration with this host name; mobile push relay, unused) is unreachable
+    extra_hosts: ["hub.2.chatwoot.com:127.0.0.1"]
     volumes:
       - chatwoot_storage:/app/storage
     healthcheck:
@@ -313,8 +361,8 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 1024m
-    memswap_limit: 1280m
+    mem_limit: 896m
+    memswap_limit: 1152m
     logging: *logging
 
   # Second Caddy instance for :8443 only, sharing caddy_data with the main Caddy (same certificate, Caddy cluster
@@ -343,6 +391,10 @@ networks:
     internal: true # no route to the internet and nothing published to the host
   automation:
     internal: true # n8n <-> WAHA only; no internet access for WAHA (WhatsApp not enabled yet)
+  waha-redis:
+    internal: true # WAHA <-> its own Redis only
+  waha-chatwoot:
+    internal: true # future WhatsApp inbox: WAHA <-> Chatwoot web/worker only (API calls both ways)
   chat: {} # caddy-chat <-> Chatwoot; has internet egress (future SMTP); no access to mongo/api/n8n
 
 volumes:
@@ -356,6 +408,8 @@ volumes:
     name: stitchly_postgres_data
   redis_data:
     name: stitchly_redis_data
+  redis_waha_data:
+    name: stitchly_redis_waha_data
   waha_sessions:
     name: stitchly_waha_sessions
   chatwoot_storage:

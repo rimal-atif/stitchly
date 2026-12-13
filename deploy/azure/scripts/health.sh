@@ -10,7 +10,7 @@ cd /opt/stitchly
 set -a; . ./.env; set +a
 LOG=/var/log/stitchly/health.log; STATE=/var/lib/stitchly-health; mkdir -p "$STATE" /var/log/stitchly
 P=()
-for s in caddy mongo api n8n task-runners postgres redis waha chatwoot-web chatwoot-sidekiq caddy-chat; do
+for s in caddy mongo api n8n task-runners postgres redis redis-waha waha chatwoot-web chatwoot-sidekiq caddy-chat; do
   st=$(docker compose ps --format '{{.State}} {{.Health}}' "$s" 2>/dev/null)
   case "$st" in running*unhealthy*|"") P+=("container $s: ${st:-missing}");; running*) ;; *) P+=("container $s: $st");; esac
   id=$(docker compose ps -q "$s"); rc=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)
@@ -20,6 +20,8 @@ done
 docker compose exec -T postgres pg_isready -U postgres -q 2>/dev/null || P+=("PostgreSQL not accepting connections")
 docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_ADMIN_PASSWORD" redis-cli --no-auth-warning --user admin ping' 2>/dev/null | grep -q PONG || P+=("Redis not answering")
 docker compose exec -T redis redis-cli ping 2>&1 | grep -q NOAUTH || P+=("Redis accepts unauthenticated connections")
+docker compose exec -T redis-waha sh -c 'REDISCLI_AUTH="$REDIS_WAHA_ADMIN_PASSWORD" redis-cli --no-auth-warning --user admin ping' 2>/dev/null | grep -q PONG || P+=("WAHA Redis not answering")
+docker compose exec -T redis-waha redis-cli ping 2>&1 | grep -q NOAUTH || P+=("WAHA Redis accepts unauthenticated connections")
 # WAHA: liveness is the container health check; a linked WhatsApp session that is not WORKING is a problem
 ws=$(docker compose exec -T waha sh -c 'curl -s -m 5 -H "X-Api-Key: $WAHA_API_KEY_PLAIN" "http://127.0.0.1:3000/api/sessions?all=true"' 2>/dev/null)
 echo "$ws" | grep -q '^\[' || P+=("WAHA API not answering")

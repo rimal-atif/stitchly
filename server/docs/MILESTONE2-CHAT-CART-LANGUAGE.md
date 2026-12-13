@@ -123,6 +123,30 @@ Existing documents need no migration: the new fields default to empty, and old s
 
 The test data ("PG …" products, "@pg.test" customers) is removed by exact ids. Real products, orders, users and carts are fingerprinted before and after.
 
+## Production deployment and verification (2026-12-13)
+
+- **Commit and tests:** milestone commit `012f839` on `deploy/production`, authored by Bisma Aslam and pushed by the verified `bismaaslam655` account (write access).
+  - Local: phaseG 171/171; full regression 13/13 files, 1,218 checks, 0 failures; client build OK.
+- **Before deploying:** health OK and a fresh verified backup `/var/backups/stitchly/20261213T202519Z` (all 9 checksums OK, Mongo archive gzip-tested). Manual copies (.env, compose, Caddyfiles, server.tgz, web.tgz) are in `/var/backups/stitchly-manual/pre-milestone2`.
+- **Database:** no migration. All production carts already had `__v`; the new session/message fields default to empty.
+- **Deploy:** only the `api` container was rebuilt and recreated (`--no-deps`); the web bundle was rsynced. No other container was restarted.
+- **Live smoke test** (temporary "ZZ M2 Smoke" products and one controlled customer): **24/24 passed**. It covered:
+  - Roman Urdu add → size → colour → real cart, with the backend total in Roman Urdu
+  - quantity change; an over-stock refusal; a size change; an unavailable size
+  - a website add showing up in the chat (same total); total and delivery charges; removal
+  - "Ye acha hai" and "haan" with nothing pending changing nothing
+  - clearing the cart with a confirmation that was then cancelled
+  - a Gemini stylist outfit within budget (2 pieces, Rs 13,838) with nothing added
+  - Gemini answering "Sasta wala suggest kro" in Roman Urdu
+  - the Milestone 1 "Ye order kar do" flow, then cancelled (no order)
+  - a guest asked to log in
+- **Browser check as a guest:** "Add to cart" next to "Order this" on the product cards; Gemini replied in Roman Urdu; the guest got the login card.
+- **Integrations:** n8n 16 active workflows, poller 30/30 successful; `MODE=live`, `WHATSAPP_MODE=off`; Chatwoot widget 200; no Brevo email to the smoke address; health OK.
+- **Clean-up by exact ids:** 2 products, 1 category, 1 customer, 1 cart, 3 chat sessions (46 messages), 0 automation events.
+  - Customer e-mails were avoided: the smoke customer's `createdAt` was backdated immediately, outside the automation catch-up window (48 h, records older than 60 s), so no welcome e-mail was rebuilt.
+  - No order, no Chatwoot conversation and no e-mail was created.
+- **Rollback:** restore `server.tgz` / `web.tgz` from `pre-milestone2`, then `docker compose build api && docker compose up -d --no-deps api`. The data needs no rollback because the changes are additive.
+
 ## Limitations
 
 - Placing an order for the **whole cart** in the chat is not part of this milestone. The chat links to the website checkout, and single-product chat ordering (Milestone 1) is unchanged.

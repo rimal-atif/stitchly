@@ -1,6 +1,8 @@
 # Stitchly production stack on the Azure VM (/opt/stitchly). Contains no secrets: values come from /opt/stitchly/.env
 # (chmod 600, never committed — see env.example). Only Caddy publishes public ports (80/443).
 # MongoDB and n8n are published on the VM's loopback interface only, for admin access over an SSH tunnel.
+# Memory limits (2026-12-13, Phase 1) keep each service within a share of the 8 GB VM so one cannot starve the shop.
+# PostgreSQL and Redis sit on the internal "data" network (no internet access, no published ports).
 name: stitchly
 
 x-logging: &logging
@@ -25,6 +27,8 @@ services:
     depends_on:
       api: { condition: service_started }
     logging: *logging
+    mem_limit: 256m
+    memswap_limit: 320m
 
   mongo:
     image: mongo:9.0.9 # 9.0.4+ required: older 9.0 builds refuse to start on Ubuntu 7.0 kernels (SERVER-121912)
@@ -46,6 +50,8 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
+    mem_limit: 1750m # WiredTiger cache capped at 1 GB + overhead
+    memswap_limit: 2200m
     logging: *logging
 
   api:
@@ -68,6 +74,8 @@ services:
     depends_on:
       mongo: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    memswap_limit: 640m
     logging: *logging
 
   n8n:
@@ -104,6 +112,8 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
+    mem_limit: 1536m
+    memswap_limit: 1920m
     logging: *logging
 
   task-runners:
@@ -118,7 +128,70 @@ services:
     depends_on:
       n8n: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    memswap_limit: 640m
     logging: *logging
+
+  # ---- Phase 1: shared data services for Chatwoot (Phase 3) and WAHA's Chatwoot app (Phase 2). Private only. ----
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg16 # Chatwoot's official image (PostgreSQL 16 + pgvector)
+    restart: unless-stopped
+    networks: [data]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
+      POSTGRES_DB: postgres
+      CHATWOOT_DB_PASSWORD: ${CHATWOOT_DB_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "effective_cache_size=384MB", "-c", "work_mem=4MB",
+              "-c", "maintenance_work_mem=64MB", "-c", "max_connections=60", "-c", "password_encryption=scram-sha-256"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro # creates the chatwoot database + restricted user on first start
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres -q"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    memswap_limit: 960m
+    shm_size: 128m
+    logging: *logging
+
+  redis:
+    image: redis:7.4.6-alpine
+    restart: unless-stopped
+    networks: [data]
+    environment:
+      REDIS_ADMIN_PASSWORD: ${REDIS_ADMIN_PASSWORD:?}
+      REDIS_CHATWOOT_PASSWORD: ${REDIS_CHATWOOT_PASSWORD:?}
+    # ACL users: default user disabled; "admin" for health checks/backups; "chatwoot" cannot run admin commands.
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf '%s\n' \
+          "user default off" \
+          "user admin on >$$REDIS_ADMIN_PASSWORD ~* &* +@all" \
+          "user chatwoot on >$$REDIS_CHATWOOT_PASSWORD ~* &* +@all -@admin -flushall -flushdb -debug -shutdown" > /tmp/users.acl
+        exec redis-server --aclfile /tmp/users.acl --appendonly yes --maxmemory 192mb --maxmemory-policy noeviction --save 900 1 --save 300 100
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --user admin --pass \"$$REDIS_ADMIN_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    memswap_limit: 320m
+    logging: *logging
+
+networks:
+  data:
+    internal: true # no route to the internet and nothing published to the host
 
 volumes:
   caddy_data:
@@ -127,3 +200,7 @@ volumes:
     name: stitchly_mongo_data
   n8n_data:
     name: stitchly_n8n_data
+  postgres_data:
+    name: stitchly_postgres_data
+  redis_data:
+    name: stitchly_redis_data

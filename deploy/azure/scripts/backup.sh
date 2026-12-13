@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Daily Stitchly backup: MongoDB (incl. GridFS images), n8n (SQLite + files incl. encryption-key config), stack config.
+# Daily Stitchly backup: MongoDB (incl. GridFS images), n8n (SQLite + files incl. encryption-key config), PostgreSQL
+# (all databases + roles), Redis snapshot, stack config.
 # Copies to Azure Blob Storage with the VM's managed identity (no keys stored). Keeps 7 days locally; Blob keeps 35.
 set -euo pipefail
 cd /opt/stitchly
@@ -12,7 +13,17 @@ sqlite3 "$N8N/database.sqlite" ".backup '$W/n8n-database.sqlite'"
 sqlite3 "$W/n8n-database.sqlite" "pragma integrity_check;" | grep -qx ok
 gzip "$W/n8n-database.sqlite"
 tar -czf "$W/n8n-files.tgz" -C "$N8N" --exclude='database.sqlite*' .
-tar -czf "$W/config.tgz" -C /opt/stitchly .env compose.yaml Caddyfile mongo-init scripts
+# PostgreSQL: every database plus roles (pg_dumpall, local socket inside the container); verified to be complete
+if docker compose ps --status running -q postgres | grep -q .; then
+  docker compose exec -T postgres pg_dumpall -U postgres --clean --if-exists | gzip > "$W/postgres-all.sql.gz"
+  gunzip -c "$W/postgres-all.sql.gz" | tail -n 5 | grep -q "PostgreSQL database cluster dump complete"
+fi
+# Redis: point-in-time RDB snapshot through the admin ACL user (password passed via the container's environment)
+if docker compose ps --status running -q redis | grep -q .; then
+  docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_ADMIN_PASSWORD" redis-cli --no-auth-warning --user admin --rdb /tmp/backup.rdb >/dev/null && cat /tmp/backup.rdb && rm -f /tmp/backup.rdb' > "$W/redis.rdb"
+  head -c 5 "$W/redis.rdb" | grep -q REDIS
+fi
+tar -czf "$W/config.tgz" -C /opt/stitchly .env compose.yaml Caddyfile mongo-init postgres-init scripts
 (cd "$W" && sha256sum * > SHA256SUMS)
 chmod 600 "$W"/*
 if [ -n "${BACKUP_STORAGE_ACCOUNT:-}" ]; then

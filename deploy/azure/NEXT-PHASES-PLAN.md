@@ -1,6 +1,6 @@
 # Stitchly — next phases on the existing Azure VM
 
-**Status:** Phases 1, 2 and 3 done 2026-12-13 (see README). Post-Phase-3 hardening done (Redis isolation, memory limits, 2FA support, Chatwoot SMTP). **Phase 4 (AI customer support + Chatwoot handover) done 2026-12-13** (see README). Phase 5 (WhatsApp) not started — needs separate approval.
+**Status:** Phases 1, 2 and 3 done 2026-12-13 (see README). Post-Phase-3 hardening done (Redis isolation, memory limits, 2FA support, Chatwoot SMTP); Chatwoot admin password changed and 2FA enabled by the owner (2026-12-13). **Phase 4 (AI customer support + Chatwoot handover) done 2026-12-13** (see README). Phase 5 (WhatsApp) not started — needs separate approval.
 
 Audit date: 2026-12-13. Nothing in this plan has been provisioned. No secrets in this file.
 
@@ -175,6 +175,18 @@ cases.
 | 5 | AI support/Chatwoot bot; WhatsApp linking when a number exists (you scan the QR) | $0 | WhatsApp ban risk (see §5) |
 
 Measure RAM after each phase; if used memory stays above 6.5 GB, stop and propose the 16 GB resize (+$27.74/month).
+
+## AI Shopping Agent roadmap (after Phase 4)
+Each milestone builds on the Boutique Assistant + support chat (`/api/support`) and reuses the existing order service.
+
+| Milestone | Work | Status |
+|---|---|---|
+| 1 | Conversational order placement + saved customer details (see `server/docs/MILESTONE1-CONVERSATIONAL-ORDERING.md`) | implemented and tested locally; production verification pending |
+| 2 | AI cart management (several items / the bag from the chat) | not started |
+| 3 | Order tracking + modification from the chat | not started |
+| 4 | AI reorder | not started |
+| 5 | Smart admin automation | not started |
+| — | WhatsApp (Phase 5) | not started; `WHATSAPP_MODE=off`; needs separate approval |
 
 ## Needs from you
 1. Approve Phase 1 (and the Chatwoot hostname option A or B).

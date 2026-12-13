@@ -10,6 +10,8 @@ import { SUPPORT_LIMITS, isHandoverConfigured, supportSettings } from '../config
 import { answerQuestion } from './assistantService.js';
 import { answerOrderQuestion, isOrderQuestion, isPolicyQuestion, orderContextForAgent, wantsHuman } from './supportOrderService.js';
 import * as chatwoot from './chatwootService.js';
+import { checkoutReminder, endDraftForHandover, handleCheckoutTurn } from './supportCheckoutService.js';
+import { CHECKOUT_ACTIONS } from '../config/support.js';
 
 /*
  * Website customer support: the AI assistant first, a human (Chatwoot) when needed.
@@ -53,8 +55,17 @@ export const validateMessageInput = (body) => {
     if (typeof body.productId !== 'string' || !mongoose.isValidObjectId(body.productId)) errors.productId = 'productId is not a valid id';
     else productId = body.productId;
   }
+  // A tap on an ordering button: { type, value } — only names a choice, never a price, a customer or an order
+  let action = null;
+  if (body.action !== undefined && body.action !== null) {
+    const a = body.action;
+    const value = typeof a?.value === 'string' || typeof a?.value === 'number' ? String(a.value).slice(0, 40) : '';
+    if (typeof a !== 'object' || !CHECKOUT_ACTIONS.includes(a.type)) errors.action = 'action is not valid';
+    else if (a.type === 'order_product' && !mongoose.isValidObjectId(value)) errors.action = 'action is not valid';
+    else action = { type: a.type, value };
+  }
   if (Object.keys(errors).length) throw new ApiError(400, 'Please check your message', errors);
-  return { text, clientId: body.clientId, productId };
+  return { text, clientId: body.clientId, productId, action };
 };
 
 export const validateHandoverInput = (body = {}, user) => {
@@ -127,7 +138,11 @@ const toView = (m) => ({
   ...(m.agentName ? { agentName: m.agentName } : {}),
   ...(m.attachments?.length ? { attachments: m.attachments } : {}),
   ...(m.forward?.status === 'pending' ? { pending: true } : {}),
+  ...(m.checkout ? { checkout: m.checkout } : {}),
 });
+
+// The ordering draft as the browser may see it: which summary is current (buttons on older ones are disabled)
+const checkoutView = (c) => (c?.status && c.status !== 'none' ? { status: c.status, version: c.version || 0 } : undefined);
 
 export const sessionView = async (session, after = 0) => {
   const fresh = await SupportSession.findById(session._id).lean();
@@ -139,6 +154,7 @@ export const sessionView = async (session, after = 0) => {
     agentName: fresh.agentName || undefined,
     handoverAvailable: isHandoverConfigured(),
     handoverQueued: Boolean(fresh.handover?.pending) || undefined,
+    checkout: checkoutView(fresh.checkout),
     messages: messages.map(toView),
   };
 };
@@ -161,11 +177,11 @@ const historyFor = async (session, beforeSeq) => {
 
 const HANDOVER_OFF_TEXT = 'Chat with our team is not available right now — I can still help you find products here.';
 
-const aiReply = async ({ session, customerMsg, input, user, beforeProvider, provider }) => {
+const aiReply = async ({ session, customerMsg, input, user, beforeProvider, provider, placer }) => {
   const text = input.text;
   const canHandover = isHandoverConfigured();
 
-  if (wantsHuman(text)) {
+  if (!input.action && wantsHuman(text)) {
     return {
       text: canHandover
         ? 'Of course — I can connect you with the Stitchly team. Tap "Talk to our team" below and a person will reply here in this chat.'
@@ -173,6 +189,12 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
       handoverOffered: canHandover,
     };
   }
+  // Ordering comes before the policy/order rules: "No, cancel it" here means the draft, not a placed order
+  const checkout = await handleCheckoutTurn({ session, user, text, action: input.action, pageProductId: input.productId, placer });
+  if (checkout) return checkout;
+  if (input.action) return { text: 'Sorry, I couldn\'t do that. Please tell me what you would like to change.' };
+  const reminder = checkoutReminder(session);
+
   if (isPolicyQuestion(text)) {
     const order = isOrderQuestion(text) && user ? await answerOrderQuestion(text, user) : null;
     return {
@@ -193,7 +215,8 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
     products: result.products,
     productIds: (result.products || []).map((p) => String(p._id)),
     suggestions: result.suggestions,
-    notice: result.notice,
+    notice: reminder?.notice || result.notice,
+    ...(reminder ? { checkout: reminder.checkout } : {}),
     handoverOffered: canHandover && Boolean(result.needsHuman),
   };
 };
@@ -228,11 +251,16 @@ const transcriptNote = async (session, contact) => {
     return `${who}: ${short(m.text || '', 500)}${extra ? `\n   [${extra}]` : ''}`;
   });
   const orders = await orderContextForAgent(contact.user ? { _id: session.user } : null);
+  const c = session.checkout;
+  const draft = c?.status === 'cancelled' && c.endedReason === 'handover'
+    ? `Unfinished order in the chat (NOT placed): ${c.productName}${c.size ? `, size ${c.size}` : ''}${c.color ? `, ${c.color}` : ''}${c.quantity ? `, qty ${c.quantity}` : ''}${c.quote?.total ? `, last quoted total Rs ${c.quote.total}` : ''}`
+    : '';
   return short([
     'AI assistant handover — the customer asked to talk to the Stitchly team on the website.',
     `Customer: ${contact.label}`,
     session.handover?.reason ? `Reason given: ${session.handover.reason}` : '',
     orders ? `Recent orders on this account:\n${orders}` : '',
+    draft,
     '',
     `Conversation with the AI assistant (oldest first${msgs.length === SUPPORT_LIMITS.transcript ? `, last ${SUPPORT_LIMITS.transcript} messages` : ''}):`,
     ...lines,
@@ -322,7 +350,7 @@ export const performHandover = async (sessionId) => {
  * Answered by the AI in ai_active; forwarded to Chatwoot while a person handles the conversation.
  */
 // `provider` is only passed by the tests (a stand-in for Gemini); the API never sets it
-export const handleCustomerMessage = async ({ token, user, body, beforeProvider, provider }) => {
+export const handleCustomerMessage = async ({ token, user, body, beforeProvider, provider, placer }) => {
   const input = validateMessageInput(body);
   let session = await findSession(token, user);
   let newToken;
@@ -376,7 +404,13 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
     return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
   }
 
-  const reply = await aiReply({ session, customerMsg, input, user, beforeProvider, provider });
+  let reply;
+  try {
+    reply = await aiReply({ session, customerMsg, input, user, beforeProvider, provider, placer });
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.statusCode !== 429) throw err;
+    reply = { text: err.message, notice: 'Please wait' }; // e.g. too many chat orders: nothing was created
+  }
   // The state may have changed while the AI was thinking (e.g. the customer asked for a person in another tab)
   const now = await SupportSession.findById(session._id).select('state').lean();
   if (now.state === 'ai_active') {
@@ -389,6 +423,7 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
       ...(reply.notice ? { notice: reply.notice } : {}),
       ...(reply.handoverOffered ? { handoverOffered: true } : {}),
       ...(reply.loginRequired ? { loginRequired: true } : {}),
+      ...(reply.checkout ? { checkout: reply.checkout } : {}),
     });
   }
   return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
@@ -422,6 +457,7 @@ export const requestHandover = async ({ token, user, body }) => {
     { returnDocument: 'after' },
   );
   if (!moved) return withToken(); // already with the team: nothing new is created
+  await endDraftForHandover(session); // an unfinished chat order is never placed later by itself
 
   await addMessage(session, { role: 'system', text: 'Connecting you with the Stitchly team. A person will reply here — you can keep typing your question.' });
   await touch(session);

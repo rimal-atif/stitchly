@@ -47,7 +47,7 @@ const newOrderNumber = () => {
 class StockError extends Error {}
 
 /**
- * Validates the customer's cart against MongoDB and creates the order.
+ * Validates the customer's cart against MongoDB and creates the order (the website checkout).
  * @param user           the logged-in customer (req.user)
  * @param checkout       validated { deliveryAddress, customerNotes, paymentMethod }
  * @param expectedTotal  optional total the customer saw — used only to detect price changes, never trusted
@@ -55,11 +55,22 @@ class StockError extends Error {}
 export const placeOrder = async (user, checkout, expectedTotal) => {
   const cart = await Cart.findOne({ customer: user._id });
   if (!cart || cart.items.length === 0) throw new ApiError(400, 'Your bag is empty');
+  return createOrderFromLines(user, cart.items, checkout, expectedTotal, { clearCart: true });
+};
 
+/**
+ * The same order placement for items chosen outside the bag — the AI assistant's conversational checkout.
+ * Lines are { product, size, color, quantity }; everything is re-checked against MongoDB exactly like the bag.
+ * The customer's bag is not touched.
+ */
+export const placeDirectOrder = (user, lines, checkout, expectedTotal, { note } = {}) =>
+  createOrderFromLines(user, lines, checkout, expectedTotal, { clearCart: false, note });
+
+const createOrderFromLines = async (user, lines, checkout, expectedTotal, { clearCart, note = 'Order placed' }) => {
   // 1. Re-check every item against the live database (availability, options, stock, prices)
-  const view = await buildCartView(cart);
+  const view = await buildCartView({ items: lines });
   if (!view.summary.canCheckout) {
-    const problems = view.items.filter((i) => i.status !== 'ok').map((i) => ({ itemId: i._id, name: i.product.name, message: i.message }));
+    const problems = view.items.filter((i) => i.status !== 'ok').map((i) => ({ itemId: i._id, name: i.product.name, status: i.status, message: i.message }));
     throw new ApiError(409, 'Some items in your bag need attention before you can place your order', { items: problems });
   }
 
@@ -100,7 +111,7 @@ export const placeOrder = async (user, checkout, expectedTotal) => {
     deliveryAddress: checkout.deliveryAddress,
     customerNotes: checkout.customerNotes,
     // Phase 7: the timeline starts with the customer placing the order
-    statusHistory: [{ from: '', to: 'Pending', changedAt: new Date(), changedBy: user._id, changedByName: user.name, changedByRole: 'customer', note: 'Order placed' }],
+    statusHistory: [{ from: '', to: 'Pending', changedAt: new Date(), changedBy: user._id, changedByName: user.name, changedByRole: 'customer', note }],
   };
 
   // Stock alerts (inventory.low_stock / inventory.out_of_stock) found while deducting. They are emitted only
@@ -132,7 +143,7 @@ export const placeOrder = async (user, checkout, expectedTotal) => {
             stockAlerts = []; // the transaction callback may be retried
             for (const [productId, qty] of qtyByProduct) await deductStock(productId, qty, session);
             [order] = await Order.create([{ ...orderData, orderNumber }], { session });
-            await Cart.updateOne({ customer: user._id }, { $set: { items: [] } }, { session });
+            if (clearCart) await Cart.updateOne({ customer: user._id }, { $set: { items: [] } }, { session });
           });
         } finally {
           await session.endSession();
@@ -151,9 +162,11 @@ export const placeOrder = async (user, checkout, expectedTotal) => {
         }
         const order = await Order.create({ ...orderData, orderNumber });
         // The order exists now — clearing the cart must not undo it
-        await Cart.updateOne({ customer: user._id }, { $set: { items: [] } }).catch((err) =>
-          console.error('Order placed but cart could not be cleared:', err.message)
-        );
+        if (clearCart) {
+          await Cart.updateOne({ customer: user._id }, { $set: { items: [] } }).catch((err) =>
+            console.error('Order placed but cart could not be cleared:', err.message)
+          );
+        }
         await emitEvents(stockAlerts);
         return order;
       } catch (error) {

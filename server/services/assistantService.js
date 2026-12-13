@@ -168,7 +168,7 @@ export const parseQuestion = (text, categories = []) => {
   return f;
 };
 
-const hasProductFilters = (f) => Boolean(f.budget || f.size || f.colour || f.fabrics.length || f.light || f.warm || f.type || f.family || f.occasion || f.designWords.length || f.onSale || f.cheapest);
+export const hasProductFilters = (f) => Boolean(f.budget || f.size || f.colour || f.fabrics.length || f.light || f.warm || f.type || f.family || f.occasion || f.designWords.length || f.onSale || f.cheapest);
 const hasSubject = (f) => Boolean(f.type || f.family || f.fabrics.length || f.designWords.length || f.occasion);
 
 // Follow-ups ("in medium?", "anything cheaper under 5k?") keep the earlier question's subject

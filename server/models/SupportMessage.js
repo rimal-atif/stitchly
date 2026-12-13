@@ -23,6 +23,7 @@ const supportMessageSchema = new mongoose.Schema(
     notice: { type: String, default: undefined },
     loginRequired: { type: Boolean, default: undefined },
     agentName: { type: String, default: undefined },
+    checkout: { type: mongoose.Schema.Types.Mixed, default: undefined }, // ordering step / summary / result shown in the chat
     attachments: { type: [{ _id: false, name: String, url: String }], default: undefined },
     clientId: { type: String, default: undefined },
     chatwootMessageId: { type: Number, default: undefined },

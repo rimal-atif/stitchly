@@ -5,6 +5,7 @@ import { getErrorMessage, getSupportSession, imageUrl, requestSupportHandover, s
 import { useAuth } from '../../context/AuthContext.jsx';
 import { SITE } from '../../config/site.js';
 import Price from './Price.jsx';
+import AssistantCheckout from './AssistantCheckout.jsx';
 
 /*
  * "Ask Stitchly" — the website support chat (one floating panel; the Chatwoot bubble stays separate).
@@ -15,10 +16,16 @@ import Price from './Price.jsx';
  *   with the chat so far; from then on the AI is paused and the team's replies appear here.
  * - The conversation lives on the server; this browser only keeps the random session token (per login), so the
  *   chat survives page changes and reloads. While a person is involved, the panel checks for replies regularly.
+ * - Ordering in the chat ("order the second one"): the server leads the customer through size, quantity and
+ *   delivery details to a summary; only "Confirm order" (or a clear yes to the CURRENT summary) places a real
+ *   order through the normal order service. See AssistantCheckout.jsx and server/services/supportCheckoutService.js.
  */
 
 const TOKEN_PREFIX = 'stitchly_support_session';
 const OLD_CHAT_KEY = 'stitchly_assistant_chat'; // the previous tab-only chat history
+// Set when a guest taps "Log in to continue" in the chat: after that login, the same conversation continues
+const CARRY_KEY = 'stitchly_support_carry';
+const ACTIVE_CHECKOUT = ['collecting', 'confirming', 'placing'];
 const MAX_TEXT = 1000;
 const HUMAN_STATES = ['handover_requested', 'human_active'];
 const TEAM_CHIP = 'Talk to our team about this order';
@@ -88,10 +95,10 @@ function CloseIcon() {
   );
 }
 
-function AssistantProduct({ product, onOpen }) {
+function AssistantProduct({ product, onOpen, onOrder, busy }) {
   const cover = product.images?.[0];
   return (
-    <li className="assistant-product">
+    <li className={`assistant-product ${onOrder ? 'assistant-product--orderable' : ''}`}>
       <Link to={`/products/${product._id}`} className="assistant-product__link" onClick={onOpen}>
         <span className="assistant-product__media">
           {cover ? <img src={imageUrl(cover)} alt="" loading="lazy" /> : <span aria-hidden="true">{SITE.name.charAt(0)}</span>}
@@ -105,6 +112,11 @@ function AssistantProduct({ product, onOpen }) {
           {product.matchNote && <span className="assistant-product__note">{product.matchNote}</span>}
         </span>
       </Link>
+      {onOrder && (
+        <button type="button" className="assistant-product__order" disabled={busy} onClick={() => onOrder(product)}>
+          Order this
+        </button>
+      )}
     </li>
   );
 }
@@ -201,9 +213,21 @@ function BoutiqueAssistant() {
   const listRef = useRef(null);
   const inputRef = useRef(null);
 
-  // Logging in or out switches to that login's own conversation
+  // Logging in or out switches to that login's own conversation. Exception: a guest who tapped "Log in to
+  // continue" while ordering keeps the same chat (the server then links it to the account).
   if (tokenState.key !== storageKey) {
-    setTokenState({ key: storageKey, token: readToken(storageKey) });
+    let carried = null;
+    try {
+      if (user && tokenState.key === tokenKey(null) && tokenState.token && sessionStorage.getItem(CARRY_KEY) === tokenState.token && !readToken(storageKey)) {
+        carried = tokenState.token;
+        writeToken(storageKey, carried);
+        writeToken(tokenState.key, null);
+      }
+      sessionStorage.removeItem(CARRY_KEY);
+    } catch {
+      /* storage unavailable: start a fresh chat */
+    }
+    setTokenState({ key: storageKey, token: carried || readToken(storageKey) });
     setFailed(null);
     setOutgoing(null);
     setHandoverOpen(false);
@@ -276,6 +300,7 @@ function BoutiqueAssistant() {
       agentName: data.agentName,
       handoverAvailable: data.handoverAvailable,
       handoverQueued: data.handoverQueued,
+      checkout: data.checkout,
       messages: mergeMessages(old?.messages, data.messages),
     }));
     if (token !== sessionToken) setSessionToken(token);
@@ -289,7 +314,13 @@ function BoutiqueAssistant() {
     setFailed(null);
     setNotice('');
     send.mutate(
-      { sessionToken, text: item.text, clientId: item.clientId, ...(item.productId ? { productId: item.productId } : {}) },
+      {
+        sessionToken,
+        text: item.text,
+        clientId: item.clientId,
+        ...(item.productId ? { productId: item.productId } : {}),
+        ...(item.action ? { action: item.action } : {}),
+      },
       {
         onSuccess: (data) => {
           applyResult(data);
@@ -316,6 +347,21 @@ function BoutiqueAssistant() {
   };
 
   const retry = () => failed && deliver(failed); // same clientId: the server never stores it twice
+
+  // An ordering button: the label is shown as the customer's message, the action tells the server exactly what
+  const act = (type, value, label) => {
+    if (send.isPending || humanMode) return;
+    deliver({ clientId: newClientId(), text: label, productId, action: { type, value: value === undefined ? '' : String(value) } });
+  };
+  const orderProduct = (product) => act('order_product', product._id, `I'd like to order ${product.name}`);
+  const rememberCarry = () => {
+    try {
+      if (sessionToken) sessionStorage.setItem(CARRY_KEY, sessionToken);
+    } catch {
+      /* ignore */
+    }
+    closeOnMobile();
+  };
 
   const startHandover = (details) => {
     handover.mutate(
@@ -369,6 +415,15 @@ function BoutiqueAssistant() {
   const canAskForTeam = handoverAvailable && !humanMode && !handoverOpen;
   const followUps = (!outgoing && !failed && !humanMode && !handoverOpen && last?.role === 'ai' ? last.suggestions || [] : []).filter((s) => s !== TEAM_CHIP || canAskForTeam);
   const loading = Boolean(sessionToken) && sessionQuery.isPending;
+  const checkoutState = session?.checkout;
+  const checkoutOpen = ACTIVE_CHECKOUT.includes(checkoutState?.status);
+  const lastCheckoutSeq = [...messages].reverse().find((m) => m.checkout)?.seq;
+  // Only the newest ordering card is live, and a summary only while it is the current one
+  const checkoutActive = (m) =>
+    !humanMode &&
+    !outgoing &&
+    m.seq === lastCheckoutSeq &&
+    (m.checkout.step === 'summary' ? checkoutState?.status === 'confirming' && checkoutState?.version === m.checkout.version : checkoutOpen);
 
   return (
     <div className={`assistant ${open ? 'assistant--open' : ''}`}>
@@ -468,7 +523,17 @@ function BoutiqueAssistant() {
                   ))}
                   {m.pending && <span className="assistant-msg__queued">Saved — will be delivered</span>}
                   {m.notice && <p className="assistant-msg__notice">{m.notice}</p>}
-                  {m.loginRequired && !user && (
+                  {m.checkout && (
+                    <AssistantCheckout
+                      step={m.checkout}
+                      active={checkoutActive(m)}
+                      busy={send.isPending}
+                      act={act}
+                      loggedIn={Boolean(user)}
+                      onNavigate={m.checkout.step === 'login' ? rememberCarry : closeOnMobile}
+                    />
+                  )}
+                  {m.loginRequired && !user && m.checkout?.step !== 'login' && (
                     <Link to="/login" className="assistant-msg__login" onClick={closeOnMobile}>
                       Log in to check your orders
                     </Link>
@@ -476,7 +541,13 @@ function BoutiqueAssistant() {
                   {m.products?.length > 0 && (
                     <ul className="assistant-products">
                       {m.products.map((p) => (
-                        <AssistantProduct key={p._id} product={p} onOpen={closeOnMobile} />
+                        <AssistantProduct
+                          key={p._id}
+                          product={p}
+                          onOpen={closeOnMobile}
+                          busy={send.isPending}
+                          onOrder={!humanMode && p.orderable !== false && p.stockStatus !== 'out_of_stock' && m.seq === last?.seq ? orderProduct : undefined}
+                        />
                       ))}
                     </ul>
                   )}

@@ -12,6 +12,9 @@ const str = (value) => String(value || '').trim();
 
 export const SUPPORT_STATES = ['ai_active', 'handover_requested', 'human_active', 'resolved'];
 export const MESSAGE_ROLES = ['customer', 'ai', 'agent', 'system'];
+// none → collecting (choices / delivery details) → confirming (summary shown) → placing → placed; or cancelled
+export const CHECKOUT_STATUSES = ['none', 'collecting', 'confirming', 'placing', 'placed', 'cancelled'];
+export const CHECKOUT_ACTIONS = ['order_product', 'size', 'color', 'quantity', 'use_saved', 'confirm', 'cancel', 'change', 'continue'];
 
 export const SUPPORT_LIMITS = {
   text: 1000, // characters in one customer message
@@ -43,6 +46,10 @@ export const supportSettings = () => {
     handoverRateLimit: int(process.env.SUPPORT_HANDOVER_RATE_LIMIT, 5),
     handoverRateWindowMs: int(process.env.SUPPORT_HANDOVER_RATE_WINDOW_MINUTES, 60) * 60 * 1000,
     retryIntervalMs: int(process.env.SUPPORT_RETRY_INTERVAL_SECONDS, 60) * 1000,
+    // Orders placed through the chat, per customer per window (the website checkout is not limited by this)
+    orderRateLimit: int(process.env.SUPPORT_ORDER_RATE_LIMIT, 5),
+    orderRateWindowMs: int(process.env.SUPPORT_ORDER_RATE_WINDOW_MINUTES, 60) * 60 * 1000,
+    quoteValidityMs: int(process.env.SUPPORT_QUOTE_VALID_MINUTES, 30) * 60 * 1000, // a summary older than this is re-checked
   };
 };
 

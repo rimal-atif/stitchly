@@ -146,7 +146,7 @@ subscription is disabled unless it is upgraded to pay-as-you-go (a decision only
 | Database | Existing PostgreSQL, database `chatwoot`, role `chatwoot` (no superuser/createdb/createrole), 114 tables |
 | Redis | Existing Redis (`redis`), ACL user `chatwoot` (no admin/`FLUSHALL`/`FLUSHDB`/`DEBUG`/`SHUTDOWN`). Used only by Chatwoot: WAHA has its own instance `redis-waha` (see below) |
 | Files | Volume `stitchly_chatwoot_storage` (attachments, avatars) — in the daily backup as `chatwoot-storage.tgz` |
-| Secrets | `CHATWOOT_SECRET_KEY_BASE`, `CHATWOOT_DB_PASSWORD`, `REDIS_CHATWOOT_PASSWORD` in `.env`. Admin sign-in in `/root/stitchly-secrets/chatwoot-admin.env` (VM, root only) and `C:\Users\user\stitchly-automation\azure-prod\chatwoot-admin.env`; admin API token in `/root/stitchly-secrets/chatwoot-api-token` |
+| Secrets | `CHATWOOT_SECRET_KEY_BASE`, `CHATWOOT_DB_PASSWORD`, `REDIS_CHATWOOT_PASSWORD` in `.env`. Original admin sign-in in `/root/stitchly-secrets/chatwoot-admin.env` (VM, root only) and `C:\Users\user\stitchly-automation\azure-prod\chatwoot-admin.env` (password since changed by the owner; 2FA on); admin API token in `/root/stitchly-secrets/chatwoot-api-token` |
 | Sign-up | Public sign-up disabled. Telemetry disabled (Chatwoot still sends a version check to chatwoot.com) |
 
 **Hardening after Phase 3 (2026-12-13):**
@@ -183,10 +183,10 @@ hidden on admin pages. Bubble bottom-left (the AI assistant and bag toast use bo
 while the filter drawer or the full-screen assistant is open. Enabled at build time by `VITE_CHATWOOT_BASE_URL` and
 `VITE_CHATWOOT_WEBSITE_TOKEN` (the inbox token is public by design; `deploy-update.sh` sets both).
 
-**Signing in:** open the URL, sign in with the email and password from your private `chatwoot-admin.env`, then
-change the password (Profile settings) if you like and turn on two-factor authentication (Profile settings →
-Password & security → Two-factor authentication: scan the QR code with an authenticator app, confirm a code, save
-the backup codes).
+**Signing in:** open the URL and sign in as the admin with your own password and a code from your authenticator
+app. **Done 2026-12-13:** the owner changed the admin password and enabled two-factor authentication. The password in
+the setup file `chatwoot-admin.env` is the original one and is no longer valid (kept only as a setup record). The
+admin API token and the "Stitchly AI" bot token used by the site are separate and keep working.
 Agents sign in only over HTTPS on 8443. The super-admin console is not public: `ssh -L 3002:127.0.0.1:3002 …` then
 http://localhost:3002/super_admin.
 

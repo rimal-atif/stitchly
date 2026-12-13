@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { SUPPORT_STATES } from '../config/support.js';
+import { CHECKOUT_STATUSES, SUPPORT_STATES } from '../config/support.js';
 
 /*
  * One customer support conversation on the website (AI first, then a human through Chatwoot if needed).
@@ -40,6 +40,35 @@ const supportSessionSchema = new mongoose.Schema(
       count: { type: Number, default: 0 },
       messageSent: { type: Boolean, default: false }, // the customer's request reached Chatwoot (this handover)
       lockUntil: { type: Date, default: null }, // one worker at a time talks to Chatwoot for this session
+    },
+    // Conversational checkout (Milestone 1). The ONLY source of truth for what may be ordered and whether the
+    // customer confirmed it: never the chat text or the AI. One draft per conversation; see supportCheckoutService.js.
+    checkout: {
+      status: { type: String, enum: CHECKOUT_STATUSES, default: 'none' },
+      product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
+      productName: { type: String, default: '' },
+      size: { type: String, default: '' },
+      color: { type: String, default: '' },
+      quantity: { type: Number, default: 0 },
+      awaiting: { type: String, default: '' }, // the question the customer was last asked
+      addressSource: { type: String, enum: ['', 'saved', 'custom'], default: '' },
+      address: {
+        fullName: { type: String, default: '' },
+        phone: { type: String, default: '' },
+        email: { type: String, default: '' },
+        street: { type: String, default: '' },
+        city: { type: String, default: '' },
+        province: { type: String, default: '' },
+        postalCode: { type: String, default: '' },
+      },
+      quote: { unitPrice: Number, subtotal: Number, deliveryFee: Number, total: Number, at: Date },
+      version: { type: Number, default: 0 }, // bumped on every change: a confirmation must name the current summary
+      prompt: { type: mongoose.Schema.Types.Mixed, default: null }, // the pending question, shown again as a reminder
+      placingAt: { type: Date, default: null },
+      orderNumber: { type: String, default: '' },
+      placedAt: { type: Date, default: null },
+      endedReason: { type: String, default: '' },
+      updatedAt: { type: Date, default: null },
     },
     agentName: { type: String, default: '' },
     resolvedAt: { type: Date },

@@ -71,6 +71,16 @@ services:
       UPLOAD_STORAGE: gridfs # product/category images live in MongoDB (backed up with the database)
       TRUST_PROXY: "1" # exactly one proxy hop: Caddy
       TZ: Asia/Karachi # dates (admin "today" filters, reports) follow Pakistan time, as on the local server
+      # Website support chat -> Chatwoot human handover (Phase 4). The api container shares no network with
+      # Chatwoot, so it uses Chatwoot's public address; Chatwoot calls back on /api/support/chatwoot/webhook.
+      CHATWOOT_BASE_URL: https://${SITE_ADDRESS}:8443
+      CHATWOOT_ACCOUNT_ID: ${CHATWOOT_ACCOUNT_ID:-1}
+      CHATWOOT_INBOX_ID: ${CHATWOOT_INBOX_ID:-1}
+      CHATWOOT_TEAM_ID: ${CHATWOOT_TEAM_ID:-1}
+      CHATWOOT_ASSIGNEE_ID: ${CHATWOOT_ASSIGNEE_ID:-}
+      CHATWOOT_WEBSITE_TOKEN: ${CHATWOOT_WEBSITE_TOKEN:-} # public website-inbox id (also in the storefront build)
+      CHATWOOT_BOT_TOKEN: ${CHATWOOT_BOT_TOKEN:-} # "Stitchly AI" agent bot: messages, assignments, labels only
+      CHATWOOT_WEBHOOK_SECRET: ${CHATWOOT_WEBHOOK_SECRET:-} # HMAC secret of the inbox webhook
     depends_on:
       mongo: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]

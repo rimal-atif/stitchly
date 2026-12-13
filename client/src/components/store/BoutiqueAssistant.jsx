@@ -1,43 +1,70 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
-import { useMutation } from '@tanstack/react-query';
-import { askAssistant, getErrorMessage, imageUrl } from '../../services/api.js';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getErrorMessage, getSupportSession, imageUrl, requestSupportHandover, sendSupportMessage } from '../../services/api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { SITE } from '../../config/site.js';
 import Price from './Price.jsx';
 
 /*
- * AI Boutique Assistant — a floating chat on storefront pages.
- * The server searches the live catalogue first and only then asks Gemini to word the answer, so every
- * product card here is a real, active, in-stock product. On a product page the product id is sent so
- * questions like "what fabric is this?" are answered from that product's own data.
- * The conversation is kept for this browser tab only (sessionStorage) and can be cleared at any time.
+ * "Ask Stitchly" — the website support chat (one floating panel; the Chatwoot bubble stays separate).
+ *
+ * - Stitchly AI answers first: products come from the live catalogue (every card is a real, in-stock product) and
+ *   order questions are answered from the logged-in customer's own orders.
+ * - The customer can ask for a person at any time ("Talk to our team"). The server opens a Chatwoot conversation
+ *   with the chat so far; from then on the AI is paused and the team's replies appear here.
+ * - The conversation lives on the server; this browser only keeps the random session token (per login), so the
+ *   chat survives page changes and reloads. While a person is involved, the panel checks for replies regularly.
  */
 
-const STORE_KEY = 'stitchly_assistant_chat';
-const MAX_KEEP = 30; // messages kept in this tab
-const HISTORY_SENT = 10; // earlier messages sent for context
+const TOKEN_PREFIX = 'stitchly_support_session';
+const OLD_CHAT_KEY = 'stitchly_assistant_chat'; // the previous tab-only chat history
+const MAX_TEXT = 1000;
+const HUMAN_STATES = ['handover_requested', 'human_active'];
+const TEAM_CHIP = 'Talk to our team about this order';
 
 const STARTERS = [
   'Lawn suits under Rs 10,000',
   'Something breathable for hot weather',
   'Black outfits in size M',
-  'What do you suggest for a wedding?',
+  'Where is my order?',
 ];
 
 const STOCK_LABELS = { in_stock: 'In stock', low_stock: 'Few left' };
+const STATUS_CLASS = { Pending: 'wait', Confirmed: 'wait', Preparing: 'wait', Shipped: 'go', Delivered: 'done', Cancelled: 'stop' };
 
-const loadChat = () => {
+const tokenKey = (user) => `${TOKEN_PREFIX}:${user?._id || 'guest'}`;
+const readToken = (key) => {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) || '[]');
-    return Array.isArray(saved) ? saved : [];
+    return localStorage.getItem(key) || null;
   } catch {
-    return [];
+    return null;
   }
 };
+const writeToken = (key, value) => {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* storage blocked: the chat still works until the page is reloaded */
+  }
+};
+const newClientId = () =>
+  (globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
 
-let nextId = Date.now();
-const newId = () => `m${(nextId += 1)}`;
+const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
+// Merges server messages into the cached list by sequence number
+const mergeMessages = (old = [], incoming = []) => {
+  const bySeq = new Map(old.map((m) => [m.seq, m]));
+  for (const m of incoming) bySeq.set(m.seq, m);
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+};
+
+// "Amna" -> "Amna · Stitchly team"; a name that already says Stitchly is shown as it is
+const teamLabel = (name) => (!name ? 'Stitchly team' : /stitchly/i.test(name) ? name : `${name} · Stitchly team`);
+
+const isSessionError = (error) => error?.response?.status === 403 && Boolean(error.response.data?.errors?.session);
 
 // Lucide icons "sparkles" and "x" (ISC licence), inlined so no icon package needs to be installed
 function SparklesIcon() {
@@ -82,32 +109,250 @@ function AssistantProduct({ product, onOpen }) {
   );
 }
 
+function AssistantOrder({ order, onOpen }) {
+  return (
+    <li className="assistant-order">
+      <div className="assistant-order__top">
+        <span className="assistant-order__number">{order.orderNumber}</span>
+        <span className={`assistant-order__status assistant-order__status--${STATUS_CLASS[order.status] || 'wait'}`}>{order.status}</span>
+      </div>
+      <p className="assistant-order__meta">
+        Placed {fmtDate(order.placedAt)} · {order.itemCount} item{order.itemCount === 1 ? '' : 's'} · {order.totalText}
+      </p>
+      {order.items?.length > 0 && (
+        <p className="assistant-order__items">
+          {order.items.join(', ')}
+          {order.itemCount > order.items.length ? '…' : ''}
+        </p>
+      )}
+      {(order.courier || order.trackingNumber) && (
+        <p className="assistant-order__meta">{[order.courier, order.trackingNumber && `Tracking ${order.trackingNumber}`].filter(Boolean).join(' · ')}</p>
+      )}
+      <Link to="/my-orders" className="assistant-order__link" onClick={onOpen}>
+        View in My Orders
+      </Link>
+    </li>
+  );
+}
+
+function HandoverForm({ guest, busy, error, onSubmit, onCancel }) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [reason, setReason] = useState('');
+  return (
+    <form
+      className="assistant-handover"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit({ ...(guest ? { name: name.trim(), email: email.trim() } : {}), reason: reason.trim() });
+      }}
+    >
+      <p className="assistant-handover__title">Talk to the Stitchly team</p>
+      <p className="assistant-handover__text">
+        A person from our team will reply here in this chat. They will see this conversation, so you don&apos;t have to repeat yourself.
+      </p>
+      {guest && (
+        <>
+          <label className="assistant-handover__label" htmlFor="handover-name">
+            Your name <span>(optional)</span>
+          </label>
+          <input id="handover-name" className="assistant__input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="name" />
+          <label className="assistant-handover__label" htmlFor="handover-email">
+            Email <span>(optional — so the team can answer by email if you leave)</span>
+          </label>
+          <input id="handover-email" type="email" className="assistant__input" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={120} autoComplete="email" />
+        </>
+      )}
+      <label className="assistant-handover__label" htmlFor="handover-reason">
+        What do you need help with? <span>(optional)</span>
+      </label>
+      <textarea id="handover-reason" className="assistant__input assistant-handover__reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} rows={2} />
+      {error && (
+        <p className="assistant-handover__error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="assistant-handover__actions">
+        <button type="submit" className="assistant__send" disabled={busy}>
+          {busy ? 'Connecting…' : 'Connect me'}
+        </button>
+        <button type="button" className="assistant__textbtn" onClick={onCancel} disabled={busy}>
+          Not now
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function BoutiqueAssistant() {
   const location = useLocation();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const storageKey = tokenKey(user);
+  const [tokenState, setTokenState] = useState(() => ({ key: storageKey, token: readToken(storageKey) }));
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState(loadChat);
   const [draft, setDraft] = useState('');
-  const [failed, setFailed] = useState(null); // { message, error }
+  const [outgoing, setOutgoing] = useState(null); // { clientId, text, productId } while being sent
+  const [failed, setFailed] = useState(null); // { clientId, text, productId, error }
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [seenSeq, setSeenSeq] = useState(0);
+  const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || document.visibilityState === 'visible');
   const listRef = useRef(null);
   const inputRef = useRef(null);
+
+  // Logging in or out switches to that login's own conversation
+  if (tokenState.key !== storageKey) {
+    setTokenState({ key: storageKey, token: readToken(storageKey) });
+    setFailed(null);
+    setOutgoing(null);
+    setHandoverOpen(false);
+  }
+  const sessionToken = tokenState.key === storageKey ? tokenState.token : null;
 
   // The product being viewed, if any (/products/:id)
   const productId = location.pathname.match(/^\/products\/([a-f0-9]{24})\/?$/i)?.[1];
 
-  const ask = useMutation({ mutationFn: askAssistant });
-
   useEffect(() => {
     try {
-      sessionStorage.setItem(STORE_KEY, JSON.stringify(messages.slice(-MAX_KEEP)));
+      sessionStorage.removeItem(OLD_CHAT_KEY);
     } catch {
-      /* storage full or blocked: the chat still works for this page */
+      /* ignore */
     }
-  }, [messages]);
+    const onVisibility = () => setPageVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  const setSessionToken = useCallback(
+    (token) => {
+      writeToken(storageKey, token);
+      setTokenState({ key: storageKey, token });
+    },
+    [storageKey],
+  );
+
+  const forgetSession = useCallback(
+    (message) => {
+      setSessionToken(null);
+      setNotice(message || '');
+    },
+    [setSessionToken],
+  );
+
+  const sessionQuery = useQuery({
+    queryKey: ['support-session', storageKey, sessionToken],
+    enabled: Boolean(sessionToken),
+    queryFn: () => getSupportSession({ sessionToken }),
+    retry: (count, error) => !isSessionError(error) && count < 1,
+    staleTime: 2000,
+    // While a person is involved, check for replies: often when the chat is open, rarely when it is closed
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!HUMAN_STATES.includes(data?.state) && !data?.handoverQueued) return false;
+      if (!pageVisible) return 60000;
+      return open ? 5000 : 20000;
+    },
+  });
+
+  // A conversation that belongs to another login or no longer exists: start afresh
+  const sessionGone = sessionQuery.isError && isSessionError(sessionQuery.error);
+  useEffect(() => {
+    if (sessionGone) forgetSession(sessionQuery.error.response.data.message);
+  }, [sessionGone, sessionQuery.error, forgetSession]);
+
+  const session = sessionToken ? sessionQuery.data : null;
+  const messages = useMemo(() => session?.messages || [], [session]);
+  const state = session?.state || 'ai_active';
+  const humanMode = HUMAN_STATES.includes(state);
+  const handoverAvailable = session ? session.handoverAvailable : true;
+
+  // Applies a server answer: stores a new token, merges the new messages into the cache
+  const applyResult = (data) => {
+    const token = data.sessionToken || sessionToken;
+    queryClient.setQueryData(['support-session', storageKey, token], (old) => ({
+      ...(old || {}),
+      state: data.state,
+      agentName: data.agentName,
+      handoverAvailable: data.handoverAvailable,
+      handoverQueued: data.handoverQueued,
+      messages: mergeMessages(old?.messages, data.messages),
+    }));
+    if (token !== sessionToken) setSessionToken(token);
+  };
+
+  const send = useMutation({ mutationFn: sendSupportMessage });
+  const handover = useMutation({ mutationFn: requestSupportHandover });
+
+  const deliver = (item) => {
+    setOutgoing(item);
+    setFailed(null);
+    setNotice('');
+    send.mutate(
+      { sessionToken, text: item.text, clientId: item.clientId, ...(item.productId ? { productId: item.productId } : {}) },
+      {
+        onSuccess: (data) => {
+          applyResult(data);
+          setOutgoing(null);
+        },
+        onError: (error) => {
+          setOutgoing(null);
+          if (isSessionError(error)) {
+            forgetSession(error.response.data.message);
+            setFailed({ ...item, clientId: newClientId(), error: 'Please send it again.' });
+            return;
+          }
+          setFailed({ ...item, error: getErrorMessage(error, 'Please try again.') });
+        },
+      },
+    );
+  };
+
+  const submitText = (text) => {
+    const clean = text.trim().slice(0, MAX_TEXT);
+    if (!clean || send.isPending) return;
+    setDraft('');
+    deliver({ clientId: newClientId(), text: clean, productId: humanMode ? undefined : productId });
+  };
+
+  const retry = () => failed && deliver(failed); // same clientId: the server never stores it twice
+
+  const startHandover = (details) => {
+    handover.mutate(
+      { sessionToken, ...details },
+      {
+        onSuccess: (data) => {
+          applyResult(data);
+          setHandoverOpen(false);
+        },
+        onError: (error) => {
+          if (isSessionError(error)) forgetSession(error.response.data.message);
+        },
+      },
+    );
+  };
+
+  const reset = () => {
+    forgetSession('');
+    setFailed(null);
+    setDraft('');
+    setHandoverOpen(false);
+    send.reset();
+    handover.reset();
+    inputRef.current?.focus();
+  };
+
+  // Unread replies from the team while the panel is closed
+  const lastSeq = messages.at(-1)?.seq || 0;
+  useEffect(() => {
+    if (open) setSeenSeq(lastSeq);
+  }, [open, lastSeq]);
+  const unread = !open && messages.some((m) => m.seq > seenSeq && (m.role === 'agent' || m.role === 'system'));
 
   // Keep the newest message in view
   useEffect(() => {
     if (open && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [messages, open, ask.isPending, failed]);
+  }, [messages, open, outgoing, failed, handoverOpen]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -119,60 +364,11 @@ function BoutiqueAssistant() {
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const send = (text) => {
-    const message = text.trim().slice(0, 500);
-    if (!message || ask.isPending) return;
-    const history = messages
-      .filter((m) => !m.error)
-      .slice(-HISTORY_SENT)
-      .map((m) => ({ role: m.role, text: m.text, ...(m.role === 'assistant' ? { productIds: (m.products || []).map((p) => p._id) } : {}) }));
-    setMessages((list) => [...list, { id: newId(), role: 'user', text: message }]);
-    setDraft('');
-    setFailed(null);
-    ask.mutate(
-      { message, history, ...(productId ? { productId } : {}) },
-      {
-        onSuccess: (data) =>
-          setMessages((list) => [
-            ...list,
-            {
-              id: newId(),
-              role: 'assistant',
-              text: data.text,
-              products: data.products || [],
-              suggestions: data.suggestions || [],
-              notice: data.notice,
-              source: data.source,
-            },
-          ]),
-        onError: (error) => setFailed({ message, error: getErrorMessage(error, 'The assistant could not answer just now. Please try again.') }),
-      },
-    );
-  };
-
-  const retry = () => {
-    if (!failed) return;
-    const { message } = failed;
-    // Drop the unanswered question; send() adds it again
-    setMessages((list) => (list.at(-1)?.role === 'user' && list.at(-1).text === message ? list.slice(0, -1) : list));
-    setTimeout(() => send(message), 0);
-  };
-
-  const reset = () => {
-    setMessages([]);
-    setFailed(null);
-    setDraft('');
-    ask.reset();
-    inputRef.current?.focus();
-  };
-
-  const onSubmit = (e) => {
-    e.preventDefault();
-    send(draft);
-  };
-
+  const closeOnMobile = () => window.innerWidth < 640 && setOpen(false);
   const last = messages.at(-1);
-  const followUps = !ask.isPending && !failed && last?.role === 'assistant' ? last.suggestions || [] : [];
+  const canAskForTeam = handoverAvailable && !humanMode && !handoverOpen;
+  const followUps = (!outgoing && !failed && !humanMode && !handoverOpen && last?.role === 'ai' ? last.suggestions || [] : []).filter((s) => s !== TEAM_CHIP || canAskForTeam);
+  const loading = Boolean(sessionToken) && sessionQuery.isPending;
 
   return (
     <div className={`assistant ${open ? 'assistant--open' : ''}`}>
@@ -180,29 +376,70 @@ function BoutiqueAssistant() {
         <section className="assistant__panel" role="dialog" aria-modal="false" aria-labelledby="assistant-title">
           <header className="assistant__head">
             <div>
-              <p className="assistant__eyebrow">Stitchly</p>
-              <h2 id="assistant-title" className="assistant__title">Boutique Assistant</h2>
+              <p className="assistant__eyebrow">{humanMode ? 'Stitchly team' : 'Stitchly AI'}</p>
+              <h2 id="assistant-title" className="assistant__title">
+                {humanMode ? 'Customer support' : 'Boutique Assistant'}
+              </h2>
             </div>
             <div className="assistant__actions">
-              <button type="button" className="assistant__textbtn" onClick={reset} disabled={!messages.length && !failed}>
-                New conversation
-              </button>
-              <button type="button" className="assistant__close" onClick={() => setOpen(false)} aria-label="Close the assistant">
+              {!humanMode && (
+                <button type="button" className="assistant__textbtn" onClick={reset} disabled={!messages.length && !failed}>
+                  New conversation
+                </button>
+              )}
+              <button type="button" className="assistant__close" onClick={() => setOpen(false)} aria-label="Close the chat">
                 ×
               </button>
             </div>
           </header>
 
-          <div ref={listRef} className="assistant__log" aria-live="polite" aria-busy={ask.isPending}>
-            {!messages.length && (
+          {state === 'handover_requested' && (
+            <p className="assistant__banner" role="status">
+              <span className="assistant__pulse" aria-hidden="true" />
+              Waiting for a team member — they will reply here. The AI assistant is paused.
+            </p>
+          )}
+          {state === 'human_active' && (
+            <p className="assistant__banner assistant__banner--live" role="status">
+              <span className="assistant__pulse" aria-hidden="true" />
+              {session?.agentName ? `${teamLabel(session.agentName).replace(' · Stitchly team', ' from Stitchly')} is chatting with you.` : 'A Stitchly team member is chatting with you.'}
+            </p>
+          )}
+          {session?.handoverQueued && (
+            <p className="assistant__banner assistant__banner--warn" role="status">
+              Our support system is briefly unreachable. Your messages are saved and will be delivered automatically.
+            </p>
+          )}
+
+          <div ref={listRef} className="assistant__log" aria-live="polite" aria-busy={send.isPending}>
+            {notice && <p className="assistant-msg assistant-msg--system">{notice}</p>}
+
+            {loading && (
+              <div className="assistant-msg assistant-msg--assistant assistant-msg--typing">
+                <span className="assistant-msg__status">Loading your conversation…</span>
+              </div>
+            )}
+
+            {sessionQuery.isError && !sessionGone && !session && (
+              <div className="assistant-msg assistant-msg--error" role="alert">
+                <p className="assistant-msg__text">{getErrorMessage(sessionQuery.error, 'Your conversation could not be loaded.')}</p>
+                <button type="button" className="assistant__textbtn" onClick={() => sessionQuery.refetch()}>
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {!loading && !messages.length && (
               <div className="assistant__welcome">
                 <p>
-                  Ask me about our collection — budget, fabric, colour, size or occasion. I only suggest pieces that are in stock right now.
+                  Hi! I&apos;m <strong>Stitchly AI</strong>, the boutique&apos;s assistant. Ask me about our collection — budget, fabric, colour, size or occasion —{' '}
+                  {user ? 'or about your orders' : 'or log in to ask about your orders'}. I only suggest pieces that are in stock right now.
                 </p>
+                {handoverAvailable && <p className="assistant__hint">Prefer a person? Choose “Talk to our team” at any time.</p>}
                 {productId && <p className="assistant__hint">You can also ask about the piece you are viewing, e.g. “What fabric is this?”</p>}
                 <div className="assistant__chips">
                   {(productId ? ['What fabric is this?', 'Which sizes are available?', ...STARTERS.slice(0, 2)] : STARTERS).map((s) => (
-                    <button key={s} type="button" className="assistant__chip" onClick={() => send(s)}>
+                    <button key={s} type="button" className="assistant__chip" onClick={() => submitText(s)}>
                       {s}
                     </button>
                   ))}
@@ -210,44 +447,100 @@ function BoutiqueAssistant() {
               </div>
             )}
 
-            {messages.map((m) => (
-              <div key={m.id} className={`assistant-msg assistant-msg--${m.role}`}>
-                <p className="assistant-msg__text">{m.text}</p>
-                {m.notice && <p className="assistant-msg__notice">{m.notice}</p>}
-                {m.products?.length > 0 && (
-                  <ul className="assistant-products">
-                    {m.products.map((p) => (
-                      <AssistantProduct key={p._id} product={p} onOpen={() => window.innerWidth < 640 && setOpen(false)} />
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
+            {messages.map((m) => {
+              if (m.role === 'system') {
+                return (
+                  <p key={m.seq} className="assistant-msg assistant-msg--system">
+                    {m.text}
+                  </p>
+                );
+              }
+              const role = m.role === 'customer' ? 'user' : m.role === 'agent' ? 'agent' : 'assistant';
+              return (
+                <div key={m.seq} className={`assistant-msg assistant-msg--${role}`}>
+                  {m.role === 'ai' && <span className="assistant-msg__who">Stitchly AI</span>}
+                  {m.role === 'agent' && <span className="assistant-msg__who">{teamLabel(m.agentName)}</span>}
+                  {m.text && <p className="assistant-msg__text">{m.text}</p>}
+                  {m.attachments?.map((a) => (
+                    <a key={a.url} className="assistant-msg__attachment" href={a.url} target="_blank" rel="noopener noreferrer">
+                      {a.name}
+                    </a>
+                  ))}
+                  {m.pending && <span className="assistant-msg__queued">Saved — will be delivered</span>}
+                  {m.notice && <p className="assistant-msg__notice">{m.notice}</p>}
+                  {m.loginRequired && !user && (
+                    <Link to="/login" className="assistant-msg__login" onClick={closeOnMobile}>
+                      Log in to check your orders
+                    </Link>
+                  )}
+                  {m.products?.length > 0 && (
+                    <ul className="assistant-products">
+                      {m.products.map((p) => (
+                        <AssistantProduct key={p._id} product={p} onOpen={closeOnMobile} />
+                      ))}
+                    </ul>
+                  )}
+                  {m.orders?.length > 0 && (
+                    <ul className="assistant-orders">
+                      {m.orders.map((o) => (
+                        <AssistantOrder key={o.orderNumber} order={o} onOpen={closeOnMobile} />
+                      ))}
+                    </ul>
+                  )}
+                  {m.handoverOffered && canAskForTeam && m.seq === last?.seq && (
+                    <button type="button" className="assistant__handover-btn" onClick={() => setHandoverOpen(true)}>
+                      Talk to our team
+                    </button>
+                  )}
+                </div>
+              );
+            })}
 
-            {ask.isPending && (
-              <div className="assistant-msg assistant-msg--assistant assistant-msg--typing" aria-label="The assistant is looking through the collection">
+            {outgoing && (
+              <div className="assistant-msg assistant-msg--user assistant-msg--sending">
+                <p className="assistant-msg__text">{outgoing.text}</p>
+              </div>
+            )}
+
+            {outgoing && !humanMode && (
+              <div className="assistant-msg assistant-msg--assistant assistant-msg--typing" aria-label="Stitchly AI is looking into it">
                 <span className="assistant-dots" aria-hidden="true">
                   <i />
                   <i />
                   <i />
                 </span>
-                <span className="assistant-msg__status">Searching the collection…</span>
+                <span className="assistant-msg__status">Stitchly AI is looking into it…</span>
               </div>
             )}
 
             {failed && (
               <div className="assistant-msg assistant-msg--error" role="alert">
-                <p className="assistant-msg__text">{failed.error}</p>
+                <p className="assistant-msg__text">
+                  “{failed.text.length > 80 ? `${failed.text.slice(0, 80)}…` : failed.text}” was not sent. {failed.error}
+                </p>
                 <button type="button" className="assistant__textbtn" onClick={retry}>
                   Try again
                 </button>
               </div>
             )}
 
+            {handoverOpen && (
+              <HandoverForm
+                guest={!user}
+                busy={handover.isPending}
+                error={handover.isError ? getErrorMessage(handover.error, 'We could not connect you just now. Please try again.') : ''}
+                onSubmit={startHandover}
+                onCancel={() => {
+                  setHandoverOpen(false);
+                  handover.reset();
+                }}
+              />
+            )}
+
             {followUps.length > 0 && (
               <div className="assistant__chips assistant__chips--follow">
                 {followUps.map((s) => (
-                  <button key={s} type="button" className="assistant__chip" onClick={() => send(s)}>
+                  <button key={s} type="button" className="assistant__chip" onClick={() => (s === TEAM_CHIP ? setHandoverOpen(true) : submitText(s))}>
                     {s}
                   </button>
                 ))}
@@ -255,9 +548,21 @@ function BoutiqueAssistant() {
             )}
           </div>
 
-          <form className="assistant__form" onSubmit={onSubmit}>
+          {canAskForTeam && messages.length > 0 && (
+            <button type="button" className="assistant__team-link" onClick={() => setHandoverOpen(true)}>
+              Talk to our team
+            </button>
+          )}
+
+          <form
+            className="assistant__form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitText(draft);
+            }}
+          >
             <label htmlFor="assistant-input" className="visually-hidden">
-              Ask the boutique assistant
+              {humanMode ? 'Message the Stitchly team' : 'Ask the boutique assistant'}
             </label>
             <input
               id="assistant-input"
@@ -265,11 +570,11 @@ function BoutiqueAssistant() {
               className="assistant__input"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              maxLength={500}
-              placeholder="e.g. Cotton kurtas under Rs 5,000"
+              maxLength={MAX_TEXT}
+              placeholder={humanMode ? 'Write to the Stitchly team…' : 'e.g. Cotton kurtas under Rs 5,000'}
               autoComplete="off"
             />
-            <button type="submit" className="assistant__send" disabled={!draft.trim() || ask.isPending}>
+            <button type="submit" className="assistant__send" disabled={!draft.trim() || send.isPending}>
               Send
             </button>
           </form>
@@ -281,12 +586,13 @@ function BoutiqueAssistant() {
         className="assistant__launcher"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        aria-label={open ? 'Close the boutique assistant' : 'Open the boutique assistant'}
+        aria-label={open ? 'Close the chat' : unread ? 'Open the chat — new reply from the Stitchly team' : 'Open the Stitchly chat'}
       >
         <span className="assistant__launcher-icon" aria-hidden="true">
           {open ? <CloseIcon /> : <SparklesIcon />}
         </span>
         <span className="assistant__launcher-text">{open ? 'Close' : 'Ask Stitchly'}</span>
+        {unread && <span className="assistant__unread" aria-hidden="true" />}
       </button>
     </div>
   );

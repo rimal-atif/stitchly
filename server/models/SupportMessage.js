@@ -1,0 +1,45 @@
+import mongoose from 'mongoose';
+import { MESSAGE_ROLES } from '../config/support.js';
+
+/*
+ * A message in a website support conversation (see SupportSession).
+ *   customer  typed by the shopper (clientId makes a resent message idempotent)
+ *   ai        the assistant's answer (product cards / order summaries are snapshots of real data)
+ *   agent     a human reply received from Chatwoot (chatwootMessageId makes a repeated webhook harmless)
+ *   system    status notices ("connecting you to our team", "resolved")
+ * `forward` tracks customer messages that must reach Chatwoot while a human is handling the conversation.
+ */
+const supportMessageSchema = new mongoose.Schema(
+  {
+    session: { type: mongoose.Schema.Types.ObjectId, ref: 'SupportSession', required: true },
+    seq: { type: Number, required: true },
+    role: { type: String, enum: MESSAGE_ROLES, required: true },
+    text: { type: String, default: '' },
+    products: { type: [mongoose.Schema.Types.Mixed], default: undefined },
+    orders: { type: [mongoose.Schema.Types.Mixed], default: undefined },
+    productIds: { type: [String], default: undefined, select: false }, // for follow-up questions ("the first one")
+    suggestions: { type: [String], default: undefined },
+    handoverOffered: { type: Boolean, default: undefined },
+    notice: { type: String, default: undefined },
+    loginRequired: { type: Boolean, default: undefined },
+    agentName: { type: String, default: undefined },
+    attachments: { type: [{ _id: false, name: String, url: String }], default: undefined },
+    clientId: { type: String, default: undefined },
+    chatwootMessageId: { type: Number, default: undefined },
+    forward: {
+      status: { type: String, enum: ['pending', 'sent'], default: undefined },
+      attempts: { type: Number, default: undefined },
+    },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true }
+);
+
+supportMessageSchema.index({ session: 1, seq: 1 }, { unique: true });
+supportMessageSchema.index({ session: 1, clientId: 1 }, { unique: true, partialFilterExpression: { clientId: { $type: 'string' } } });
+supportMessageSchema.index({ chatwootMessageId: 1 }, { unique: true, partialFilterExpression: { chatwootMessageId: { $type: 'number' } } });
+supportMessageSchema.index({ 'forward.status': 1 }, { partialFilterExpression: { 'forward.status': 'pending' } });
+supportMessageSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const SupportMessage = mongoose.model('SupportMessage', supportMessageSchema);
+export default SupportMessage;

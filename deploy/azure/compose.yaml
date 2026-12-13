@@ -105,6 +105,7 @@ services:
       EXECUTIONS_DATA_PRUNE_MAX_COUNT: "10000"
     volumes:
       - n8n_data:/home/node/.n8n
+    networks: [default, automation] # automation: private link to WAHA (Phase 2)
     security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -166,7 +167,9 @@ services:
     environment:
       REDIS_ADMIN_PASSWORD: ${REDIS_ADMIN_PASSWORD:?}
       REDIS_CHATWOOT_PASSWORD: ${REDIS_CHATWOOT_PASSWORD:?}
-    # ACL users: default user disabled; "admin" for health checks/backups; "chatwoot" cannot run admin commands.
+      REDIS_WAHA_PASSWORD: ${REDIS_WAHA_PASSWORD:?}
+    # ACL users: default user disabled; "admin" for health checks/backups; "chatwoot" cannot run admin commands;
+    # "waha" is limited to WAHA's own keys (waha-<worker id>:* job queues), no admin or dangerous commands.
     command:
       - sh
       - -c
@@ -175,7 +178,8 @@ services:
         printf '%s\n' \
           "user default off" \
           "user admin on >$$REDIS_ADMIN_PASSWORD ~* &* +@all" \
-          "user chatwoot on >$$REDIS_CHATWOOT_PASSWORD ~* &* +@all -@admin -flushall -flushdb -debug -shutdown" > /tmp/users.acl
+          "user chatwoot on >$$REDIS_CHATWOOT_PASSWORD ~* &* +@all -@admin -flushall -flushdb -debug -shutdown" \
+          "user waha on >$$REDIS_WAHA_PASSWORD resetkeys ~waha-* resetchannels &waha-* +@all -@admin -@dangerous +info -select -swapdb -move" > /tmp/users.acl
         exec redis-server --aclfile /tmp/users.acl --appendonly yes --maxmemory 192mb --maxmemory-policy noeviction --save 900 1 --save 300 100
     volumes:
       - redis_data:/data
@@ -189,9 +193,61 @@ services:
     memswap_limit: 320m
     logging: *logging
 
+  # ---- Phase 2: WAHA (WhatsApp HTTP API), GOWS engine. Private: no published port, no Caddy route. ----
+  # Both of its networks are internal, so WAHA has NO internet access until WhatsApp is deliberately enabled later.
+  waha:
+    image: devlikeapro/waha:gows-2026.11.1 # Apache-2.0; Core edition includes all former Plus features since 2026.6.1
+    restart: unless-stopped
+    networks: [automation, data]
+    environment:
+      TZ: Asia/Karachi
+      NODE_OPTIONS: "--max-old-space-size=320 --network-family-autoselection-attempt-timeout=2000" # image default allows 16 GB
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY:?} # sha512:<hash> — only the hash is given to WAHA's API check
+      WAHA_API_KEY_PLAIN: ${WAHA_API_KEY_PLAIN:?} # required by WAHA's Chatwoot app to call its own API
+      WAHA_API_KEY_EXCLUDE_PATH: ping # only the liveness probe is unauthenticated
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: stitchly-admin
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?}
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      WHATSAPP_SWAGGER_USERNAME: stitchly-admin # set explicitly: otherwise WAHA generates one and prints it to the log
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?}
+      WAHA_WORKER_ID: stitchly # Redis queue prefix becomes "waha-stitchly:" (matches the Redis ACL)
+      WAHA_PRINT_QR: "false" # never print QR codes into logs
+      WAHA_LOG_FORMAT: JSON
+      WAHA_LOG_LEVEL: info
+      WAHA_LOCAL_STORE_BASE_DIR: /app/.sessions
+      WHATSAPP_RESTART_ALL_SESSIONS: "false" # never auto-start STOPPED sessions; running ones still resume after restarts
+      WHATSAPP_FILES_LIFETIME: "180"
+      WHATSAPP_HOOK_URL: http://n8n:5678/webhook/waha-events
+      WHATSAPP_HOOK_EVENTS: session.status,message,message.ack
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:?}
+      WHATSAPP_HOOK_RETRIES_POLICY: exponential
+      WHATSAPP_HOOK_RETRIES_ATTEMPTS: "6"
+      WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "2"
+      WAHA_APPS_ENABLED: "true"
+      WAHA_APPS_ON: chatwoot # ready for Phase 3; inert until a Chatwoot app is configured on a session
+      REDIS_URL: redis://waha:${REDIS_WAHA_PASSWORD}@redis:6379
+    volumes:
+      - waha_sessions:/app/.sessions
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:3000/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    depends_on:
+      redis: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 640m
+    memswap_limit: 800m
+    logging: *logging
+
 networks:
   data:
     internal: true # no route to the internet and nothing published to the host
+  automation:
+    internal: true # n8n <-> WAHA only; no internet access for WAHA (WhatsApp not enabled yet)
 
 volumes:
   caddy_data:
@@ -204,3 +260,5 @@ volumes:
     name: stitchly_postgres_data
   redis_data:
     name: stitchly_redis_data
+  waha_sessions:
+    name: stitchly_waha_sessions

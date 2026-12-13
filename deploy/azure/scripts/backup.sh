@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Daily Stitchly backup: MongoDB (incl. GridFS images), n8n (SQLite + files incl. encryption-key config), PostgreSQL
-# (all databases + roles), Redis snapshot, stack config.
+# (all databases + roles), Redis snapshot, WAHA session storage (SQLite copied consistently), stack config.
 # Copies to Azure Blob Storage with the VM's managed identity (no keys stored). Keeps 7 days locally; Blob keeps 35.
 set -euo pipefail
 cd /opt/stitchly
@@ -22,6 +22,20 @@ fi
 if docker compose ps --status running -q redis | grep -q .; then
   docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_ADMIN_PASSWORD" redis-cli --no-auth-warning --user admin --rdb /tmp/backup.rdb >/dev/null && cat /tmp/backup.rdb && rm -f /tmp/backup.rdb' > "$W/redis.rdb"
   head -c 5 "$W/redis.rdb" | grep -q REDIS
+fi
+# WAHA sessions (WhatsApp session state + WAHA's own SQLite database). SQLite files are copied with ".backup"
+# (consistent while WAHA runs) and integrity-checked; -wal/-shm files are not needed after that.
+WAHA=/var/lib/docker/volumes/stitchly_waha_sessions/_data
+if [ -d "$WAHA" ]; then
+  S=$(mktemp -d); chmod 700 "$S"
+  tar -cf - -C "$WAHA" --exclude='*-wal' --exclude='*-shm' --exclude='*.sqlite3' --exclude='*.sqlite' --exclude='*.db' . | tar -xf - -C "$S"
+  while IFS= read -r -d '' f; do
+    mkdir -p "$S/$(dirname "$f")"
+    sqlite3 "$WAHA/$f" ".backup '$S/$f'"
+    sqlite3 "$S/$f" "pragma integrity_check;" | grep -qx ok
+  done < <(cd "$WAHA" && find . -type f \( -name '*.sqlite3' -o -name '*.sqlite' -o -name '*.db' \) -print0)
+  tar -czf "$W/waha-sessions.tgz" -C "$S" .
+  rm -rf "$S"
 fi
 tar -czf "$W/config.tgz" -C /opt/stitchly .env compose.yaml Caddyfile mongo-init postgres-init scripts
 (cd "$W" && sha256sum * > SHA256SUMS)

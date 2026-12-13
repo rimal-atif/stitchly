@@ -1,6 +1,6 @@
 # Stitchly — next phases on the existing Azure VM
 
-**Status:** Phase 1 done 2026-12-13 (see README "Memory limits and data services"). Phase 2 awaits review.
+**Status:** Phase 1 and Phase 2 done 2026-12-13 (see README). Phase 3 (Chatwoot) awaits review.
 
 Audit date: 2026-12-13. Nothing in this plan has been provisioned. No secrets in this file.
 
@@ -169,7 +169,7 @@ cases.
 |---|---|---|---|
 | 0 | This audit + plan | none | none |
 | 1 ✅ | Memory limits (live, no restarts); PostgreSQL 16 + Redis 7.4 (private); backup/health extended; restore test | $0 | none (done 2026-12-13) |
-| 2 | WAHA (no account), n8n WhatsApp workflows with mock events, `WHATSAPP_MODE=off`, QR procedure doc | $0 | none (internal only) |
+| 2 ✅ | WAHA (no account, no internet), n8n WhatsApp workflows tested with mock events, `WHATSAPP_MODE=off` | $0 | none (done 2026-12-13) |
 | 3 | Chatwoot on :8443 (or Option B), admin account (you), website widget, inboxes | $0 (or +$3.65) | storefront redeploy for the widget |
 | 4 | Website automations + `ENABLED_EVENT_TYPES` gate, each feature tested then enabled | $0 | router publish (dry-run first) |
 | 5 | AI support/Chatwoot bot; WhatsApp linking when a number exists (you scan the QR) | $0 | WhatsApp ban risk (see §5) |

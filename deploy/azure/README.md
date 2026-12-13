@@ -161,10 +161,14 @@ subscription is disabled unless it is upgraded to pay-as-you-go (a decision only
   the private copy and every `config.tgz` backup).
 - **Hub calls blocked:** `extra_hosts` points `hub.2.chatwoot.com` to 127.0.0.1 in both Chatwoot containers, so the
   daily version check no longer sends the host name/version (side effect: no "new version available" banner).
-- **Email:** SMTP settings are wired in `compose.yaml` but inactive until `CHATWOOT_SMTP_*` are set. After creating
-  a Brevo SMTP key, save it (key only) in `C:\Users\user\stitchly-automation\azure-prod\brevo-smtp-key.txt` and
-  run `bash deploy/azure/scripts/enable-chatwoot-smtp.sh` (stores it in `.env`, recreates only the Chatwoot
-  containers, sends one test email to `ALERT_EMAIL`). Brevo free plan: 300 emails/day shared with n8n.
+- **Email (enabled 2026-12-13):** Chatwoot sends through the Brevo SMTP relay (`smtp-relay.brevo.com:587`,
+  STARTTLS, login auth) as **Stitchly <verified sender>** — the same verified Brevo sender and name as the n8n
+  customer emails. The SMTP login and SMTP key are only in `/opt/stitchly/.env` (`CHATWOOT_SMTP_*`, mode 600) and
+  the private copies (`azure-prod\.env`, `azure-prod\brevo-smtp-key.txt`, readable only by the admin's Windows user).
+  Test email delivered 2026-12-13 16:04 UTC (Brevo: delivered + opened). Inbound email is off (no email inbox, no
+  inbound service). To rotate the key: replace `brevo-smtp-key.txt` and rerun
+  `bash deploy/azure/scripts/enable-chatwoot-smtp.sh` (recreates only the Chatwoot containers, sends one test email).
+  Brevo free plan: 300 emails/day shared with n8n.
 - **Note for `deploy-update.sh`:** its `docker compose up -d` will recreate `redis` (ACL/maxmemory changed in
   compose, already applied live) and `n8n` (network attached live) once — a few seconds of Chatwoot/n8n restart.
 
@@ -186,7 +190,7 @@ the backup codes).
 Agents sign in only over HTTPS on 8443. The super-admin console is not public: `ssh -L 3002:127.0.0.1:3002 …` then
 http://localhost:3002/super_admin.
 
-**Email (not yet enabled — see hardening notes above for the one-step enable script):** Chatwoot needs SMTP. The Brevo account has the SMTP relay (`smtp-relay.brevo.com:587`)
+**Email setup reference (now enabled — see the hardening notes above):** Chatwoot needs SMTP. The Brevo account has the SMTP relay (`smtp-relay.brevo.com:587`)
 and `ALERT_SENDER` is a verified sender, but the Brevo **API key is not an SMTP key**. To enable: create an SMTP key
 in Brevo (SMTP & API → SMTP), add to `/opt/stitchly/.env`: `SMTP_ADDRESS=smtp-relay.brevo.com`, `SMTP_PORT=587`,
 `SMTP_USERNAME=<Brevo SMTP login>`, `SMTP_PASSWORD=<SMTP key>`, `SMTP_AUTHENTICATION=login`,

@@ -24,6 +24,11 @@
 		reverse_proxy api:5000
 	}
 
+	# WhatsApp (WAHA) webhooks are internal only: WAHA calls n8n directly on the private Docker network
+	handle /webhook/waha* {
+		respond 404
+	}
+
 	# n8n production webhooks only — the n8n editor and its REST API are not exposed
 	handle /webhook/* {
 		reverse_proxy n8n:5678

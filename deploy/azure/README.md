@@ -12,10 +12,11 @@ Internet ──443/80──▶ Caddy (automatic Let's Encrypt HTTPS, security he
                        ├─ /            → React storefront (static build, SPA fallback)
                        ├─ /api/*       → api:5000   (Express 5, Node 24)
                        ├─ /uploads/*   → api:5000   (images served from MongoDB GridFS)
-                       ├─ /webhook/*   → n8n:5678   (production webhooks only)
+                       ├─ /webhook/*   → n8n:5678   (production webhooks only; /webhook/waha* → 404)
                        └─ /api/automation/* → 404   (n8n reaches it privately at http://api:5000)
 Private Docker network: mongo:27017 (MongoDB 9.0.9, auth on) · n8n 3.5.4 · n8n task runners 3.5.4
 Internal "data" network (no internet, no published ports): postgres:5432 (PostgreSQL 16 + pgvector) · redis:6379 (7.4)
+Internal "automation" network (no internet): waha:3000 (WAHA 2026.11.1, GOWS) <-> n8n:5678 (WhatsApp webhooks)
 Loopback only (SSH tunnel): MongoDB 127.0.0.1:27017 · n8n editor 127.0.0.1:5678
 ```
 
@@ -45,6 +46,55 @@ Limits were applied to the running containers with `docker update` (no restart) 
   `FLUSHDB`, `DEBUG` or `SHUTDOWN`).
 - Passwords: `POSTGRES_SUPERUSER_PASSWORD`, `CHATWOOT_DB_PASSWORD`, `REDIS_ADMIN_PASSWORD`, `REDIS_CHATWOOT_PASSWORD`
   in `/opt/stitchly/.env` (random, 48 hex characters).
+
+### WhatsApp infrastructure (Phase 2, 2026-12-13) — no WhatsApp account linked, sending disabled
+
+| Item | Configuration |
+|---|---|
+| Image | `devlikeapro/waha:gows-2026.11.1` (Apache-2.0, Core edition — all former Plus features free since 2026.6.1), engine GOWS (no browser) |
+| Networks | `automation` + `data`, **both internal**: WAHA has no internet access, no published port and no Caddy route. WhatsApp cannot be reached until egress is deliberately added in the linking phase |
+| API auth | `WAHA_API_KEY=sha512:<hash>`; clients send the plain key (`WAHA_API_KEY_PLAIN`) in `X-Api-Key`. Only `/ping` is unauthenticated |
+| Dashboard | enabled, user `stitchly-admin`, password `WAHA_DASHBOARD_PASSWORD`; reachable only from inside the Docker networks. Swagger disabled (credentials set so WAHA never generates and logs one) |
+| Sessions | local file storage in volume `stitchly_waha_sessions` (`/app/.sessions`); no PostgreSQL. `WHATSAPP_RESTART_ALL_SESSIONS=false` (stopped sessions are never auto-started) |
+| Webhooks | `http://n8n:5678/webhook/waha-events`, events `session.status,message,message.ack`, HMAC-SHA512 (`WAHA_WEBHOOK_HMAC_KEY`, header `X-Webhook-Hmac`), exponential retries ×6 |
+| Chatwoot app | `WAHA_APPS_ENABLED=true`, `WAHA_APPS_ON=chatwoot`, Redis queues `waha-stitchly:*` (Redis ACL user `waha`: only `waha-*` keys, no admin/dangerous commands). Inert until a Chatwoot app is added to a session |
+| Memory | `mem_limit 640m`, Node heap capped at 320 MB (image default allowed 16 GB). Idle ≈ 230 MB |
+
+n8n (all new; no existing workflow changed). Credentials `WahaApiKeyCred01` (header auth) and `WahaHookHmacCred1` (crypto)
+were imported with the n8n CLI on the server. Data table `stitchly_whatsapp_log` (`daFtFrtDRom0aRRq`); new
+`stitchly_settings` rows `WHATSAPP_MODE=off`, `WAHA_API_BASE`, `WAHA_SESSION`, `WHATSAPP_TEST_URL`. Source:
+`n8n/whatsapp-workflows.js` (run in the editor's browser session; idempotent).
+
+| Workflow | Purpose |
+|---|---|
+| `Stitchly - WhatsApp: Inbound events (WAHA webhook)` (published) | Verifies HMAC-SHA512 over the raw body, timestamp ≤ 5 min, schema; dedups by WhatsApp message id (also under concurrent delivery); logs; applies delivery acks to outbound rows. 401 bad/missing signature, 400 invalid payload, 200 duplicate |
+| `Stitchly - WhatsApp: Send message` (published sub-workflow) | `WHATSAPP_MODE`: `off` = log only, `test` = mock WAHA, `live` = **refused in code** until WhatsApp is approved. Validates number/text/eventId, dedups by eventId, 3 tries 2 s apart, logs masked numbers |
+| `Stitchly - WhatsApp: Mock WAHA (test only)` (published) | Simulates `/api/sendText` (`[mock:ok|flaky|fail|bad]`), requires the WAHA API key |
+| `Stitchly - WhatsApp: Test suite (manual, mock only)` | 8 sender cases; run manually |
+
+The Stitchly backend never calls WAHA; WhatsApp delivery is n8n's job (the backend only records opted-in contacts).
+The event router is not wired to the WhatsApp sender yet (later phase), so live order events cannot trigger WhatsApp.
+
+Phase 2 tests (2026-12-13): inbound 12/12 (valid, retry duplicate, new-envelope duplicate, wrong key, tampered body,
+no signature, wrong algorithm, stale timestamp, malformed JSON, unknown event, missing id, session FAILED); concurrent
+duplicates 5/5 (3 simultaneous deliveries → 1 processed, 2 duplicates); sender off/test/live all as designed; delivery
+ack updates the outbound row; mock rejects missing/wrong API key (403); WAHA restart keeps sessions; killed process
+is restarted by Docker; WAHA session backup restored from Blob into a network-less WAHA. Test rows and the test
+session were deleted afterwards.
+
+Known limits: the sender retries client errors (4xx) too (3 tries, harmless); WAHA publishes no RAM figures per
+WhatsApp session (measure after linking); a real WAHA-signed delivery was observed reaching n8n once (retried on 404
+before the workflow existed) but end-to-end message events can only be verified after a number is linked.
+
+**Linking a WhatsApp number later (NOT done — needs your approval and a dedicated number):**
+1. Give WAHA internet egress: add a non-internal network for `waha` only (e.g. `waha_egress`), `docker compose up -d --no-deps waha`.
+2. Open the dashboard through SSH: temporarily publish `127.0.0.1:3001:3000` for `waha`, then
+   `ssh -i ~/.ssh/stitchly_azure -L 3001:127.0.0.1:3001 azureuser@stitchly.southindia.cloudapp.azure.com` and open
+   `http://localhost:3001/dashboard` (user `stitchly-admin`). Remove the published port afterwards.
+3. Create and start session `default`, and scan the QR code with WhatsApp on the dedicated phone (Linked devices).
+4. Confirm `session.status` `WORKING` arrives in `stitchly_whatsapp_log`; health checks then alert on `FAILED`/`SCAN_QR_CODE`.
+5. Change the hard stop in the sender's `Prepare` node, wire the event router to the sender for opted-in customers,
+   test with your own number in `test`-like conditions, then set `WHATSAPP_MODE=live`.
 
 | Item | Value |
 |---|---|
@@ -136,6 +186,7 @@ az vm start -g stitchly-production-rg -n stitchly-vm
 - `n8n-files.tgz` — the rest of the n8n folder, including the `config` file with the encryption key
 - `postgres-all.sql.gz` — `pg_dumpall` of every PostgreSQL database plus roles (checked for the completion marker)
 - `redis.rdb` — Redis snapshot taken through the `admin` ACL user
+- `waha-sessions.tgz` — WAHA session storage; SQLite files copied with `.backup` and integrity-checked
 - `config.tgz` — `.env` (all secrets), compose file, Caddyfile, mongo-init, postgres-init, scripts
 - `SHA256SUMS`
 
@@ -161,6 +212,8 @@ gunzip -c postgres-all.sql.gz | docker compose exec -T postgres psql -U postgres
 
 (Two "current user cannot be dropped" errors for the `postgres` role are expected.) Restore Redis: `docker compose stop
 redis`, copy `redis.rdb` to `dump.rdb` in the `stitchly_redis_data` volume, remove the `appendonlydir` folder, start.
+Restore WAHA: `docker compose stop waha`, empty the `stitchly_waha_sessions` volume, extract `waha-sessions.tgz` into it,
+`docker compose start waha`.
 
 Restore test 2026-12-13: marker rows written to PostgreSQL and Redis, backup taken, downloaded back from Blob (all
 checksums matched), restored into throwaway containers on an isolated network: marker, `chatwoot` role (no superuser),

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every 5 minutes: containers, restarts, API + DB, PostgreSQL, Redis, per-container memory vs limit, HTTPS
+# Every 5 minutes: containers, restarts, API + DB, PostgreSQL, Redis (incl. no anonymous access), WAHA, per-container memory vs limit, HTTPS
 # certificate, disk, memory. Logs every run; on a new problem
 # emails the admin alert address through Brevo (at most once per problem per 6 hours).
 # Controlled tests: HEALTH_TEST=1 adds a clearly labelled fake problem (to test the alert email);
@@ -9,7 +9,7 @@ cd /opt/stitchly
 set -a; . ./.env; set +a
 LOG=/var/log/stitchly/health.log; STATE=/var/lib/stitchly-health; mkdir -p "$STATE" /var/log/stitchly
 P=()
-for s in caddy mongo api n8n task-runners postgres redis; do
+for s in caddy mongo api n8n task-runners postgres redis waha; do
   st=$(docker compose ps --format '{{.State}} {{.Health}}' "$s" 2>/dev/null)
   case "$st" in running*unhealthy*|"") P+=("container $s: ${st:-missing}");; running*) ;; *) P+=("container $s: $st");; esac
   id=$(docker compose ps -q "$s"); rc=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)
@@ -18,6 +18,11 @@ for s in caddy mongo api n8n task-runners postgres redis; do
 done
 docker compose exec -T postgres pg_isready -U postgres -q 2>/dev/null || P+=("PostgreSQL not accepting connections")
 docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_ADMIN_PASSWORD" redis-cli --no-auth-warning --user admin ping' 2>/dev/null | grep -q PONG || P+=("Redis not answering")
+docker compose exec -T redis redis-cli ping 2>&1 | grep -q NOAUTH || P+=("Redis accepts unauthenticated connections")
+# WAHA: liveness is the container health check; a linked WhatsApp session that is not WORKING is a problem
+ws=$(docker compose exec -T waha sh -c 'curl -s -m 5 -H "X-Api-Key: $WAHA_API_KEY_PLAIN" "http://127.0.0.1:3000/api/sessions?all=true"' 2>/dev/null)
+echo "$ws" | grep -q '^\[' || P+=("WAHA API not answering")
+echo "$ws" | grep -qE '"status":"(FAILED|SCAN_QR_CODE)"' && P+=("WAHA session needs attention: $(echo "$ws" | grep -oE '"name":"[^"]*","status":"(FAILED|SCAN_QR_CODE)"' | head -3 | tr '\n' ' ')")
 # Any container above 90 % of its memory limit (it would be OOM-killed and restarted at 100 %)
 while read -r name pct; do pct=${pct%.*}; pct=${pct%\%}; [ "${pct:-0}" -ge 90 ] && P+=("container $name at ${pct}% of its memory limit"); done \
   < <(docker stats --no-stream --format '{{.Name}} {{.MemPerc}}' 2>/dev/null)

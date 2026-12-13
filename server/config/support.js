@@ -15,6 +15,12 @@ export const MESSAGE_ROLES = ['customer', 'ai', 'agent', 'system'];
 // none → collecting (choices / delivery details) → confirming (summary shown) → placing → placed; or cancelled
 export const CHECKOUT_STATUSES = ['none', 'collecting', 'confirming', 'placing', 'placed', 'cancelled'];
 export const CHECKOUT_ACTIONS = ['order_product', 'size', 'color', 'quantity', 'use_saved', 'confirm', 'cancel', 'change', 'continue'];
+// AI cart management (Milestone 2): buttons on the chat's cart, outfit and question cards. A value only names a
+// choice ("M", "2", a card version, a product id): never a price, a cart line id, a customer or a total.
+export const CART_ACTIONS = [
+  'cart_add_product', 'cart_size', 'cart_color', 'cart_qty', 'cart_pick', 'cart_confirm', 'cart_cancel', 'cart_continue',
+  'cart_remove', 'cart_inc', 'cart_dec', 'cart_view',
+];
 
 export const SUPPORT_LIMITS = {
   text: 1000, // characters in one customer message

@@ -193,7 +193,7 @@ export const resolveProduct = async ({ text, session, pageProductId, actionProdu
   return {};
 };
 
-const productCard = (p) => ({
+export const productCard = (p) => ({
   _id: p._id,
   name: p.name,
   images: p.images,

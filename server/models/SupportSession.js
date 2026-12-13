@@ -70,6 +70,16 @@ const supportSessionSchema = new mongoose.Schema(
       endedReason: { type: String, default: '' },
       updatedAt: { type: Date, default: null },
     },
+    // AI cart management (Milestone 2, supportCartService.js). The cart itself is the customer's real Cart
+    // document; these only remember the open question/confirmation of this conversation:
+    //   cartAction   { status open|running|closed, kind, version, expiresAt, awaiting, … } — never trusted from the browser
+    //   cartSnapshot { version, itemIds } — what the last cart card showed (buttons name an index, not an id)
+    //   cartFocus    the cart line the customer last worked on ("this one", "its quantity")
+    cartAction: { type: mongoose.Schema.Types.Mixed, default: null },
+    cartSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
+    cartFocus: { type: String, default: null },
+    focus: { type: String, enum: ['', 'checkout', 'cart'], default: '' }, // which flow asked the last question
+    lang: { type: String, enum: ['en', 'roman_ur'], default: 'en' }, // the language the customer writes in
     agentName: { type: String, default: '' },
     resolvedAt: { type: Date },
     lastActivityAt: { type: Date, default: Date.now },

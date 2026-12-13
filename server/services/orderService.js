@@ -143,7 +143,7 @@ const createOrderFromLines = async (user, lines, checkout, expectedTotal, { clea
             stockAlerts = []; // the transaction callback may be retried
             for (const [productId, qty] of qtyByProduct) await deductStock(productId, qty, session);
             [order] = await Order.create([{ ...orderData, orderNumber }], { session });
-            if (clearCart) await Cart.updateOne({ customer: user._id }, { $set: { items: [] } }, { session });
+            if (clearCart) await Cart.updateOne({ customer: user._id }, { $set: { items: [] }, $inc: { __v: 1 } }, { session });
           });
         } finally {
           await session.endSession();
@@ -163,7 +163,7 @@ const createOrderFromLines = async (user, lines, checkout, expectedTotal, { clea
         const order = await Order.create({ ...orderData, orderNumber });
         // The order exists now — clearing the cart must not undo it
         if (clearCart) {
-          await Cart.updateOne({ customer: user._id }, { $set: { items: [] } }).catch((err) =>
+          await Cart.updateOne({ customer: user._id }, { $set: { items: [] }, $inc: { __v: 1 } }).catch((err) =>
             console.error('Order placed but cart could not be cleared:', err.message)
           );
         }

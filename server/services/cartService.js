@@ -1,6 +1,9 @@
+import mongoose from 'mongoose';
 import Product from '../models/Product.js';
-import { getVisibleCategories, stockStatus } from './catalogService.js';
-import { deliveryFeeFor } from '../config/orders.js';
+import Cart from '../models/Cart.js';
+import ApiError from '../utils/ApiError.js';
+import { findVisibleProduct, getVisibleCategories, stockStatus } from './catalogService.js';
+import { deliveryFeeFor, MAX_QTY_PER_ITEM } from '../config/orders.js';
 import { publicPriceFields, sellingPrice } from '../utils/pricing.js';
 
 /*
@@ -124,4 +127,178 @@ export const buildCartView = async (cart) => {
       canCheckout: items.length > 0 && okItems.length === items.length,
     },
   };
+};
+
+// ======================================================================================================
+// Cart changes — ONE implementation used by the website (controllers/cartController.js) and by the AI
+// assistant in the support chat (services/supportCartService.js). Every function works on the cart of the
+// customer id it is given (always the verified login), re-reads the product from MongoDB and enforces the
+// same rules: visible + active product, real size/colour options, shared stock across variants, at most
+// MAX_QTY_PER_ITEM per line. Saves use optimistic concurrency (Cart schema): if the same cart was changed at
+// the same moment (two tabs, website + chat, a double click), the change is re-applied to the fresh cart.
+// ======================================================================================================
+
+export const readQuantity = (value) => {
+  const quantity = Number(value ?? 1);
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    throw new ApiError(400, 'Quantity must be a whole number of at least 1', { quantity: 'Choose a quantity of 1 or more' });
+  }
+  if (quantity > MAX_QTY_PER_ITEM) {
+    throw new ApiError(400, `You can add up to ${MAX_QTY_PER_ITEM} of one item`, { quantity: `Maximum ${MAX_QTY_PER_ITEM} per item` });
+  }
+  return quantity;
+};
+
+// Total quantity of a product already in the cart (all sizes/colours), optionally ignoring one line
+const qtyInCart = (cart, productId, ignoreItemId) =>
+  cart.items
+    .filter((i) => i.product.equals(productId) && (!ignoreItemId || !i._id.equals(ignoreItemId)))
+    .reduce((sum, i) => sum + i.quantity, 0);
+
+const isVersionError = (err) => err?.name === 'VersionError' || err instanceof mongoose.Error.VersionError;
+
+/** Loads the customer's cart, applies `change(cart)` and saves; retried on a concurrent change. */
+const withCart = async (customerId, change, { create = false } = {}) => {
+  for (let attempt = 1; ; attempt += 1) {
+    let cart = await Cart.findOne({ customer: customerId });
+    if (!cart && create) cart = new Cart({ customer: customerId, items: [] });
+    const result = await change(cart);
+    if (!cart || result?.unchanged) return { cart, ...result };
+    try {
+      await cart.save();
+      return { cart, ...result };
+    } catch (err) {
+      // two carts created at the same time (unique customer) or a concurrent edit: try again on the fresh cart
+      if ((isVersionError(err) || (err?.code === 11000 && cart.isNew)) && attempt < 4) continue;
+      throw err;
+    }
+  }
+};
+
+/** Product + validated options for a new line. Throws the website's own messages. */
+export const checkOption = (product, field, value) => {
+  const options = field === 'size' ? product.sizes : product.colors;
+  const label = field === 'size' ? 'size' : 'colour';
+  if (options.length) {
+    const match = matchOption(options, value);
+    if (!match) throw new ApiError(400, value ? `This ${label} is not available` : `Please select a ${label}`, { [field]: `Please select a ${label}` });
+    return match;
+  }
+  if (value) throw new ApiError(400, `This product has no ${label} options`);
+  return '';
+};
+
+const validatedLine = async ({ productId, size, color, quantity }) => {
+  if (!mongoose.isValidObjectId(productId)) throw new ApiError(400, 'Invalid product id');
+  const qty = readQuantity(quantity);
+  const product = await findVisibleProduct(productId);
+  if (!product) throw new ApiError(404, 'This product is not available');
+  if (product.stock <= 0) throw new ApiError(409, 'Sorry, this product is out of stock', { code: 'OUT_OF_STOCK' });
+  return { product, size: checkOption(product, 'size', size), color: checkOption(product, 'color', color), quantity: qty };
+};
+
+const addLineTo = (cart, { product, size, color, quantity }) => {
+  const existing = cart.items.find((i) => i.product.equals(product._id) && i.size === size && i.color === color);
+  const alreadyInCart = qtyInCart(cart, product._id);
+  if (alreadyInCart + quantity > product.stock) {
+    const canAdd = Math.max(0, product.stock - alreadyInCart);
+    throw new ApiError(
+      409,
+      canAdd === 0 ? `You already have all ${product.stock} available in your bag` : `Only ${product.stock} in stock — you can add ${canAdd} more`,
+      { quantity: `Only ${canAdd} more available`, code: 'STOCK_LIMIT', canAdd, productName: product.name }
+    );
+  }
+  if (existing && existing.quantity + quantity > MAX_QTY_PER_ITEM) {
+    throw new ApiError(400, `You can have up to ${MAX_QTY_PER_ITEM} of one item in your bag`, { code: 'LINE_LIMIT' });
+  }
+  if (existing) {
+    existing.quantity += quantity; // same variant → increase quantity instead of a duplicate line
+    existing.priceWhenAdded = sellingPrice(product);
+    return existing;
+  }
+  cart.items.push({ product: product._id, size, color, quantity, priceWhenAdded: sellingPrice(product) });
+  return cart.items[cart.items.length - 1];
+};
+
+/** Adds one line (website "Add to bag"). Returns { cart, item, existed, product }. */
+export const addCartItem = async (customerId, input) => {
+  const line = await validatedLine(input);
+  return withCart(customerId, (cart) => {
+    const existed = cart.items.some((i) => i.product.equals(line.product._id) && i.size === line.size && i.color === line.color);
+    const item = addLineTo(cart, line);
+    return { item, existed, product: line.product };
+  }, { create: true });
+};
+
+/** Adds several lines all-or-nothing (e.g. a complete outfit): every line is checked before anything is saved. */
+export const addCartItems = async (customerId, inputs) => {
+  const lines = [];
+  for (const input of inputs) lines.push(await validatedLine(input));
+  return withCart(customerId, (cart) => ({ items: lines.map((l) => addLineTo(cart, l)), products: lines.map((l) => l.product) }), { create: true });
+};
+
+const findLine = (cart, itemId) => {
+  if (!mongoose.isValidObjectId(itemId)) throw new ApiError(400, 'Invalid cart item id');
+  const item = cart?.items.id(itemId);
+  if (!item) throw new ApiError(404, 'This item is not in your bag', { code: 'NOT_IN_CART' });
+  return item;
+};
+
+/** Sets a line's quantity. Lowering is always allowed (fixes stock warnings); increasing is checked. */
+export const setCartItemQuantity = async (customerId, itemId, value) => {
+  const quantity = readQuantity(value);
+  return withCart(customerId, async (cart) => {
+    const item = findLine(cart, itemId);
+    if (quantity > item.quantity) {
+      const product = await findVisibleProduct(item.product);
+      if (!product) throw new ApiError(409, 'This product is no longer available. Please remove it from your bag.', { code: 'UNAVAILABLE' });
+      const others = qtyInCart(cart, item.product, item._id);
+      if (others + quantity > product.stock) {
+        const max = Math.max(0, product.stock - others);
+        throw new ApiError(409, `Only ${max} available for this item`, { quantity: `Maximum ${max}`, code: 'STOCK_LIMIT', max });
+      }
+    }
+    if (item.quantity === quantity) return { item, unchanged: true };
+    item.quantity = quantity;
+    return { item };
+  });
+};
+
+/**
+ * Changes a line's size and/or colour. The new option must be offered by the product; if the customer already
+ * has that variant, the two lines are merged (within MAX_QTY_PER_ITEM). Stock is shared by all variants, so the
+ * total quantity of the product does not change.
+ */
+export const changeCartItemVariant = async (customerId, itemId, { size, color }) =>
+  withCart(customerId, async (cart) => {
+    const item = findLine(cart, itemId);
+    const product = await findVisibleProduct(item.product);
+    if (!product) throw new ApiError(409, 'This product is no longer available. Please remove it from your bag.', { code: 'UNAVAILABLE' });
+    const newSize = size !== undefined && size !== null ? checkOption(product, 'size', size) : item.size;
+    const newColor = color !== undefined && color !== null ? checkOption(product, 'color', color) : item.color;
+    if (newSize === item.size && newColor === item.color) return { item, unchanged: true, product };
+    const twin = cart.items.find((i) => !i._id.equals(item._id) && i.product.equals(item.product) && i.size === newSize && i.color === newColor);
+    if (twin) {
+      if (twin.quantity + item.quantity > MAX_QTY_PER_ITEM) throw new ApiError(400, `You can have up to ${MAX_QTY_PER_ITEM} of one item in your bag`, { code: 'LINE_LIMIT' });
+      twin.quantity += item.quantity;
+      item.deleteOne();
+      return { item: twin, merged: true, product };
+    }
+    item.size = newSize;
+    item.color = newColor;
+    return { item, product };
+  });
+
+export const removeCartItem = async (customerId, itemId) =>
+  withCart(customerId, (cart) => {
+    const item = findLine(cart, itemId);
+    const removed = { product: item.product, size: item.size, color: item.color, quantity: item.quantity };
+    item.deleteOne();
+    return { removed };
+  });
+
+export const clearCartItems = async (customerId) => {
+  // __v is increased so a save that started before the clear cannot bring the old items back
+  const cart = await Cart.findOneAndUpdate({ customer: customerId }, { $set: { items: [] }, $inc: { __v: 1 } }, { returnDocument: 'after' });
+  return { cart };
 };

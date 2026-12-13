@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { SITE } from '../../config/site.js';
 import Price from './Price.jsx';
 import AssistantCheckout from './AssistantCheckout.jsx';
+import AssistantCart from './AssistantCart.jsx';
 
 /*
  * "Ask Stitchly" — the website support chat (one floating panel; the Chatwoot bubble stays separate).
@@ -95,7 +96,7 @@ function CloseIcon() {
   );
 }
 
-function AssistantProduct({ product, onOpen, onOrder, busy }) {
+function AssistantProduct({ product, onOpen, onOrder, onAdd, busy }) {
   const cover = product.images?.[0];
   return (
     <li className={`assistant-product ${onOrder ? 'assistant-product--orderable' : ''}`}>
@@ -112,10 +113,19 @@ function AssistantProduct({ product, onOpen, onOrder, busy }) {
           {product.matchNote && <span className="assistant-product__note">{product.matchNote}</span>}
         </span>
       </Link>
-      {onOrder && (
-        <button type="button" className="assistant-product__order" disabled={busy} onClick={() => onOrder(product)}>
-          Order this
-        </button>
+      {(onOrder || onAdd) && (
+        <div className="assistant-product__buttons">
+          {onAdd && (
+            <button type="button" className="assistant-product__order assistant-product__add" disabled={busy} onClick={() => onAdd(product)}>
+              Add to cart
+            </button>
+          )}
+          {onOrder && (
+            <button type="button" className="assistant-product__order" disabled={busy} onClick={() => onOrder(product)}>
+              Order this
+            </button>
+          )}
+        </div>
       )}
     </li>
   );
@@ -301,8 +311,11 @@ function BoutiqueAssistant() {
       handoverAvailable: data.handoverAvailable,
       handoverQueued: data.handoverQueued,
       checkout: data.checkout,
+      cartAction: data.cartAction,
       messages: mergeMessages(old?.messages, data.messages),
     }));
+    // The assistant changed the real cart: the website's bag reloads it from the server at once
+    if (user?._id && data.messages?.some((m) => m.cartChanged)) queryClient.invalidateQueries({ queryKey: ['customer', user._id, 'cart'] });
     if (token !== sessionToken) setSessionToken(token);
   };
 
@@ -354,6 +367,7 @@ function BoutiqueAssistant() {
     deliver({ clientId: newClientId(), text: label, productId, action: { type, value: value === undefined ? '' : String(value) } });
   };
   const orderProduct = (product) => act('order_product', product._id, `I'd like to order ${product.name}`);
+  const addProduct = (product) => act('cart_add_product', product._id, `Add ${product.name} to my cart`);
   const rememberCarry = () => {
     try {
       if (sessionToken) sessionStorage.setItem(CARRY_KEY, sessionToken);
@@ -424,6 +438,11 @@ function BoutiqueAssistant() {
     !outgoing &&
     m.seq === lastCheckoutSeq &&
     (m.checkout.step === 'summary' ? checkoutState?.status === 'confirming' && checkoutState?.version === m.checkout.version : checkoutOpen);
+
+  // Cart cards: only the newest is live; a question card only while it is the open action on the server
+  const lastCartSeq = [...messages].reverse().find((m) => m.cart)?.seq;
+  const cartActive = (m) =>
+    !humanMode && !outgoing && m.seq === lastCartSeq && (m.cart.step === 'cart' || m.cart.version == null || session?.cartAction?.version === m.cart.version);
 
   return (
     <div className={`assistant ${open ? 'assistant--open' : ''}`}>
@@ -533,7 +552,18 @@ function BoutiqueAssistant() {
                       onNavigate={m.checkout.step === 'login' ? rememberCarry : closeOnMobile}
                     />
                   )}
-                  {m.loginRequired && !user && m.checkout?.step !== 'login' && (
+                  {m.cart && (
+                    <AssistantCart
+                      card={m.cart}
+                      active={cartActive(m)}
+                      busy={send.isPending}
+                      act={act}
+                      loggedIn={Boolean(user)}
+                      onNavigate={closeOnMobile}
+                      onLogin={rememberCarry}
+                    />
+                  )}
+                  {m.loginRequired && !user && m.checkout?.step !== 'login' && m.cart?.step !== 'login' && (
                     <Link to="/login" className="assistant-msg__login" onClick={closeOnMobile}>
                       Log in to check your orders
                     </Link>
@@ -547,6 +577,7 @@ function BoutiqueAssistant() {
                           onOpen={closeOnMobile}
                           busy={send.isPending}
                           onOrder={!humanMode && p.orderable !== false && p.stockStatus !== 'out_of_stock' && m.seq === last?.seq ? orderProduct : undefined}
+                          onAdd={!humanMode && p.orderable !== false && p.stockStatus !== 'out_of_stock' && m.seq === last?.seq ? addProduct : undefined}
                         />
                       ))}
                     </ul>

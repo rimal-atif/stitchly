@@ -21,7 +21,9 @@ const cartSchema = new mongoose.Schema(
     customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
     items: { type: [cartItemSchema], default: [] },
   },
-  { timestamps: true }
+  // Optimistic concurrency: a save fails (and is retried by services/cartService.js) when the cart was changed
+  // in the meantime — website and AI chat can never overwrite each other's changes.
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 const Cart = mongoose.model('Cart', cartSchema);

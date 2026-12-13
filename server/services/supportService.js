@@ -10,8 +10,11 @@ import { SUPPORT_LIMITS, isHandoverConfigured, supportSettings } from '../config
 import { answerQuestion } from './assistantService.js';
 import { answerOrderQuestion, isOrderQuestion, isPolicyQuestion, orderContextForAgent, wantsHuman } from './supportOrderService.js';
 import * as chatwoot from './chatwootService.js';
-import { checkoutReminder, endDraftForHandover, handleCheckoutTurn } from './supportCheckoutService.js';
-import { CHECKOUT_ACTIONS } from '../config/support.js';
+import { checkoutReminder, endDraftForHandover, handleCheckoutTurn, hasActiveCheckout, isPlaceOrderRequest } from './supportCheckoutService.js';
+import { endCartActionForHandover, handleCartTurn, hasOpenCartAction } from './supportCartService.js';
+import { detectLanguage, normalize, replyLanguage, say } from './supportLanguage.js';
+import { CART_ACTIONS, CHECKOUT_ACTIONS } from '../config/support.js';
+import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD } from '../config/orders.js';
 
 /*
  * Website customer support: the AI assistant first, a human (Chatwoot) when needed.
@@ -60,8 +63,10 @@ export const validateMessageInput = (body) => {
   if (body.action !== undefined && body.action !== null) {
     const a = body.action;
     const value = typeof a?.value === 'string' || typeof a?.value === 'number' ? String(a.value).slice(0, 40) : '';
-    if (typeof a !== 'object' || !CHECKOUT_ACTIONS.includes(a.type)) errors.action = 'action is not valid';
-    else if (a.type === 'order_product' && !mongoose.isValidObjectId(value)) errors.action = 'action is not valid';
+    if (typeof a !== 'object' || (!CHECKOUT_ACTIONS.includes(a.type) && !CART_ACTIONS.includes(a.type))) errors.action = 'action is not valid';
+    else if (['order_product', 'cart_add_product'].includes(a.type) && !mongoose.isValidObjectId(value)) errors.action = 'action is not valid';
+    else if (['cart_remove', 'cart_inc', 'cart_dec'].includes(a.type) && !/^\d{1,6}:\d{1,3}$/.test(value)) errors.action = 'action is not valid';
+    else if (['cart_confirm', 'cart_qty', 'cart_pick'].includes(a.type) && !/^\d{1,6}$/.test(value)) errors.action = 'action is not valid';
     else action = { type: a.type, value };
   }
   if (Object.keys(errors).length) throw new ApiError(400, 'Please check your message', errors);
@@ -139,6 +144,8 @@ const toView = (m) => ({
   ...(m.attachments?.length ? { attachments: m.attachments } : {}),
   ...(m.forward?.status === 'pending' ? { pending: true } : {}),
   ...(m.checkout ? { checkout: m.checkout } : {}),
+  ...(m.cart ? { cart: m.cart } : {}),
+  ...(m.cartChanged ? { cartChanged: true } : {}),
 });
 
 // The ordering draft as the browser may see it: which summary is current (buttons on older ones are disabled)
@@ -155,6 +162,7 @@ export const sessionView = async (session, after = 0) => {
     handoverAvailable: isHandoverConfigured(),
     handoverQueued: Boolean(fresh.handover?.pending) || undefined,
     checkout: checkoutView(fresh.checkout),
+    cartAction: hasOpenCartAction(fresh) ? { version: fresh.cartAction.version } : undefined,
     messages: messages.map(toView),
   };
 };
@@ -175,9 +183,37 @@ const historyFor = async (session, beforeSeq) => {
   return turns.reverse().map((m) => ({ role: m.role === 'customer' ? 'user' : 'assistant', text: short(m.text || '', 1200), ...(m.role === 'ai' ? { productIds: m.productIds || [] } : {}) }));
 };
 
+// Milestone 1 ordering replies in simple Roman Urdu for customers who write Roman Urdu. Only the wording
+// changes: names, sizes, prices and totals are copied from the English reply the checkout built from MongoDB.
+const ROMAN_CHECKOUT = [
+  [/^Lovely choice — (.+?) \((Rs [\d,]+)\)\. Which size would you like\? Available: (.+)\.$/, 'Zabardast choice — $1 ($2). Kaunsa size chahiye? Available: $3.'],
+  [/Which size would you like\? Available: (.+?)\./, 'Kaunsa size chahiye? Available: $1.'],
+  [/Which colour would you like\? Available: (.+?)\./, 'Kaunsa colour chahiye? Available: $1.'],
+  [/How many would you like\?(?: Only (\d+) left\.)?/, (m, n) => `Kitne pieces chahiye?${n ? ` Sirf ${n} bache hain.` : ''}`],
+  [/^I have your saved delivery details: (.+)\. Shall I deliver this order there\?$/, 'Aap ki saved delivery details ye hain: $1. Kya order yahin deliver karun?'],
+  [/Who should we deliver to\? Please type the full name for the delivery\./, 'Order kis naam par deliver karna hai? Poora naam likh dein.'],
+  [/Which mobile number should the courier call\? \(e\.g\. 0300 1234567\)/, 'Courier kis mobile number par call kare? (jaise 0300 1234567)'],
+  [/Please type the delivery address — house, street and area\./, 'Delivery address likh dein — ghar, gali aur area.'],
+  [/Which city should we deliver to\?/, 'Kis city mein deliver karna hai?'],
+  [/^Here is your order summary: (.+?); delivery (.+?); total (Rs [\d,]+), Cash on Delivery\. Please check the details and tap "Confirm order" \(or tell me what to change\)\.$/,
+    'Aap ka order summary: $1; delivery $2; total $3, Cash on Delivery. Details check kar ke "Confirm order" dabayein (ya batayein kya change karna hai).'],
+  [/^Your order is placed! 🎉 Order number (\S+) — total (Rs [\d,]+), Cash on Delivery\. .+$/, 'Aap ka order place ho gaya! 🎉 Order number $1 — total $2, Cash on Delivery. Confirmation email aa jayegi, aur "My Orders" mein order dekh sakte hain.'],
+  [/^No problem — I've cancelled that\. No order was placed for (.+?)\. .+$/, 'Theek hai — cancel kar diya. $1 ka koi order place nahi hua. Aur kuch dhoondne mein help chahiye?'],
+  [/^To place the order, please log in or create a free account — I've kept your choice \((.+?)\)\..*$/, 'Order place karne ke liye login kar lein ya free account bana lein — aap ki choice ($1) save hai. Login ke baad yahan "Continue" dabayein.'],
+];
+const romanCheckout = (reply) => {
+  let text = reply.text || '';
+  for (const [re, to] of ROMAN_CHECKOUT) if (re.test(text)) { text = text.replace(re, to); }
+  return { ...reply, text };
+};
+
+// "Order abhi nahi karna": an order being collected (not one being placed) is dropped; nothing was ordered.
+const endDraftQuietly = (session) =>
+  SupportSession.updateOne({ _id: session._id, 'checkout.status': { $in: ['collecting', 'confirming'] } }, { $set: { 'checkout.status': 'cancelled', 'checkout.endedReason': 'customer', 'checkout.awaiting': '', 'checkout.prompt': null } });
+
 const HANDOVER_OFF_TEXT = 'Chat with our team is not available right now — I can still help you find products here.';
 
-const aiReply = async ({ session, customerMsg, input, user, beforeProvider, provider, placer }) => {
+const aiReply = async ({ session, customerMsg, input, user, beforeProvider, provider, placer, outfitProvider }) => {
   const text = input.text;
   const canHandover = isHandoverConfigured();
 
@@ -189,11 +225,51 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
       handoverOffered: canHandover,
     };
   }
-  // Ordering comes before the policy/order rules: "No, cancel it" here means the draft, not a placed order
-  const checkout = await handleCheckoutTurn({ session, user, text, action: input.action, pageProductId: input.productId, placer });
-  if (checkout) return checkout;
+  // Language: the customer may write English, Roman Urdu or Urdu. `norm` is only for understanding the message.
+  const lang = replyLanguage(text, session.lang);
+  if (lang !== session.lang) {
+    await SupportSession.updateOne({ _id: session._id }, { $set: { lang } });
+    session.lang = lang;
+  }
+  // English is parsed as typed; Roman Urdu / Urdu through English keywords
+  const norm = detectLanguage(text) === 'en' ? text : normalize(text);
+  const type = input.action?.type || '';
+
+  // Cart (Milestone 2) — the customer's real cart. Unless they asked to place an order, or the order being
+  // collected asked the last question, a cart request or an open cart question is answered first.
+  const checkoutActive = hasActiveCheckout(session);
+  const placing = isPlaceOrderRequest(norm) && !/\b(?:not now|don'?t|do not)\b/i.test(norm); // "order abhi nahi karna" is not an order
+  const cartFirst = type.startsWith('cart_')
+    || (!type && !placing && !(checkoutActive && session.focus !== 'cart'));
+  if (cartFirst) {
+    const cart = await handleCartTurn({ session, user, norm, lang, action: input.action, pageProductId: input.productId, checkoutActive, outfitProvider, beforeProvider });
+    if (cart) {
+      if (cart.endCheckout && checkoutActive) await endDraftQuietly(session);
+      return cart;
+    }
+  } else if (checkoutActive && !type && !placing) {
+    // An order is being collected, but the customer may also be asking about the cart ("mera cart dikhao")
+    const cart = await handleCartTurn({ session, user, norm, lang, pageProductId: input.productId, checkoutActive, outfitProvider, beforeProvider, onlyClearIntent: true });
+    if (cart) return cart;
+  }
+
+  // Ordering comes before the policy/order rules: "No, cancel it" here means the draft, not a placed order.
+  // Roman Urdu answers are read from the normalised text, except free-form address answers (kept as typed).
+  const awaiting = session.checkout?.awaiting || '';
+  const freeForm = ['fullName', 'phone', 'street', 'city'].includes(awaiting);
+  const checkoutText = lang === 'roman_ur' && !freeForm ? norm : text;
+  const checkout = await handleCheckoutTurn({ session, user, text: checkoutText, action: type.startsWith('cart_') ? null : input.action, pageProductId: input.productId, placer });
+  if (checkout) {
+    await SupportSession.updateOne({ _id: session._id }, { $set: { focus: 'checkout' } });
+    return lang === 'roman_ur' ? romanCheckout(checkout) : checkout;
+  }
   if (input.action) return { text: 'Sorry, I couldn\'t do that. Please tell me what you would like to change.' };
   const reminder = checkoutReminder(session);
+
+  // "Delivery charges kitne hain?" — answered from the shop's own delivery settings
+  if (/\bdelivery charges?\b|\bdelivery fee\b|\bshipping (?:charges?|cost|fee)\b/i.test(norm) && !/\b(?:return|refund|exchange)\b/i.test(norm)) {
+    return { text: say(lang, 'delivery', { fee: DELIVERY_FEE, freeAbove: FREE_DELIVERY_THRESHOLD }) };
+  }
 
   if (isPolicyQuestion(text)) {
     const order = isOrderQuestion(text) && user ? await answerOrderQuestion(text, user) : null;
@@ -209,7 +285,13 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
   }
 
   const history = await historyFor(session, customerMsg.seq);
-  const result = await answerQuestion({ message: text, history, ...(input.productId ? { productId: input.productId } : {}) }, { beforeProvider, ...(provider ? { provider, aiEnabled: true } : {}) });
+  const result = await answerQuestion({ message: text, history, ...(input.productId ? { productId: input.productId } : {}) }, { beforeProvider, lang, normalized: norm === text ? undefined : norm, normalizer: (t) => (detectLanguage(t) === 'en' ? t : normalize(t)), ...(provider ? { provider, aiEnabled: true } : {}) });
+  // Gemini may recognise a cart request the rules did not ("cart ko update kar dein, black wala nahi chahiye").
+  // It only names the intent and one of the products it was shown; the cart service checks everything again.
+  if (result.intent && !type) {
+    const cart = await handleCartTurn({ session, user, norm, lang, pageProductId: input.productId, aiIntent: result.intent, checkoutActive, outfitProvider, beforeProvider });
+    if (cart) return cart;
+  }
   return {
     text: result.text,
     products: result.products,
@@ -350,7 +432,7 @@ export const performHandover = async (sessionId) => {
  * Answered by the AI in ai_active; forwarded to Chatwoot while a person handles the conversation.
  */
 // `provider` is only passed by the tests (a stand-in for Gemini); the API never sets it
-export const handleCustomerMessage = async ({ token, user, body, beforeProvider, provider, placer }) => {
+export const handleCustomerMessage = async ({ token, user, body, beforeProvider, provider, placer, outfitProvider }) => {
   const input = validateMessageInput(body);
   let session = await findSession(token, user);
   let newToken;
@@ -404,9 +486,19 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
     return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
   }
 
+  // One answer per customer message: a repeated request for the same message (double send, retry while the
+  // first is still being answered) does not run the cart or order steps a second time
+  const answering = await SupportMessage.findOneAndUpdate(
+    { _id: customerMsg._id, $or: [{ answeringAt: { $exists: false } }, { answeringAt: null }, { answeringAt: { $lt: new Date(Date.now() - 60 * 1000) } }] },
+    { $set: { answeringAt: new Date() } },
+  );
+  if (!answering) return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
+  // re-read: another message of this conversation may have changed the pending cart or order step meanwhile
+  session = (await SupportSession.findById(session._id)) || session;
+
   let reply;
   try {
-    reply = await aiReply({ session, customerMsg, input, user, beforeProvider, provider, placer });
+    reply = await aiReply({ session, customerMsg, input, user, beforeProvider, provider, placer, outfitProvider });
   } catch (err) {
     if (!(err instanceof ApiError) || err.statusCode !== 429) throw err;
     reply = { text: err.message, notice: 'Please wait' }; // e.g. too many chat orders: nothing was created
@@ -424,6 +516,8 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
       ...(reply.handoverOffered ? { handoverOffered: true } : {}),
       ...(reply.loginRequired ? { loginRequired: true } : {}),
       ...(reply.checkout ? { checkout: reply.checkout } : {}),
+      ...(reply.cart ? { cart: reply.cart } : {}),
+      ...(reply.cartChanged ? { cartChanged: true } : {}),
     });
   }
   return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
@@ -458,6 +552,7 @@ export const requestHandover = async ({ token, user, body }) => {
   );
   if (!moved) return withToken(); // already with the team: nothing new is created
   await endDraftForHandover(session); // an unfinished chat order is never placed later by itself
+  await endCartActionForHandover(session); // nor is an unanswered cart confirmation applied later
 
   await addMessage(session, { role: 'system', text: 'Connecting you with the Stitchly team. A person will reply here — you can keep typing your question.' });
   await touch(session);

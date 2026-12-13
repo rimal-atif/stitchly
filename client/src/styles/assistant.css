@@ -1031,3 +1031,181 @@
     min-height: 44px;
   }
 }
+
+/* ---------- AI cart management (Milestone 2): cart, outfit and question cards in the chat ---------- */
+.assistant-product__buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.assistant-product__buttons .assistant-product__order:only-child {
+  grid-column: 1 / -1;
+}
+.assistant-product__add {
+  background: var(--brand);
+  color: var(--white);
+}
+.assistant-product__add:hover:not(:disabled),
+.assistant-product__add:focus-visible {
+  background: var(--brand-dark);
+  border-color: var(--brand-dark);
+}
+.assistant-cart__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.assistant-cart__line {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 0.6rem;
+  align-items: start;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.assistant-cart__line:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.assistant-cart__line--new {
+  background: var(--blush);
+  outline: 1px solid var(--line-strong);
+  outline-offset: 3px;
+}
+.assistant-cart__line--issue .assistant-checkout__name {
+  color: var(--muted);
+}
+.assistant-cart__info {
+  min-width: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+.assistant-cart__info strong {
+  color: var(--chocolate);
+}
+.assistant-cart__issue {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--danger);
+}
+.assistant-cart__controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+.assistant-cart__qty {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+}
+.assistant-cart__qty button {
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  background: transparent;
+  color: var(--chocolate);
+  font: 600 1rem/1 var(--font-body);
+  cursor: pointer;
+}
+.assistant-cart__qty button:hover:not(:disabled) {
+  background: var(--blush);
+}
+.assistant-cart__qty span {
+  min-width: 1.6rem;
+  text-align: center;
+  font: 600 0.85rem/1 var(--font-body);
+  color: var(--ink);
+}
+.assistant-cart__remove {
+  border: 0;
+  background: none;
+  padding: 0.25rem 0;
+  color: var(--danger);
+  font: 600 0.76rem/1.2 var(--font-body);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.assistant-cart__links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+.assistant-cart__link {
+  display: block;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--chocolate);
+  font: 600 0.78rem/1.2 var(--font-body);
+  text-align: center;
+  text-decoration: none;
+  letter-spacing: 0.03em;
+}
+.assistant-cart__link--main,
+.assistant-cart__go {
+  background: var(--chocolate);
+  border-color: var(--chocolate);
+  color: var(--white);
+  text-align: center;
+  text-decoration: none;
+}
+.assistant-cart__link:hover,
+.assistant-cart__link:focus-visible {
+  border-color: var(--brand);
+}
+.assistant-cart__link--main:hover,
+.assistant-cart__link--main:focus-visible {
+  background: var(--brand);
+  color: var(--white);
+}
+.assistant-cart__link:focus-visible,
+.assistant-cart__pick:focus-visible,
+.assistant-cart__qty button:focus-visible,
+.assistant-cart__remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.assistant-cart__empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.assistant-cart__pick {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.4rem;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--chocolate);
+  font: 500 0.82rem/1.3 var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.assistant-cart__pick:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--blush);
+}
+.assistant-cart__plink {
+  text-decoration: none;
+}
+.assistant-cart__plink:hover {
+  text-decoration: underline;
+}
+.assistant-cart__danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+@media (max-width: 380px) {
+  .assistant-cart__links,
+  .assistant-product__buttons {
+    grid-template-columns: 1fr;
+  }
+}

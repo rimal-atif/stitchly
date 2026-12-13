@@ -136,6 +136,16 @@ export const getAssistantStatus = async () => (await api.get('/assistant/status'
 // { message, history, productId } -> { text, products, suggestions, source, notice? }
 export const askAssistant = async (request) => (await api.post('/assistant/chat', request, { timeout: 90000 })).data;
 
+// Support chat (the same "Ask Stitchly" panel): AI first, then the Stitchly team through Chatwoot.
+// The conversation is identified by a random token kept in this browser (X-Support-Session header).
+const supportHeaders = (sessionToken) => (sessionToken ? { 'X-Support-Session': sessionToken } : {});
+export const getSupportSession = async ({ sessionToken, after = 0 }) =>
+  (await api.get('/support/session', { params: after ? { after } : {}, headers: supportHeaders(sessionToken), timeout: 15000 })).data;
+export const sendSupportMessage = async ({ sessionToken, ...body }) =>
+  (await api.post('/support/messages', body, { headers: supportHeaders(sessionToken), timeout: 90000 })).data;
+export const requestSupportHandover = async ({ sessionToken, ...body }) =>
+  (await api.post('/support/handover', body, { headers: supportHeaders(sessionToken), timeout: 45000 })).data;
+
 // ---- Wishlist (customers only) ----
 export const getWishlist = async () => {
   const { data } = await api.get('/wishlist');

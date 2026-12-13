@@ -9,6 +9,7 @@ import cartRoutes from './cartRoutes.js';
 import orderRoutes from './orderRoutes.js';
 import stylistRoutes from './stylistRoutes.js';
 import assistantRoutes from './assistantRoutes.js';
+import supportRoutes from './supportRoutes.js';
 import automationRoutes from './automationRoutes.js';
 
 // Central API router
@@ -23,6 +24,7 @@ router.use('/cart', cartRoutes); // customers: shopping bag
 router.use('/orders', orderRoutes); // customers: checkout + own orders
 router.use('/stylist', stylistRoutes); // AI outfit stylist (guests + customers)
 router.use('/assistant', assistantRoutes); // AI boutique assistant (guests + customers)
+router.use('/support', supportRoutes); // support chat: AI first, Chatwoot handover (guests + customers)
 router.use('/admin', adminRoutes); // admin only
 router.use('/automation', automationRoutes); // n8n only — signed requests (N8N_INBOUND_SECRET), no JWT access
 

@@ -5,6 +5,7 @@ import connectDB, { keepRetryingConnection } from './config/db.js';
 import { UPLOADS_ROOT, UPLOADS_URL, UPLOAD_STORAGE } from './config/uploads.js';
 import { serveGridfsUploads } from './utils/gridfsStorage.js';
 import apiRoutes from './routes/index.js';
+import { startSupportRetry } from './services/supportService.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 import { ensureAutomationIndexes } from './services/automationReadiness.js';
 
@@ -49,7 +50,8 @@ app.use(
     limit: '1mb',
     // The n8n automation API signs the exact request body, so keep the raw text for those routes only
     verify: (req, _res, buf) => {
-      if (req.originalUrl.startsWith('/api/automation/')) req.rawBody = buf.toString('utf8');
+      // (the Chatwoot webhook is signed the same way)
+      if (req.originalUrl.startsWith('/api/automation/') || req.originalUrl.startsWith('/api/support/chatwoot/')) req.rawBody = buf.toString('utf8');
     },
   })
 );
@@ -83,6 +85,8 @@ const start = async () => {
   // Build + verify the automation indexes in the background. Only /api/automation/* waits for this (503 until
   // it succeeds); the shop starts immediately and keeps working even if it fails.
   ensureAutomationIndexes();
+  // Re-sends support handovers/messages that could not reach Chatwoot (outage), every minute
+  startSupportRetry();
   app.listen(PORT, () => {
     console.log(`✔ Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT} (images: ${UPLOAD_STORAGE})`);
   });

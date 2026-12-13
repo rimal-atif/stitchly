@@ -202,6 +202,26 @@ still needs its key). For the later integration: an API inbox in Chatwoot, the W
 session (Chatwoot URL `http://chatwoot-web:3000`, account id 1, inbox token, an agent token), and `WAHA_PUBLIC_URL`
 for media links. Nothing of this is connected; `WHATSAPP_MODE=off`.
 
+### AI customer support + Chatwoot handover (Phase 4, 2026-12-13)
+
+The storefront's existing **"Ask Stitchly"** panel is now the support chat (no second floating widget; the
+Chatwoot bubble stays as it was). Details and design: `server/docs/PHASE4-AI-SUPPORT.md`.
+
+| Item | Configuration |
+|---|---|
+| AI | Existing Boutique Assistant (Gemini free tier via `STYLIST_MODEL`, no paid fallback). Products are retrieved from MongoDB first (only matching in-stock items go to Gemini); every price in an answer is checked against the database |
+| Orders | Answered by the API itself, **never sent to Gemini**: logged-in customer only, `Order.find({ customer: <login> })`, read-only (no cancel/edit/refund), no address/phone/ids |
+| Handover | Customer taps "Talk to our team" → the API (server side) creates a contact + conversation in the **website inbox (1)** via Chatwoot's widget API, adds a private transcript note, assigns team "stitchly support" + agent 1, label `ai-handover` (as agent bot **"Stitchly AI"**, not connected to any inbox) |
+| Agent replies | Chatwoot **account webhook** (id 1, `message_created`, `conversation_status_changed`) → `https://stitchly…/api/support/chatwoot/webhook`, HMAC-SHA256 signed (`X-Chatwoot-Signature`, timestamp ≤ 5 min, delivery + message ids de-duplicated). The browser polls every 5 s only while a person is involved |
+| States | `ai_active` → `handover_requested` → `human_active` → `resolved` (Chatwoot "Resolve") → AI answers again from the customer's next message |
+| Outage | Customer messages are stored first; Chatwoot calls that fail are retried every minute until delivered |
+| Secrets | `.env` only: `CHATWOOT_BOT_TOKEN`, `CHATWOOT_WEBHOOK_SECRET` (+ public `CHATWOOT_WEBSITE_TOKEN`, `CHATWOOT_TEAM_ID`, `CHATWOOT_ASSIGNEE_ID`); written by `scripts/setup-support-handover.sh` without being displayed |
+| Data | MongoDB `supportsessions`, `supportmessages` (deleted 90 days after the last activity), `supportwebhookdeliveries` (1 day) |
+| n8n / email | Unchanged. Agents are notified by Chatwoot itself (in-app; e-mail per their Chatwoot notification settings) |
+
+Agents reply in Chatwoot as usual. To hand a conversation back to the AI, **Resolve** it. Private notes are never
+shown to the customer.
+
 ## Security
 
 - NSG: SSH (22) only from the admin's IP; 80/443 and 8443 (Chatwoot) from the internet; everything else denied. ufw mirrors this on the VM.
@@ -230,6 +250,7 @@ for media links. Nothing of this is connected; `WHATSAPP_MODE=off`.
 | `scripts/update-ssh-ip.ps1` | Re-allow SSH after your home IP changes |
 | `scripts/n8n-tunnel.ps1` | Open the n8n editor over SSH |
 | `scripts/enable-chatwoot-smtp.sh` | Turn on Chatwoot email once a Brevo SMTP key exists |
+| `scripts/setup-support-handover.sh` | On the VM: create/reuse the Chatwoot agent bot + signed webhook for the AI support handover, write their values into `.env` |
 
 ## Everyday operations
 

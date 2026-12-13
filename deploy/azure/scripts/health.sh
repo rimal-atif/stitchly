@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every 5 minutes: containers, restarts, API + DB, HTTPS certificate, disk, memory. Logs every run; on a new problem
+# Every 5 minutes: containers, restarts, API + DB, PostgreSQL, Redis, per-container memory vs limit, HTTPS
+# certificate, disk, memory. Logs every run; on a new problem
 # emails the admin alert address through Brevo (at most once per problem per 6 hours).
 # Controlled tests: HEALTH_TEST=1 adds a clearly labelled fake problem (to test the alert email);
 # HEALTH_DRY=1 logs problems without sending email or touching the alert state.
@@ -8,13 +9,18 @@ cd /opt/stitchly
 set -a; . ./.env; set +a
 LOG=/var/log/stitchly/health.log; STATE=/var/lib/stitchly-health; mkdir -p "$STATE" /var/log/stitchly
 P=()
-for s in caddy mongo api n8n task-runners; do
+for s in caddy mongo api n8n task-runners postgres redis; do
   st=$(docker compose ps --format '{{.State}} {{.Health}}' "$s" 2>/dev/null)
   case "$st" in running*unhealthy*|"") P+=("container $s: ${st:-missing}");; running*) ;; *) P+=("container $s: $st");; esac
   id=$(docker compose ps -q "$s"); rc=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)
   prev=$(cat "$STATE/rc-$s" 2>/dev/null || echo "$rc"); echo "$rc" > "$STATE/rc-$s"
   [ "$rc" -gt "$prev" ] && P+=("container $s restarted ($rc restarts)")
 done
+docker compose exec -T postgres pg_isready -U postgres -q 2>/dev/null || P+=("PostgreSQL not accepting connections")
+docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_ADMIN_PASSWORD" redis-cli --no-auth-warning --user admin ping' 2>/dev/null | grep -q PONG || P+=("Redis not answering")
+# Any container above 90 % of its memory limit (it would be OOM-killed and restarted at 100 %)
+while read -r name pct; do pct=${pct%.*}; pct=${pct%\%}; [ "${pct:-0}" -ge 90 ] && P+=("container $name at ${pct}% of its memory limit"); done \
+  < <(docker stats --no-stream --format '{{.Name}} {{.MemPerc}}' 2>/dev/null)
 h=$(curl -s --max-time 15 "https://$SITE_ADDRESS/api/health" || true)
 echo "$h" | grep -q '"database":"connected"' || P+=("public API/DB check failed: ${h:0:120}")
 end=$(echo | openssl s_client -servername "$SITE_ADDRESS" -connect "$SITE_ADDRESS:443" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)
@@ -24,7 +30,8 @@ mem=$(free -m | awk '/Mem:/ {print $7}'); [ "$mem" -lt 400 ] && P+=("low memory:
 load=$(cut -d' ' -f1 /proc/loadavg)
 [ -n "${HEALTH_TEST:-}" ] && P+=("CONTROLLED TEST of the Stitchly alert email - no action needed")
 if [ ${#P[@]} -eq 0 ]; then
-  echo "$(date -u +%FT%TZ) OK disk=${disk}% memfree=${mem}MB load=$load cert_days=$days" >> "$LOG"; rm -f "$STATE/alerted"; exit 0
+  used=$(free -m | awk '/Mem:/ {print $3}'); swap=$(free -m | awk '/Swap:/ {print $3}')
+  echo "$(date -u +%FT%TZ) OK disk=${disk}% memfree=${mem}MB memused=${used}MB swap=${swap}MB load=$load cert_days=$days" >> "$LOG"; rm -f "$STATE/alerted"; exit 0
 fi
 msg=$(printf '%s; ' "${P[@]}"); echo "$(date -u +%FT%TZ) PROBLEM $msg" >> "$LOG"
 [ -n "${HEALTH_DRY:-}" ] && { echo "dry run: $msg"; exit 1; }

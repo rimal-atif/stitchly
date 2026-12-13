@@ -15,8 +15,36 @@ Internet ──443/80──▶ Caddy (automatic Let's Encrypt HTTPS, security he
                        ├─ /webhook/*   → n8n:5678   (production webhooks only)
                        └─ /api/automation/* → 404   (n8n reaches it privately at http://api:5000)
 Private Docker network: mongo:27017 (MongoDB 9.0.9, auth on) · n8n 3.5.4 · n8n task runners 3.5.4
+Internal "data" network (no internet, no published ports): postgres:5432 (PostgreSQL 16 + pgvector) · redis:6379 (7.4)
 Loopback only (SSH tunnel): MongoDB 127.0.0.1:27017 · n8n editor 127.0.0.1:5678
 ```
+
+### Memory limits and data services (Phase 1, 2026-12-13)
+
+| Container | Limit (RAM / RAM+swap) | Peak seen before limits |
+|---|---|---|
+| caddy | 256 MB / 320 MB | 45 MB |
+| mongo (WiredTiger cache 1 GB) | 1750 MB / 2200 MB | 619 MB (data migration) |
+| api | 512 MB / 640 MB | 81 MB |
+| n8n | 1536 MB / 1920 MB | 733 MB |
+| task-runners | 512 MB / 640 MB | 110 MB |
+| postgres | 768 MB / 960 MB | new |
+| redis (`maxmemory 192mb`, `noeviction`, AOF on) | 256 MB / 320 MB | new |
+
+Limits were applied to the running containers with `docker update` (no restart) and are also in `compose.yaml`.
+`health.sh` alerts when any container passes 90 % of its limit.
+
+- **PostgreSQL** is for Chatwoot (Phase 3). `postgres-init/01-chatwoot.sh` creates, on an empty volume only, database
+  `chatwoot` owned by the restricted role `chatwoot` (no superuser/createdb/createrole) and the extensions Chatwoot
+  needs (`vector`, `pg_trgm`, `pgcrypto`, `pg_stat_statements`), so Chatwoot never needs superuser rights. The
+  `postgres` superuser is used only for backups and administration (local socket inside the container).
+- **WAHA does not use PostgreSQL** in our configuration: its default local file storage keeps the WhatsApp session in
+  a Docker volume (backed up in Phase 2). WAHA's Chatwoot integration needs Redis only; it will get its own Redis
+  ACL user in Phase 2.
+- **Redis** ACL users: `default` disabled, `admin` (health checks, backups), `chatwoot` (no admin, `FLUSHALL`,
+  `FLUSHDB`, `DEBUG` or `SHUTDOWN`).
+- Passwords: `POSTGRES_SUPERUSER_PASSWORD`, `CHATWOOT_DB_PASSWORD`, `REDIS_ADMIN_PASSWORD`, `REDIS_CHATWOOT_PASSWORD`
+  in `/opt/stitchly/.env` (random, 48 hex characters).
 
 | Item | Value |
 |---|---|
@@ -106,7 +134,9 @@ az vm start -g stitchly-production-rg -n stitchly-vm
 - `mongo-boutique_db.archive.gz` — `mongodump` of the whole database, **including all images** (GridFS)
 - `n8n-database.sqlite.gz` — consistent SQLite backup (workflows, credentials, data tables, owner account)
 - `n8n-files.tgz` — the rest of the n8n folder, including the `config` file with the encryption key
-- `config.tgz` — `.env` (all secrets), compose file, Caddyfile, scripts
+- `postgres-all.sql.gz` — `pg_dumpall` of every PostgreSQL database plus roles (checked for the completion marker)
+- `redis.rdb` — Redis snapshot taken through the `admin` ACL user
+- `config.tgz` — `.env` (all secrets), compose file, Caddyfile, mongo-init, postgres-init, scripts
 - `SHA256SUMS`
 
 The Blob copy contains secrets: the container is private and only the VM's managed identity and the account owner can
@@ -122,6 +152,19 @@ gunzip -c mongo-boutique_db.archive.gz | docker compose exec -T mongo sh -c \
 Restore n8n: `docker compose stop n8n task-runners`, replace `database.sqlite` in the `stitchly_n8n_data` volume with the
 unzipped backup (owner uid 1000, remove any `-wal`/`-shm` files), start again. The `N8N_ENCRYPTION_KEY` in `.env`
 must be the original key.
+
+Restore PostgreSQL (all databases and roles; `--clean` drops and recreates them):
+
+```bash
+gunzip -c postgres-all.sql.gz | docker compose exec -T postgres psql -U postgres -q
+```
+
+(Two "current user cannot be dropped" errors for the `postgres` role are expected.) Restore Redis: `docker compose stop
+redis`, copy `redis.rdb` to `dump.rdb` in the `stitchly_redis_data` volume, remove the `appendonlydir` folder, start.
+
+Restore test 2026-12-13: marker rows written to PostgreSQL and Redis, backup taken, downloaded back from Blob (all
+checksums matched), restored into throwaway containers on an isolated network: marker, `chatwoot` role (no superuser),
+database owner and all five extensions came back; Redis marker came back. Markers and containers removed afterwards.
 
 ## Email automation (LIVE since 2026-12-12T22:53:56Z)
 

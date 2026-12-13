@@ -309,7 +309,7 @@ services:
       ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY: ${CHATWOOT_AR_PRIMARY_KEY:?}
       ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY: ${CHATWOOT_AR_DETERMINISTIC_KEY:?}
       ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: ${CHATWOOT_AR_KEY_DERIVATION_SALT:?}
-      MAILER_SENDER_EMAIL: Stitchly Support <${ALERT_SENDER:-noreply@example.com}>
+      MAILER_SENDER_EMAIL: Stitchly <${ALERT_SENDER:?}> # same verified Brevo sender + name as the n8n customer emails
       # Brevo SMTP relay. Inactive while CHATWOOT_SMTP_ADDRESS is empty (Chatwoot then sends nothing).
       # The password is a Brevo SMTP key (Brevo -> SMTP & API -> SMTP), never the Brevo API key.
       SMTP_ADDRESS: ${CHATWOOT_SMTP_ADDRESS:-}

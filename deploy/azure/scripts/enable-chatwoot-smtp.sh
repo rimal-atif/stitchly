@@ -23,7 +23,12 @@ docker compose up -d --no-deps chatwoot-web chatwoot-sidekiq 2>&1 | tail -2
 for i in $(seq 1 60); do [ "$(docker inspect -f "{{.State.Health.Status}}" stitchly-chatwoot-web-1)" = healthy ] && break; sleep 5; done
 echo "chatwoot-web: $(docker inspect -f "{{.State.Health.Status}}" stitchly-chatwoot-web-1)"
 docker compose exec -T -e TO="$ALERT_EMAIL" chatwoot-web bundle exec rails runner "
-  m = ActionMailer::Base.mail(from: ENV[\"MAILER_SENDER_EMAIL\"], to: ENV[\"TO\"], subject: \"Stitchly Support (Chatwoot) SMTP test\", body: \"Chatwoot can send email through Brevo. No action needed.\")
-  m.delivery_method.settings[:return_response] = true
-  r = m.deliver_now; puts \"SMTP test sent: #{r.respond_to?(:status) ? r.status : \"ok\"}\"" 2>&1 | grep -E "SMTP test|Error|error" | head -3
+  m = ActionMailer::Base.mail(from: ENV[\"MAILER_SENDER_EMAIL\"], to: ENV[\"TO\"], subject: \"Stitchly Support (Chatwoot) email test\",
+        body: \"This is a one-time test from Stitchly Support (Chatwoot). Chatwoot can now send email through Brevo. No action needed.\")
+  begin
+    r = m.deliver_now
+    puts \"SMTP test: delivered to relay, message-id=#{m.message_id}\"
+  rescue => e
+    puts \"SMTP test FAILED: #{e.class}: #{e.message.to_s.gsub(/x(smtp|key)sib-[A-Za-z0-9-]+/, \"[redacted]\")[0,200]}\"
+  end" 2>&1 | grep -E "^SMTP test" | head -3
 '"'"''

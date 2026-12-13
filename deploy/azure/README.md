@@ -31,6 +31,9 @@ Loopback only (SSH tunnel): MongoDB 127.0.0.1:27017 · n8n editor 127.0.0.1:5678
 | task-runners | 512 MB / 640 MB | 110 MB |
 | postgres | 768 MB / 960 MB | new |
 | redis (`maxmemory 192mb`, `noeviction`, AOF on) | 256 MB / 320 MB | new |
+| waha (Phase 2) | 640 MB / 800 MB | new |
+| chatwoot-web / chatwoot-sidekiq (Phase 3) | 1024 MB / 1280 MB each | 768 MB / 585 MB |
+| caddy-chat (Phase 3) | 128 MB / 160 MB | 26 MB |
 
 Limits were applied to the running containers with `docker update` (no restart) and are also in `compose.yaml`.
 `health.sh` alerts when any container passes 90 % of its limit.
@@ -124,9 +127,54 @@ Budgets: `stitchly-monthly-138` ($138/month) and `stitchly-total-200` ($200), wi
 On the Free Trial the spending limit stops the subscription when the credit runs out; after the trial period ends the
 subscription is disabled unless it is upgraded to pay-as-you-go (a decision only the account owner should make).
 
+### Chatwoot customer support (Phase 3, 2026-12-13)
+
+| Item | Configuration |
+|---|---|
+| Version | `chatwoot/chatwoot:v4.20.3-ce` (MIT Community Edition), Rails 8, Puma single mode, Sidekiq 5 threads |
+| URL | **https://stitchly.southindia.cloudapp.azure.com:8443** (agent sign-in at `/app/login`) |
+| Services | `chatwoot-web` (1024 MB / 1280 MB), `chatwoot-sidekiq` (1024 MB / 1280 MB), `caddy-chat` (128 MB / 160 MB); `restart: unless-stopped`, `no-new-privileges` |
+| Health checks | web: `GET /api` (database + queue status); worker: built-in sidekiq-alive heartbeat `:7433`; `health.sh` also checks `https://…:8443/api` from outside every 5 min |
+| HTTPS | Separate Caddy (`caddy-chat`, `Caddyfile.chat`) on **8443 only**, sharing the main Caddy's certificate storage (same Let's Encrypt certificate, renewed by the main Caddy). HSTS, `nosniff`; `/super_admin` and `/monitoring` return 404 publicly. Plain HTTP on 8443 is refused (400); there is no HTTP→HTTPS redirect for 8443 because port 80 belongs to the storefront |
+| Ports | NSG rule `Allow-Chatwoot-8443` (priority 130, free) + ufw. Rails port 3000 is not published except `127.0.0.1:3002` on the VM (super-admin console over an SSH tunnel) |
+| Networks | `chat` (caddy-chat, web, worker; outbound internet for email/updates) and internal `data` (PostgreSQL, Redis, WAHA). Chatwoot cannot reach MongoDB, the API or n8n |
+| Database | Existing PostgreSQL, database `chatwoot`, role `chatwoot` (no superuser/createdb/createrole), 114 tables |
+| Redis | Existing Redis, ACL user `chatwoot` (no admin/`FLUSHALL`/`FLUSHDB`/`DEBUG`/`SHUTDOWN`). WAHA's `waha` user cannot read Chatwoot keys. Limitation: Redis ACL key patterns cannot exclude a prefix, so the `chatwoot` user could technically read `waha-*` queue keys |
+| Files | Volume `stitchly_chatwoot_storage` (attachments, avatars) — in the daily backup as `chatwoot-storage.tgz` |
+| Secrets | `CHATWOOT_SECRET_KEY_BASE`, `CHATWOOT_DB_PASSWORD`, `REDIS_CHATWOOT_PASSWORD` in `.env`. Admin sign-in in `/root/stitchly-secrets/chatwoot-admin.env` (VM, root only) and `C:\Users\user\stitchly-automation\azure-prod\chatwoot-admin.env`; admin API token in `/root/stitchly-secrets/chatwoot-api-token` |
+| Sign-up | Public sign-up disabled. Telemetry disabled (Chatwoot still sends a version check to chatwoot.com) |
+
+**Configured:** account *Stitchly*; administrator *Stitchly Admin* (the project's admin alert email, super admin);
+inbox *Stitchly Website* (website widget, colour #6B422F, greeting, auto-assignment on, admin is a member);
+team *stitchly support*; labels `order delivery return exchange sizing payment complaint ai-handover whatsapp`
+(`ai-handover` is reserved for the future AI→human hand-over); 6 canned responses (`/greeting /ordernumber /delivery
+/cod /sizing /thanks`). Conversation statuses (open / pending / snoozed / resolved) are Chatwoot's built-ins.
+
+**Storefront widget:** `client/src/components/store/ChatwootWidget.jsx`, rendered only in `MainLayout` (storefront),
+hidden on admin pages. Bubble bottom-left (the AI assistant and bag toast use bottom-right); on small screens it hides
+while the filter drawer or the full-screen assistant is open. Enabled at build time by `VITE_CHATWOOT_BASE_URL` and
+`VITE_CHATWOOT_WEBSITE_TOKEN` (the inbox token is public by design; `deploy-update.sh` sets both).
+
+**Signing in:** open the URL, sign in with the email and password from your private `chatwoot-admin.env`, then
+change the password (Profile settings) if you like and turn on two-factor authentication (Profile → Security).
+Agents sign in only over HTTPS on 8443. The super-admin console is not public: `ssh -L 3002:127.0.0.1:3002 …` then
+http://localhost:3002/super_admin.
+
+**Email (not yet enabled):** Chatwoot needs SMTP. The Brevo account has the SMTP relay (`smtp-relay.brevo.com:587`)
+and `ALERT_SENDER` is a verified sender, but the Brevo **API key is not an SMTP key**. To enable: create an SMTP key
+in Brevo (SMTP & API → SMTP), add to `/opt/stitchly/.env`: `SMTP_ADDRESS=smtp-relay.brevo.com`, `SMTP_PORT=587`,
+`SMTP_USERNAME=<Brevo SMTP login>`, `SMTP_PASSWORD=<SMTP key>`, `SMTP_AUTHENTICATION=login`,
+`SMTP_ENABLE_STARTTLS_AUTO=true`, add the same names to both Chatwoot services' `environment`, then
+`docker compose up -d --no-deps chatwoot-web chatwoot-sidekiq`. Inbound email (conversation continuity) is off.
+
+**WhatsApp readiness:** WAHA and Chatwoot already share the internal `data` network (verified both ways; WAHA's API
+still needs its key). For the later integration: an API inbox in Chatwoot, the WAHA Chatwoot app configured per
+session (Chatwoot URL `http://chatwoot-web:3000`, account id 1, inbox token, an agent token), and `WAHA_PUBLIC_URL`
+for media links. Nothing of this is connected; `WHATSAPP_MODE=off`.
+
 ## Security
 
-- NSG: SSH (22) only from the admin's IP; 80/443 from the internet; everything else denied. ufw mirrors this on the VM.
+- NSG: SSH (22) only from the admin's IP; 80/443 and 8443 (Chatwoot) from the internet; everything else denied. ufw mirrors this on the VM.
 - SSH: key only (`~/.ssh/stitchly_azure` on the admin PC), no passwords, no root login, fail2ban.
 - Unattended security upgrades, automatic reboot at 03:30 PKT if a kernel update needs it.
 - Docker logs rotate (10 MB × 5). Containers run with `no-new-privileges`; all have `restart: unless-stopped`.
@@ -143,7 +191,7 @@ subscription is disabled unless it is upgraded to pay-as-you-go (a decision only
 | Path | Purpose |
 |---|---|
 | `cloud-init.yaml` | First-boot hardening + Docker install |
-| `compose.yaml`, `Caddyfile`, `mongo-init/` | The stack (copied to `/opt/stitchly`) |
+| `compose.yaml`, `Caddyfile`, `Caddyfile.chat`, `mongo-init/`, `postgres-init/` | The stack (copied to `/opt/stitchly`) |
 | `../../server/Dockerfile` | API image |
 | `scripts/migrate-data.mjs` | One-time data + image migration (dry run by default) |
 | `scripts/backup.sh` | Daily backup (cron 02:15 PKT) |

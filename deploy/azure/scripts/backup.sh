@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Daily Stitchly backup: MongoDB (incl. GridFS images), n8n (SQLite + files incl. encryption-key config), PostgreSQL
-# (all databases + roles), Redis snapshot, WAHA session storage (SQLite copied consistently), stack config.
+# (all databases + roles, incl. Chatwoot), Redis snapshot, WAHA session storage (SQLite copied consistently), Chatwoot
+# uploads (ActiveStorage files), stack config.
 # Copies to Azure Blob Storage with the VM's managed identity (no keys stored). Keeps 7 days locally; Blob keeps 35.
 set -euo pipefail
 cd /opt/stitchly
@@ -37,7 +38,10 @@ if [ -d "$WAHA" ]; then
   tar -czf "$W/waha-sessions.tgz" -C "$S" .
   rm -rf "$S"
 fi
-tar -czf "$W/config.tgz" -C /opt/stitchly .env compose.yaml Caddyfile mongo-init postgres-init scripts
+# Chatwoot uploads (attachments, avatars). Database rows are in postgres-all.sql.gz; together they restore Chatwoot.
+CW=/var/lib/docker/volumes/stitchly_chatwoot_storage/_data
+[ -d "$CW" ] && tar -czf "$W/chatwoot-storage.tgz" -C "$CW" .
+tar -czf "$W/config.tgz" -C /opt/stitchly .env compose.yaml Caddyfile Caddyfile.chat mongo-init postgres-init scripts
 (cd "$W" && sha256sum * > SHA256SUMS)
 chmod 600 "$W"/*
 if [ -n "${BACKUP_STORAGE_ACCOUNT:-}" ]; then

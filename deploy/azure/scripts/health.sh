@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every 5 minutes: containers, restarts, API + DB, PostgreSQL, Redis (incl. no anonymous access), WAHA, per-container memory vs limit, HTTPS
+# Every 5 minutes: containers, restarts, API + DB, PostgreSQL, Redis (incl. no anonymous access), WAHA, Chatwoot
+# (public :8443 incl. its database + queue status), per-container memory vs limit, HTTPS
 # certificate, disk, memory. Logs every run; on a new problem
 # emails the admin alert address through Brevo (at most once per problem per 6 hours).
 # Controlled tests: HEALTH_TEST=1 adds a clearly labelled fake problem (to test the alert email);
@@ -9,7 +10,7 @@ cd /opt/stitchly
 set -a; . ./.env; set +a
 LOG=/var/log/stitchly/health.log; STATE=/var/lib/stitchly-health; mkdir -p "$STATE" /var/log/stitchly
 P=()
-for s in caddy mongo api n8n task-runners postgres redis waha; do
+for s in caddy mongo api n8n task-runners postgres redis waha chatwoot-web chatwoot-sidekiq caddy-chat; do
   st=$(docker compose ps --format '{{.State}} {{.Health}}' "$s" 2>/dev/null)
   case "$st" in running*unhealthy*|"") P+=("container $s: ${st:-missing}");; running*) ;; *) P+=("container $s: $st");; esac
   id=$(docker compose ps -q "$s"); rc=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)
@@ -26,6 +27,8 @@ echo "$ws" | grep -qE '"status":"(FAILED|SCAN_QR_CODE)"' && P+=("WAHA session ne
 # Any container above 90 % of its memory limit (it would be OOM-killed and restarted at 100 %)
 while read -r name pct; do pct=${pct%.*}; pct=${pct%\%}; [ "${pct:-0}" -ge 90 ] && P+=("container $name at ${pct}% of its memory limit"); done \
   < <(docker stats --no-stream --format '{{.Name}} {{.MemPerc}}' 2>/dev/null)
+cw=$(curl -s --max-time 15 "https://$SITE_ADDRESS:8443/api" || true)
+echo "$cw" | grep -q '"data_services":"ok"' && echo "$cw" | grep -q '"queue_services":"ok"' || P+=("Chatwoot (:8443) check failed: ${cw:0:120}")
 h=$(curl -s --max-time 15 "https://$SITE_ADDRESS/api/health" || true)
 echo "$h" | grep -q '"database":"connected"' || P+=("public API/DB check failed: ${h:0:120}")
 end=$(echo | openssl s_client -servername "$SITE_ADDRESS" -connect "$SITE_ADDRESS:443" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)

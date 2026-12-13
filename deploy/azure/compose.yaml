@@ -243,11 +243,107 @@ services:
     memswap_limit: 800m
     logging: *logging
 
+  # ---- Phase 3: Chatwoot (customer support). Public only through caddy-chat on :8443; app port private. ----
+  chatwoot-web:
+    image: &chatwoot_image chatwoot/chatwoot:v4.20.3-ce
+    restart: unless-stopped
+    networks: [chat, data]
+    ports:
+      - "127.0.0.1:3002:3000" # loopback only: super-admin console over an SSH tunnel (blocked on the public port)
+    environment: &chatwoot_env
+      RAILS_ENV: production
+      NODE_ENV: production
+      INSTALLATION_ENV: docker
+      TZ: Asia/Karachi
+      SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY_BASE:?}
+      FRONTEND_URL: https://${SITE_ADDRESS}:8443
+      FORCE_SSL: "true" # Caddy terminates TLS and sends X-Forwarded-Proto: https
+      ENABLE_ACCOUNT_SIGNUP: "false"
+      DEFAULT_LOCALE: en
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DATABASE: chatwoot
+      POSTGRES_USERNAME: chatwoot
+      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASSWORD:?}
+      REDIS_URL: redis://chatwoot:${REDIS_CHATWOOT_PASSWORD}@redis:6379 # dedicated ACL user (not WAHA's)
+      ACTIVE_STORAGE_SERVICE: local # uploads in the chatwoot_storage volume (backed up)
+      RAILS_LOG_TO_STDOUT: "true"
+      LOG_LEVEL: info
+      RAILS_MAX_THREADS: "5"
+      WEB_CONCURRENCY: "0" # single Puma process (saves ~300 MB per worker)
+      SIDEKIQ_CONCURRENCY: "5"
+      MALLOC_ARENA_MAX: "2"
+      RACK_TIMEOUT_SERVICE_TIMEOUT: "60" # WAHA app recommendation
+      DISABLE_TELEMETRY: "true" # no usage metrics to Chatwoot's hub (version check still sends host + version)
+      MAILER_SENDER_EMAIL: Stitchly Support <${ALERT_SENDER:-noreply@example.com}>
+      # SMTP_* intentionally unset until a Brevo SMTP key is provided (see README)
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+    volumes:
+      - chatwoot_storage:/app/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header 'X-Forwarded-Proto: https' http://127.0.0.1:3000/api || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1024m
+    memswap_limit: 1280m
+    logging: *logging
+
+  chatwoot-sidekiq:
+    image: *chatwoot_image
+    restart: unless-stopped
+    networks: [chat, data]
+    environment: *chatwoot_env
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+    volumes:
+      - chatwoot_storage:/app/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:7433/ || exit 1"] # built-in sidekiq-alive heartbeat (Redis-backed)
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1024m
+    memswap_limit: 1280m
+    logging: *logging
+
+  # Second Caddy instance for :8443 only, sharing caddy_data with the main Caddy (same certificate, Caddy cluster
+  # coordination), so the website's Caddy is never restarted. Public port 8443/tcp only.
+  caddy-chat:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    networks: [chat]
+    ports:
+      - "8443:8443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?}
+    volumes:
+      - ./Caddyfile.chat:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_chat_config:/config
+    depends_on:
+      chatwoot-web: { condition: service_started }
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    memswap_limit: 160m
+    logging: *logging
+
 networks:
   data:
     internal: true # no route to the internet and nothing published to the host
   automation:
     internal: true # n8n <-> WAHA only; no internet access for WAHA (WhatsApp not enabled yet)
+  chat: {} # caddy-chat <-> Chatwoot; has internet egress (future SMTP); no access to mongo/api/n8n
 
 volumes:
   caddy_data:
@@ -262,3 +358,6 @@ volumes:
     name: stitchly_redis_data
   waha_sessions:
     name: stitchly_waha_sessions
+  chatwoot_storage:
+    name: stitchly_chatwoot_storage
+  caddy_chat_config:

@@ -519,3 +519,18 @@
     display: none;
   }
 }
+
+/* ===== Chatwoot live-chat bubble (injected by ChatwootWidget, bottom-left) =====
+   On small screens, hide it while the shop filter drawer or the full-width assistant panel is open,
+   so it never covers their controls. The open Chatwoot window itself is full-screen on phones. */
+@media (max-width: 960px) {
+  body:has(.shop-backdrop) .woot--bubble-holder {
+    display: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  body:has(.assistant--open) .woot--bubble-holder {
+    display: none !important;
+  }
+}

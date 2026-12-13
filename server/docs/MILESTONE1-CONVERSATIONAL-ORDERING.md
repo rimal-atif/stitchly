@@ -125,6 +125,32 @@ Covered:
 - human handover during ordering; "second one" / description / page product resolution; mere interest
 - exactly one `order.created` per order; stock deducted once; bag untouched; saved account unchanged
 
+## Production verification (2026-12-13, commit 6393cc2)
+
+- Backup first: `/var/backups/stitchly/20261213T193253Z` (9/9 checksums OK, Mongo archive intact, Blob copy by
+  `backup.sh`) plus `/var/backups/stitchly-manual/pre-milestone1` (`.env`, compose, Caddyfiles, `server.tgz`,
+  `web.tgz`).
+- Deploy: server code uploaded, `docker compose build api && docker compose up -d --no-deps api`, and the web
+  bundle synced in place. No other container was restarted.
+- Live smoke test, run inside the api container against the public HTTPS site with a temporary product and
+  temporary customers on the owner's own inbox aliases:
+  - health, website, JWT auth, AI recommendations
+  - guest login prompt, saved-details offer, server-priced summary, change → new version
+  - cross-customer 403; a double confirm → exactly one order with the real order number, correct values and
+    stock 20 → 19; one `order.created` event
+  - My Orders isolation; extra "yes" → no second order; account unchanged
+  - admin dashboard and orders; empty-bag checkout path; AI Stylist (200)
+  - Chatwoot handover during ordering: conversation created, draft ended, AI silent, resolved via webhook
+  - the ordering UI checked in a browser as a guest
+- Automation: n8n claimed the order event on its 2-minute schedule. "Order confirmation" → Brevo succeeded
+  (sent to the test alias only).
+- Clean-up by exact ids: order, product, category, 2 users, 4 chat sessions (37 messages), 3 events. One
+  resolved Chatwoot test conversation ("M1 smoke test (please ignore)", guest without email) remains in Chatwoot.
+- **Lesson for future production tests:** the API's automation catch-up rebuilds a missing `customer.registered`
+  event for any user created directly in MongoDB. The two temporary test customers therefore received the
+  welcome email, delivered to the owner's own plus-aliases (no real customer was contacted). Future production
+  smoke tests should reuse a long-lived test customer, or expect that welcome email.
+
 ## Limitations
 
 - One product per chat order. Several products, or the bag, are for later (AI Cart Management).

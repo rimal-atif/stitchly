@@ -82,7 +82,8 @@ How each step works:
   - `nextAttemptAt` is set to now + `AUTOMATION_PUSH_GRACE_SECONDS`.
 - **Timeouts are ambiguous.** n8n may have received the event even though Stitchly gave up waiting. The event stays `pending` with `lastError = "push timed out (n8n may still have received it)"`.
   - n8n will see the same event id again, through the pending endpoint, and must drop it as a duplicate.
-- **Grace period.** A new event is offered on the pending endpoint only after `AUTOMATION_PUSH_GRACE_SECONDS` (default 120 s). This stops the live push and n8n's catch-up run from processing the same event at the same time.
+- **Grace period.** When the push is configured, a new event is offered on the pending endpoint only after `AUTOMATION_PUSH_GRACE_SECONDS` (default 120 s). This stops the live push and n8n's catch-up run from processing the same event at the same time.
+  - **Polling only (production): no grace.** Without `N8N_WEBHOOK_BASE_URL`/`N8N_WEBHOOK_SECRET` nothing is pushed, so nothing can race: a new event is due at once and the next poll (every 2 minutes) sends it. Until 2026-12-15 the grace was applied here too, and every customer e-mail arrived 2–4 minutes late (see MILESTONE5 §13).
 
 ### Retention (TTL)
 
@@ -442,7 +443,7 @@ Then send `X-Stitchly-Timestamp`, `X-Stitchly-Nonce` and `X-Stitchly-Signature`.
 | `AUTOMATION_CATCHUP_MIN_AGE_SECONDS` | no | `60` | 0–3600. Records younger than this are left to the live path. |
 | `AUTOMATION_CATCHUP_MAX_RECORDS` | no | `500` | 10–5000. Business records examined per run. |
 | `AUTOMATION_CATCHUP_INTERVAL_SECONDS` | no | `60` | 0–3600. Minimum time between runs in one process. |
-| `AUTOMATION_PUSH_GRACE_SECONDS` | no | `120` | 0–3600. Delay before a new or failed event is offered on the pending endpoint. |
+| `AUTOMATION_PUSH_GRACE_SECONDS` | no | `120` | 0–3600. Delay before a new or failed event is offered on the pending endpoint. Applies only when the push is configured; with polling only, new events are due at once. |
 | `AUTOMATION_CLAIM_SECONDS` | no | `300` | 30–3600. How long a claim reserves an event. |
 | `AUTOMATION_MAX_ATTEMPTS` | no | `10` | 1–100. Pushes plus claims before an unconfirmed event is marked `failed`. |
 

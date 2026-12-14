@@ -452,3 +452,35 @@ verification. Production was not involved.
   entries. Catch-up rebuilt nothing afterwards; there are no unresolved events.
 - **Afterwards:** poller runs successful, MODE live, WhatsApp off, automatic confirmation ON.
 
+## 13. Follow-up (2026-12-15): e-mail delay with polling-only delivery
+
+**Report:** customers were "not receiving" their confirmation e-mail after an order was confirmed.
+
+**Diagnosis (production, nothing lost):** the two most recent confirmations (one automatic, one by an admin) were both
+delivered by Brevo (one was opened); the poller had 720 successful runs in 24 h and Brevo had no bounce or block. The
+e-mails were **late**, not missing: 3 min 16 s and 2 min 21 s after the order / confirmation.
+
+**Root cause:** production delivers events by polling only (no n8n push configured), but `storeEvent()` still set
+`nextAttemptAt = now + AUTOMATION_PUSH_GRACE_SECONDS` (120 s) — a wait meant only to keep a live push and the poll from
+racing. Every event therefore waited 2 minutes for a push that never happens, then up to another 2 minutes for the next
+poll (worst case ≈ 4 minutes). Automatic and manual confirmations, "order received", welcome and status e-mails were all
+affected in the same way.
+
+**Fix (commit 2dcd988):** `server/services/automationEvents.js` — when the push is not configured, a new event is due at
+once; with a push configured the grace period is unchanged. Event ids, idempotency, claims, acknowledgements, retries,
+the catch-up and the combined-e-mail gate are untouched. No n8n workflow, setting or Azure resource was changed.
+
+**Tests:** `tests/api/phaseL-event-latency.test.mjs` (11 checks) + the full suite, 18/18 files.
+
+**Production verification (2026-12-15, test alias only, records removed afterwards):**
+
+| Case | Result |
+|---|---|
+| Automatically confirmed order | exactly one combined "Your Stitchly Order is Confirmed" e-mail, delivered 16 s after the order; "received" superseded |
+| Order needing review (duplicate) | "Order … received" delivered |
+| Admin confirms that order | normal "Order …: Confirmed" delivered 18 s after the click, after the "received" e-mail |
+| Duplicate delivery (re-store events, re-acknowledge, forced catch-up, two further polls) | no new event, no second e-mail (3 e-mails in total) |
+| Failed / delayed automation | unchanged retry and recovery paths, covered by phaseD (claim expiry, max attempts) and phaseK §9 (outage → exactly one e-mail after recovery) |
+
+Expected delay now: up to one poll interval (2 minutes, typically about 1 minute). No existing order needs a resend:
+every confirmation found in production had been delivered.

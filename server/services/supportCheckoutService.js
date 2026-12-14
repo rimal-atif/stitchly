@@ -13,6 +13,7 @@ import { findVisibleProduct, getVisibleCategories, stockStatus } from './catalog
 import { findProducts, hasProductFilters, parseQuestion } from './assistantService.js';
 import { placeDirectOrder } from './orderService.js';
 import { emitEvent, orderCreatedEvent } from './automationEvents.js';
+import { verifyNewOrder } from './orderVerificationService.js';
 import { publicPriceFields } from '../utils/pricing.js';
 
 /*
@@ -496,6 +497,7 @@ const confirm = async ({ session, draft, user, version, placer }) => {
   draft.prompt = null;
   await saveDraft(session, draft);
   await emitEvent(() => orderCreatedEvent(order, user));
+  verifyNewOrder(order._id); // Milestone 5: background verification / automatic confirmation
   return reply;
 };
 

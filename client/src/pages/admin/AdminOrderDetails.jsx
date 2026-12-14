@@ -6,6 +6,7 @@ import Icon from '../../components/admin/Icon.jsx';
 import linkTo from '../../utils/linkTo.js';
 import Modal from '../../components/admin/Modal.jsx';
 import Notice from '../../components/admin/Notice.jsx';
+import OrderVerificationPanel from '../../components/admin/OrderVerificationPanel.jsx';
 import { OrderStatusBadge } from '../../components/store/OrderDetails.jsx';
 import OrderTimeline, { OrderProgress } from '../../components/store/OrderTimeline.jsx';
 import { STATUS_ACTION } from '../../config/orderStatus.js';
@@ -285,6 +286,8 @@ function AdminOrderDetails() {
 
       <div className="admin-order__grid">
         <div className="admin-order__main">
+          {/* ---- Milestone 5: automatic verification + alerts ---- */}
+          <OrderVerificationPanel orderId={order._id} orderStatus={order.orderStatus} />
           {/* ---- Items (saved snapshots, not live product data) ---- */}
           <section className="panel">
             <h2 className="panel__title panel__title--sm">Ordered products</h2>

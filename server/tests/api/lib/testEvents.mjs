@@ -30,6 +30,13 @@ export const removeTestEvents = async (db, { users = [], products = [], eventIds
   if (productIds.length) or.push({ 'payload.product.id': { $in: productIds } });
   if (events.length) or.push({ eventId: { $in: events } });
   if (!or.length) return 0; // nothing identified -> nothing removed (never a broad delete)
+  // Milestone 5: automation alerts and audit entries about the test customers' orders (matched by exact customer id)
+  if (userIds.length) {
+    const { ObjectId } = await import('mongodb');
+    const oids = userIds.map((id) => new ObjectId(id));
+    await db.collection('orderalerts').deleteMany({ customer: { $in: oids } });
+    await db.collection('auditlogs').deleteMany({ customer: { $in: oids } });
+  }
   const { deletedCount } = await db.collection('automationevents').deleteMany({ $or: or });
   return deletedCount;
 };

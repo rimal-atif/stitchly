@@ -16,8 +16,12 @@ import {
   updateOrderStatusRequest,
   updateProduct,
   updateProductStock,
+  closeOrderExceptionRequest,
+  rerunOrderVerificationRequest,
+  updateAutomationSettingsRequest,
+  verifyPendingOrdersRequest,
 } from '../services/api.js';
-import { invalidateAdmin, markStoreStale } from '../config/queryClient.js';
+import { invalidateAdmin, markStoreStale, queryClient } from '../config/queryClient.js';
 
 /*
  * Every admin action that changes data, as a TanStack Query mutation.
@@ -268,5 +272,47 @@ export function useDeleteReviewMutation() {
       invalidateAdmin(['reviews', 'reviewed-products', 'products', 'product', 'dashboard-stats']);
       markStoreStale();
     },
+  });
+}
+
+// ---------- Milestone 5: admin smart automation ----------
+// Every automation action reloads the automation views and the orders (an order may have been confirmed).
+
+/** Save automation settings. Variables: { autoConfirm?, risk?, inventory?, expectedVersion } */
+export function useAutomationSettingsMutation() {
+  const queryClient = useQueryClient();
+  return useSingleMutation({
+    mutationFn: (body) => updateAutomationSettingsRequest(body),
+    onSuccess: (res) => {
+      queryClient.setQueryData(['admin', 'automation', 'settings'], res.settings);
+      invalidateAdmin(['automation']);
+    },
+  });
+}
+
+/** Resolve or dismiss an alert. Variables: { id, action: 'resolve'|'dismiss', note } */
+export function useCloseExceptionMutation() {
+  return useSingleMutation({
+    mutationFn: ({ id, action, note }) => closeOrderExceptionRequest(id, { action, note }),
+    onSettled: () => invalidateAdmin(['automation']),
+  });
+}
+
+/** Re-run the automatic checks for one Pending order. Variables: orderId */
+export function useRerunVerificationMutation() {
+  return useSingleMutation({
+    mutationFn: (orderId) => rerunOrderVerificationRequest(orderId),
+    onSettled: (_res, _err, orderId) => {
+      invalidateAdmin(['automation', 'orders', 'order-stats', 'dashboard-stats']);
+      queryClient.invalidateQueries({ queryKey: ['admin', 'order', orderId] });
+    },
+  });
+}
+
+/** Verify Pending orders that were never checked (max 25 per click). */
+export function useVerifyPendingMutation() {
+  return useSingleMutation({
+    mutationFn: () => verifyPendingOrdersRequest(),
+    onSettled: () => invalidateAdmin(['automation', 'orders', 'order', 'order-stats']),
   });
 }

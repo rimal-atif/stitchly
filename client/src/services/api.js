@@ -223,6 +223,19 @@ export const updateInventoryStockRequest = async (id, stock, expectedStock) =>
   (await api.patch(`/admin/inventory/${id}/stock`, { stock, expectedStock })).data;
 
 // ---- Admin: customers ----
+// Admin smart automation (Milestone 5)
+export const getAutomationOverview = async (params = {}) => (await api.get('/admin/automation/overview', { params })).data;
+export const getAutomationSettings = async () => (await api.get('/admin/automation/settings')).data.settings;
+export const updateAutomationSettingsRequest = async (body) => (await api.patch('/admin/automation/settings', body)).data;
+export const getOrderExceptions = async (params = {}) => (await api.get('/admin/automation/exceptions', { params })).data;
+export const closeOrderExceptionRequest = async (id, body) => (await api.patch(`/admin/automation/exceptions/${id}`, body)).data;
+export const explainOrderExceptionRequest = async (id) => (await api.post(`/admin/automation/exceptions/${id}/explain`, null, { timeout: 30000 })).data;
+export const getOrderVerification = async (id) => (await api.get(`/admin/automation/orders/${id}/verification`)).data;
+export const rerunOrderVerificationRequest = async (id) => (await api.post(`/admin/automation/orders/${id}/verify`)).data;
+export const verifyPendingOrdersRequest = async () => (await api.post('/admin/automation/verify-pending', null, { timeout: 60000 })).data;
+export const getInventoryInsights = async (params = {}) => (await api.get('/admin/automation/inventory', { params })).data;
+export const getAutomationAudit = async (params = {}) => (await api.get('/admin/automation/audit', { params })).data;
+
 export const getAdminCustomers = async (params = {}) => (await api.get('/admin/customers', { params })).data; // { customers, pagination }
 export const getAdminCustomerStats = async () => (await api.get('/admin/customers/stats')).data.stats;
 export const getAdminCustomer = async (id) => (await api.get(`/admin/customers/${id}`)).data; // { customer, summary, orders }

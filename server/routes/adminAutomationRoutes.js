@@ -1,0 +1,32 @@
+import { Router } from 'express';
+import {
+  explainException,
+  getAuditLog,
+  getExceptions,
+  getInventoryInsightsHandler,
+  getOrderVerification,
+  getOverview,
+  getSettings,
+  patchSettings,
+  rerunVerification,
+  updateException,
+  verifyPendingBacklog,
+} from '../controllers/adminAutomationController.js';
+import validateObjectId from '../middleware/validateObjectId.js';
+
+// Mounted at /api/admin/automation — admin authentication is applied in adminRoutes.js
+const router = Router();
+
+router.get('/overview', getOverview);
+router.get('/settings', getSettings);
+router.patch('/settings', patchSettings);
+router.get('/exceptions', getExceptions);
+router.patch('/exceptions/:id', validateObjectId('id'), updateException);
+router.post('/exceptions/:id/explain', validateObjectId('id'), explainException);
+router.get('/orders/:id/verification', validateObjectId('id'), getOrderVerification);
+router.post('/orders/:id/verify', validateObjectId('id'), rerunVerification);
+router.post('/verify-pending', verifyPendingBacklog);
+router.get('/inventory', getInventoryInsightsHandler);
+router.get('/audit', getAuditLog);
+
+export default router;

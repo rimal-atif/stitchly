@@ -100,6 +100,27 @@ const modificationSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// Milestone 5 — automatic order verification (services/orderVerificationService.js). Admin-only, never sent to
+// customers. status: running → passed (verified, waiting for an admin) | failed (needs review) | confirmed
+// (verified and confirmed automatically). runId makes the check single-flight; attempts counts the runs.
+export const VERIFICATION_STATUSES = ['running', 'passed', 'failed', 'confirmed'];
+const verificationSchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: VERIFICATION_STATUSES },
+    runId: { type: String, default: '' },
+    trigger: { type: String, default: '' }, // order_created | admin_rerun | admin_backlog
+    startedAt: { type: Date },
+    checkedAt: { type: Date },
+    attempts: { type: Number, default: 0 },
+    checks: { type: [mongoose.Schema.Types.Mixed], default: undefined }, // [{ key, label, ok, detail }]
+    failures: { type: [mongoose.Schema.Types.Mixed], default: undefined }, // [{ key, message, action }]
+    autoConfirmed: { type: Boolean, default: false },
+    autoConfirmEnabled: { type: Boolean },
+    blockedBy: { type: String, default: '' }, // why a passed order was not confirmed (setting off / high-priority alert)
+  },
+  { _id: false }
+);
+
 const orderSchema = new mongoose.Schema(
   {
     // Human-friendly reference shown to customers, e.g. STL-261128-7K3QD
@@ -126,6 +147,9 @@ const orderSchema = new mongoose.Schema(
     cancelReason: { type: String, trim: true, default: '', maxlength: 300 },
     restock: { type: restockSchema }, // only set on cancelled orders
     modifications: { type: [modificationSchema], default: undefined }, // Milestone 3 chat changes (audit)
+    // Milestone 5: true when the stock was deducted atomically while the order was created (orderService)
+    stockReserved: { type: Boolean },
+    verification: { type: verificationSchema },
   },
   { timestamps: true }
 );
@@ -135,6 +159,7 @@ orderSchema.index({ orderStatus: 1, createdAt: -1 });
 orderSchema.index({ createdAt: -1 });
 // Automation catch-up looks at orders changed in the last hours (services/automationCatchUp.js)
 orderSchema.index({ updatedAt: -1 });
+orderSchema.index({ 'verification.status': 1, orderStatus: 1 });
 
 const Order = mongoose.model('Order', orderSchema);
 export default Order;

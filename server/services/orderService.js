@@ -110,6 +110,7 @@ const createOrderFromLines = async (user, lines, checkout, expectedTotal, { clea
     orderStatus: 'Pending',
     deliveryAddress: checkout.deliveryAddress,
     customerNotes: checkout.customerNotes,
+    stockReserved: true, // Milestone 5: the stock below is deducted before the order is saved
     // Phase 7: the timeline starts with the customer placing the order
     statusHistory: [{ from: '', to: 'Pending', changedAt: new Date(), changedBy: user._id, changedByName: user.name, changedByRole: 'customer', note }],
   };

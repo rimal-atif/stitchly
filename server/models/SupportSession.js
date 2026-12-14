@@ -78,7 +78,7 @@ const supportSessionSchema = new mongoose.Schema(
     cartAction: { type: mongoose.Schema.Types.Mixed, default: null },
     cartSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
     cartFocus: { type: String, default: null },
-    focus: { type: String, enum: ['', 'checkout', 'cart', 'order'], default: '' }, // which flow asked the last question
+    focus: { type: String, enum: ['', 'checkout', 'cart', 'order', 'reorder'], default: '' }, // which flow asked the last question
     // Order tracking / cancellation / changes (Milestone 3, supportOrderActionService.js):
     //   orderAction  { status open|running|closed, kind cancel|modify|pick, version, expiresAt, orderId, … } (server only)
     //   orderList    { version, numbers } — the orders the last list showed ("View details" buttons name an index)
@@ -86,6 +86,13 @@ const supportSessionSchema = new mongoose.Schema(
     orderAction: { type: mongoose.Schema.Types.Mixed, default: null },
     orderList: { type: mongoose.Schema.Types.Mixed, default: null },
     orderFocus: { type: String, default: null },
+    // Reorder (Milestone 4, supportReorderService.js), server only:
+    //   reorderAction { status open|running|closed, kind item|bulk|pick, version, expiresAt, line/snapshot, … }
+    //   reorderList   { version, numbers } — orders shown in the purchase history (buttons name indexes)
+    //   reorderFocus  the historical piece last discussed (for "koi aur option dikhao") + alternatives shown
+    reorderAction: { type: mongoose.Schema.Types.Mixed, default: null },
+    reorderList: { type: mongoose.Schema.Types.Mixed, default: null },
+    reorderFocus: { type: mongoose.Schema.Types.Mixed, default: null },
     lang: { type: String, enum: ['en', 'roman_ur'], default: 'en' }, // the language the customer writes in
     agentName: { type: String, default: '' },
     resolvedAt: { type: Date },

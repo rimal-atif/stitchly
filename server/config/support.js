@@ -23,6 +23,8 @@ export const CART_ACTIONS = [
 ];
 // Order tracking / cancellation / changes (Milestone 3). Values: a card version, an index into what the server
 // showed, a change type, or a typed value (size, colour, quantity, phone, city) — never an order id or a customer.
+// Reorder (Milestone 4). Values: a card version, list:order(:line) indexes the server showed, or size/color/qty:value.
+export const REORDER_ACTIONS = ['reorder_order', 'reorder_item', 'reorder_pick', 'reorder_confirm', 'reorder_cancel', 'reorder_set', 'reorder_use_available', 'reorder_alternatives'];
 export const ORDER_ACTIONS = ['order_view', 'order_pick', 'order_confirm', 'order_cancel_action', 'order_change', 'order_value', 'order_pick_item'];
 
 export const SUPPORT_LIMITS = {

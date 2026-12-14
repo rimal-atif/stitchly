@@ -136,7 +136,7 @@ const loadView = async (customer) => buildCartView(await Cart.findOne({ customer
 const variantText = (size, color) => [size && `size ${size}`, color].filter(Boolean).join(', ');
 
 /** What the chat shows for the cart (values from buildCartView = MongoDB). Item ids stay on the server. */
-const cartCard = async (session, view, { highlight } = {}) => {
+export const cartCard = async (session, view, { highlight } = {}) => {
   const version = (session.cartSnapshot?.version || 0) + 1;
   const itemIds = view.items.map((i) => String(i._id));
   await SupportSession.updateOne({ _id: session._id }, { $set: { cartSnapshot: { version, itemIds } } });

@@ -18,7 +18,7 @@
 
 const URDU_SCRIPT = /[؀-ۿ]/;
 // Words that are (almost) never English. One strong word, or two weaker ones, means Roman Urdu.
-const STRONG = /\b(mujhe|mjhe|mujhy|muje|mjhy|krdo|kardo|kr\s?do|kar\s?do|karo|kro|krna|karna|kardein|kar\s?dein|chahiye|chaheye|chahye|chaiye|chahie|chahiyay|nahi|nhi|nahin|nae|haan|han\s?ji|jee|ji\s?haan|theek|thik|acha|accha|achha|dikhao|dikha\s?do|batao|btao|bata\s?do|kitna|kitne|kitni|hazar|hazaar|hzar|daal|dal\s?do|hata|hatao|htado|rehne|rehny|rehnay|rehn[ae]?\s?do|pasand|wala|wali|waly|walay|mera|meri|mere|mra|iski|iska|isko|isay|aur|koi|sasta|sasti|saste|mehnga|mehenga|abhi|sirf|rakhna|rakho|bana\s?do|bna\s?do|banao|kapr[ae]y?|jora|joda|shadi|shaadi|kya|kyun|kaise|kahan|lekin|bhi|wapis|nikal|hatado|barha|barhao|ghata|zyada|kam\s?kar|hain|hai\b|tha\b|thi\b|hoon|hun\b|aap|ap\s?ka|apka|shukriya|dusra|doosra|dusri|pehla|pehli|teesra|aakhri|kahan|kahaan|kidhar|kab|pohancha|pohncha|pahuncha|pohanch|pichla|pichle|pichli|krwana|karwana|krwani|karwani|rok)\b/i;
+const STRONG = /\b(mujhe|mjhe|mujhy|muje|mjhy|krdo|kardo|kr\s?do|kar\s?do|karo|kro|krna|karna|kardein|kar\s?dein|chahiye|chaheye|chahye|chaiye|chahie|chahiyay|nahi|nhi|nahin|nae|haan|han\s?ji|jee|ji\s?haan|theek|thik|acha|accha|achha|dikhao|dikha\s?do|batao|btao|bata\s?do|kitna|kitne|kitni|hazar|hazaar|hzar|daal|dal\s?do|hata|hatao|htado|rehne|rehny|rehnay|rehn[ae]?\s?do|pasand|wala|wali|waly|walay|mera|meri|mere|mra|iski|iska|isko|isay|aur|koi|sasta|sasti|saste|mehnga|mehenga|abhi|sirf|rakhna|rakho|bana\s?do|bna\s?do|banao|kapr[ae]y?|jora|joda|shadi|shaadi|kya|kyun|kaise|kahan|lekin|bhi|wapis|nikal|hatado|barha|barhao|ghata|zyada|kam\s?kar|hain|hai\b|tha\b|thi\b|hoon|hun\b|aap|ap\s?ka|apka|shukriya|dusra|doosra|dusri|pehla|pehli|teesra|aakhri|kahan|kahaan|kidhar|kab|pohancha|pohncha|pahuncha|pohanch|pichla|pichle|pichli|krwana|karwana|krwani|karwani|rok|dobara|dubara|wohi|wahi|dafa|phir)\b/i;
 
 export const detectLanguage = (text = '') => {
   if (URDU_SCRIPT.test(text)) return 'ur';
@@ -43,6 +43,7 @@ const COUNT_NOUN = String.raw`(?:pieces?|pcs|piece|suits?|dresses?|items?|kurt[a
 
 const RULES = [
   // Urdu script — the most common words
+  [/دوبارہ|پھر سے/g, ' again '], [/پچھلا|پچھلی|پچھلے/g, ' previous '], [/وہی/g, ' same '], [/خریدا|خریدی|خریدے/g, ' bought '],
   [/کہاں|کدھر/g, ' where '], // before ہاں (yes), which is part of کہاں
   [/ہاں|جی ہاں/g, ' yes '], [/نہیں|نہی/g, ' no '], [/کارٹ|ٹوکری/g, ' cart '], [/شامل|ڈال/g, ' add '], [/ہٹا|نکال/g, ' remove '],
   [/دکھاؤ|دکھائیں|دکھا/g, ' show '], [/کتنا|کتنے|کتنی/g, ' how much '], [/ہزار/g, ' thousand '], [/آرڈر/g, ' order '], [/سائز/g, ' size '],
@@ -56,6 +57,19 @@ const RULES = [
 
   [/\b(?:ghata|ghatao|ghata\s?do|kam\s+(?:kar|kr|karo|kro|krdo|kardo))\b/gi, ' decrease '],
   [/\b(?:cart|bag|tokri|basket)\s+(?:mein|me|main|mai|mn)\b/gi, (m) => `${m.split(/\s+/)[0]} in`],
+  // reorder (Milestone 4) — before "pichla" → previous
+  [/\b(?:pichli|pichle|pichla|pichhli|pichlay|previous|last)\s+(?:dafa|dafaa|daffa|bar|baar|martaba|time)\b/gi, ' last time '],
+  [/\b(?:dobara|dobaara|dubara|dubaara|dobra|phir\s+se|phir\s+say|phirse|phr\s+se)\b/gi, ' again '],
+  [/\b(?:wohi|wohee|wahi|wuhi|vohi|yehi|yahi)\b/gi, ' same '],
+  [/\b(?:liya|liye|lia|li|kharida|kharidi|kharide|khareeda|khareedi|mangwaya|mangwaya)\s+(?:tha|thay|the|thi|thein)\b/gi, ' bought '],
+  [/\b(?:kharida|kharidi|kharide|khareeda)\b/gi, ' bought '],
+  [/\b(?:order|orders)\s+(?:kiya|kia|kiye|kie|kiay)\s+(?:tha|thay|the|thi)\b/gi, ' ordered '],
+  [/\b(?:maine|mainay|meine|mene|mainey)\b/gi, ' i '],
+  [/\bpehle\b(?=\s+(?:kya|kia|what))/gi, ' before '],
+  [/\bkya\s+kya\b/gi, ' what '],
+  [/\b(?:thay|tha|thi)\b/gi, ' '],
+  [/\bjo\b/gi, ' '],
+  [/\bkoi\s+(?=similar|option)/gi, ' any '],
   // order tracking / cancellation / changes (Milestone 3)
   [/\b(?:kahan|kahaan|kidhar|kidr)\b/gi, ' where '], [/\bkab\b/gi, ' when '],
   [/\b(?:pohancha|pohncha|pahuncha|pohanch\w*|pahunch\w*|puhancha)\b/gi, ' arrived '],
@@ -373,6 +387,61 @@ const MESSAGES = {
     en: () => 'You have changed orders several times in a short while. Please wait a little, or talk to our team.',
     roman_ur: () => 'Aap ne thore waqt mein kai dafa order change kiya hai. Thora intezar karein, ya team se baat karein.',
   },
+  // ---- reorder (Milestone 4) ----
+  reorderLogin: {
+    en: () => 'To see what you bought before and add it to your bag, please log in first — purchase history is only shown to the account that placed the orders.',
+    roman_ur: () => 'Pehle ki purchases dekhne aur bag mein add karne ke liye pehle login kar lein — purchase history sirf usi account ko dikhayi jati hai.',
+  },
+  noPurchases: { en: () => 'I couldn\'t find any earlier purchases on this account yet.', roman_ur: () => 'Is account par abhi koi pichli purchase nahi mili.' },
+  historyIntro: {
+    en: ({ n }) => `Here ${n === 1 ? 'is your recent order' : `are your ${n} most recent orders`}, with what is available today. Tap "Reorder" on an order or a piece.`,
+    roman_ur: ({ n }) => `Ye aap ke ${n === 1 ? 'recent order' : `${n} recent orders`} hain, aaj ki availability ke sath. Order ya piece par "Reorder" dabayein.`,
+  },
+  whichPurchase: { en: () => 'Which piece do you mean? These match your earlier purchases:', roman_ur: () => 'Kaunsa piece? Aap ki pichli purchases mein se ye match karte hain:' },
+  purchaseNotFound: {
+    en: () => 'I couldn\'t find that piece in your earlier purchases. Here is what you bought recently:',
+    roman_ur: () => 'Ye piece aap ki pichli purchases mein nahi mila. Ye aap ne recently liya tha:',
+  },
+  reorderOrderAsk: {
+    en: ({ number, date, ok, total, bad }) => `Your order ${number} (${date}): ${ok} piece${ok === 1 ? '' : 's'} can be added at today's prices — estimated ${fmt(total)}.${bad ? ` ${bad} can't be added as before (see below).` : ''} Nothing is in your bag yet — would you like to add the available pieces to your cart?`,
+    roman_ur: ({ number, date, ok, total, bad }) => `Aap ka order ${number} (${date}): ${ok} piece aaj ki price par add ho sakte hain — andazan ${fmt(total)}.${bad ? ` ${bad} pehle jaise add nahi ho sakte (neeche dekhein).` : ''} Abhi bag mein kuch add nahi hua — kya available pieces cart mein add kar dun?`,
+  },
+  reorderNoneAvailable: {
+    en: ({ number }) => `None of the pieces from order ${number} can be added right now (details below). I can show similar options — tap "Similar options" on a piece.`,
+    roman_ur: ({ number }) => `Order ${number} ka koi piece abhi add nahi ho sakta (details neeche). Main similar options dikha sakti hoon — piece par "Similar options" dabayein.`,
+  },
+  reorderItemAsk: {
+    en: ({ name, details, price, was }) => `${name}: last time you bought ${details}${was ? ` at ${fmt(was)}` : ''}. Today's price is ${fmt(price)}. Nothing is in your bag yet — shall I add it with these details? (You can change size, colour or quantity.)`,
+    roman_ur: ({ name, details, price, was }) => `${name}: pichli dafa aap ne ${details} liya tha${was ? ` (${fmt(was)})` : ''}. Aaj ki price ${fmt(price)} hai. Abhi bag mein kuch add nahi hua — kya inhi details ke sath add kar dun? (Size, colour ya quantity change kar sakte hain.)`,
+  },
+  reorderPriceChanged: {
+    en: ({ now, was }) => ` Note: the current price is ${fmt(now)}; last time you paid ${fmt(was)}. It will be added at the current price.`,
+    roman_ur: ({ now, was }) => ` Note: is product ki current price ${fmt(now)} hai. Last time aap ne ${fmt(was)} mein purchase kiya tha. Current price par add hoga.`,
+  },
+  reorderShort: {
+    en: ({ name, have, want }) => `Only ${have} of ${name} can be added right now (you asked for ${want}). Shall I use ${have} instead?`,
+    roman_ur: ({ name, have, want }) => `${name} ke abhi sirf ${have} add ho sakte hain (aap ne ${want} kahe). Kya ${have} kar dun?`,
+  },
+  reorderUnavailable: {
+    en: ({ name, why }) => `${name} ${why}, so it can't be added.`,
+    roman_ur: ({ name, why }) => `${name} ${why}, is liye add nahi ho sakta.`,
+  },
+  alternativesIntro: { en: () => 'I found some similar options in our current collection:', roman_ur: () => 'Hamari current collection mein ye similar options mile:' },
+  noAlternatives: {
+    en: () => 'I couldn\'t find a close match in our current collection right now. Our team can help — or ask me for something specific.',
+    roman_ur: () => 'Abhi hamari collection mein koi qareebi option nahi mila. Hamari team help kar sakti hai — ya mujhe koi specific cheez batayein.',
+  },
+  reorderAdded: {
+    en: ({ n, total }) => `Added ${n} piece${n === 1 ? '' : 's'} to your bag. Your cart total is now ${fmt(total)}. You can check out whenever you are ready — nothing has been ordered yet.`,
+    roman_ur: ({ n, total }) => `${n} piece bag mein add ho gaye. Ab cart total ${fmt(total)} hai. Jab chahein checkout kar lein — abhi koi order place nahi hua.`,
+  },
+  reorderSkipped: { en: ({ skipped }) => ` Not added: ${skipped}.`, roman_ur: ({ skipped }) => ` Add nahi hua: ${skipped}.` },
+  reorderChanged: {
+    en: () => 'Something changed since you saw the summary (price, stock or options), so nothing was added. Here is the updated summary — please confirm again.',
+    roman_ur: () => 'Summary dikhane ke baad kuch change hua (price, stock ya options), is liye kuch add nahi kiya. Ye updated summary hai — dobara confirm kar dein.',
+  },
+  reorderKept: { en: () => 'Okay — nothing was added to your bag.', roman_ur: () => 'Theek hai — bag mein kuch add nahi kiya.' },
+  reorderLimit: { en: () => 'You have added several reorders in a short while. Please wait a little, or use the website.', roman_ur: () => 'Aap ne thore waqt mein kai reorders add kiye hain. Thora intezar karein, ya website use karein.' },
   // ---- outfits ----
   outfitAskBudget: {
     en: () => 'Happy to build a complete outfit! What is your total budget (for example "under Rs 20,000")?',

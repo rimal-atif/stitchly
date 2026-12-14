@@ -5,6 +5,7 @@ import ApiError from '../utils/ApiError.js';
 import { escapeRegex, validateOrderStatusInput, validateShippingInput } from '../utils/validators.js';
 import { allowedNextStatuses, changeOrderStatus, restoreStock, saveShipping } from '../services/orderFulfilmentService.js';
 import { emitEvent, orderShippingUpdatedEvent, orderStatusEvent } from '../services/automationEvents.js';
+import { settleOrderNotification } from '../services/orderNotificationService.js';
 import { audit, actorOf } from '../services/auditService.js';
 import { toVerificationView } from '../services/orderVerificationService.js';
 
@@ -145,6 +146,8 @@ export const updateOrderStatus = async (req, res) => {
   // Email automation: one event for the change that was just saved (order.cancelled for cancellations,
   // order.status_changed otherwise). Fire-and-forget — the status change has already succeeded.
   const change = [...(order.statusHistory || [])].reverse().find((h) => h.to === data.status);
+  // An admin decided before the automatic verification did: the held "order received" e-mail is released first
+  await settleOrderNotification(order._id);
   if (order.customer && change) await emitEvent(() => orderStatusEvent(order, order.customer, change));
   await audit({ action: 'order.status_changed', actor: actorOf(req.user), targetType: 'order', targetId: order._id, targetLabel: order.orderNumber, customer: order.customer?._id, summary: `${change?.from || '?'} → ${data.status} (manual)` });
 

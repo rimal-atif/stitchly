@@ -149,6 +149,10 @@ const orderSchema = new mongoose.Schema(
     modifications: { type: [modificationSchema], default: undefined }, // Milestone 3 chat changes (audit)
     // Milestone 5: true when the stock was deducted atomically while the order was created (orderService)
     stockReserved: { type: Boolean },
+    // Which customer e-mails this order gets (services/orderNotificationService.js): set once, never by the client.
+    //   pending -> decided by the automatic verification; combined = one "received + confirmed" e-mail;
+    //   separate = "received" now, "confirmed" later. Absent = existing behaviour (automatic confirmation off).
+    notificationPlan: { type: String, enum: ['pending', 'separate', 'combined'] },
     verification: { type: verificationSchema },
   },
   { timestamps: true }

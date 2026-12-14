@@ -14,6 +14,7 @@ import { findProducts, hasProductFilters, parseQuestion } from './assistantServi
 import { placeDirectOrder } from './orderService.js';
 import { emitEvent, orderCreatedEvent } from './automationEvents.js';
 import { verifyNewOrder } from './orderVerificationService.js';
+import { prepareOrderNotification } from './orderNotificationService.js';
 import { publicPriceFields } from '../utils/pricing.js';
 
 /*
@@ -496,7 +497,8 @@ const confirm = async ({ session, draft, user, version, placer }) => {
   const reply = placedReply(draft);
   draft.prompt = null;
   await saveDraft(session, draft);
-  await emitEvent(() => orderCreatedEvent(order, user));
+  const gate = await prepareOrderNotification(order); // one combined e-mail if confirmed automatically
+  await emitEvent(() => orderCreatedEvent(order, user), { gate });
   verifyNewOrder(order._id); // Milestone 5: background verification / automatic confirmation
   return reply;
 };

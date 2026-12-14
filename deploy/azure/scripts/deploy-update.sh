@@ -8,7 +8,7 @@ HOST=azureuser@stitchly.southindia.cloudapp.azure.com; KEY="$HOME/.ssh/stitchly_
 OUT=$(mktemp -d)
 # Chatwoot website widget: public inbox token (not a secret)
 CHATWOOT_WEBSITE_TOKEN=9UoCeA3M9CZWFAbwZhSx72Tb
-(cd client && VITE_API_URL=$SITE/api VITE_API_TIMEOUT_MS=15000 VITE_CHATWOOT_BASE_URL=$SITE:8443 VITE_CHATWOOT_WEBSITE_TOKEN=$CHATWOOT_WEBSITE_TOKEN npx vite build --outDir "$OUT/web" --emptyOutDir)
+(cd client && VITE_API_BASE_URL=$SITE/api VITE_API_TIMEOUT_MS=15000 VITE_CHATWOOT_BASE_URL=$SITE:8443 VITE_CHATWOOT_WEBSITE_TOKEN=$CHATWOOT_WEBSITE_TOKEN npx vite build --outDir "$OUT/web" --emptyOutDir)
 tar -czf - --exclude=node_modules --exclude=uploads --exclude=catalogue-import --exclude=tests --exclude=docs --exclude='.env' -C server . | ssh -i "$KEY" "$HOST" 'rm -rf /opt/stitchly/server.new && mkdir -p /opt/stitchly/server.new && tar -xzf - -C /opt/stitchly/server.new && rm -rf /opt/stitchly/server && mv /opt/stitchly/server.new /opt/stitchly/server'
 # caddy-chat (Chatwoot on :8443) runs with its admin API off, so it is restarted (~1 s) instead of reloaded.
 # web/ and Caddyfile are bind-mounted into Caddy: update them IN PLACE (rsync / cat), never replace the directory or

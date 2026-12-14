@@ -1,0 +1,7 @@
+# Never upload local env files, dependencies or old builds to Vercel (Vercel builds from the source)
+.env
+.env.*
+!.env.example
+node_modules
+dist
+.vercel

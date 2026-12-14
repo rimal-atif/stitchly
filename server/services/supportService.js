@@ -14,7 +14,8 @@ import { checkoutReminder, endDraftForHandover, handleCheckoutTurn, hasActiveChe
 import { endCartActionForHandover, handleCartTurn, hasOpenCartAction } from './supportCartService.js';
 import { detectOrderIntent, endOrderActionForHandover, handleOrderTurn, hasOpenOrderAction } from './supportOrderActionService.js';
 import { detectLanguage, normalize, replyLanguage, say } from './supportLanguage.js';
-import { CART_ACTIONS, CHECKOUT_ACTIONS, ORDER_ACTIONS } from '../config/support.js';
+import { CART_ACTIONS, CHECKOUT_ACTIONS, ORDER_ACTIONS, REORDER_ACTIONS } from '../config/support.js';
+import { endReorderActionForHandover, handleReorderTurn, hasOpenReorderAction, reorderNote } from './supportReorderService.js';
 import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD } from '../config/orders.js';
 
 /*
@@ -64,7 +65,11 @@ export const validateMessageInput = (body) => {
   if (body.action !== undefined && body.action !== null) {
     const a = body.action;
     const value = typeof a?.value === 'string' || typeof a?.value === 'number' ? String(a.value).slice(0, 40) : '';
-    if (typeof a !== 'object' || (!CHECKOUT_ACTIONS.includes(a.type) && !CART_ACTIONS.includes(a.type) && !ORDER_ACTIONS.includes(a.type))) errors.action = 'action is not valid';
+    if (typeof a !== 'object' || (!CHECKOUT_ACTIONS.includes(a.type) && !CART_ACTIONS.includes(a.type) && !ORDER_ACTIONS.includes(a.type) && !REORDER_ACTIONS.includes(a.type))) errors.action = 'action is not valid';
+    else if (a.type === 'reorder_order' && !/^\d{1,6}:\d{1,2}$/.test(value)) errors.action = 'action is not valid';
+    else if (a.type === 'reorder_item' && !/^\d{1,6}:\d{1,2}:\d{1,2}$/.test(value)) errors.action = 'action is not valid';
+    else if (['reorder_pick', 'reorder_confirm', 'reorder_cancel', 'reorder_use_available', 'reorder_alternatives'].includes(a.type) && !/^\d{1,6}$/.test(value)) errors.action = 'action is not valid';
+    else if (a.type === 'reorder_set' && !/^(?:size|color|qty):[\p{L}\d .\/-]{1,30}$/u.test(value)) errors.action = 'action is not valid';
     else if (a.type === 'order_view' && !/^\d{1,6}:\d{1,2}$/.test(value)) errors.action = 'action is not valid';
     else if (['order_confirm', 'order_cancel_action', 'order_pick', 'order_pick_item'].includes(a.type) && !/^\d{1,6}$/.test(value)) errors.action = 'action is not valid';
     else if (a.type === 'order_change' && !['address', 'phone', 'size', 'color', 'quantity', 'remove_item'].includes(value)) errors.action = 'action is not valid';
@@ -153,6 +158,7 @@ const toView = (m) => ({
   ...(m.orderAction ? { orderAction: m.orderAction } : {}),
   ...(m.orderList ? { orderList: m.orderList } : {}),
   ...(m.orderChanged ? { orderChanged: true } : {}),
+  ...(m.reorder ? { reorder: m.reorder } : {}),
 });
 
 // The ordering draft as the browser may see it: which summary is current (buttons on older ones are disabled)
@@ -171,6 +177,7 @@ export const sessionView = async (session, after = 0) => {
     checkout: checkoutView(fresh.checkout),
     cartAction: hasOpenCartAction(fresh) ? { version: fresh.cartAction.version } : undefined,
     orderAction: hasOpenOrderAction(fresh) ? { version: fresh.orderAction.version } : undefined,
+    reorderAction: hasOpenReorderAction(fresh) ? { version: fresh.reorderAction.version } : undefined,
     messages: messages.map(toView),
   };
 };
@@ -244,6 +251,14 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
   const type = input.action?.type || '';
   const isOrderAction = ORDER_ACTIONS.includes(type); // (not 'order_product': that is the Milestone 1 "Order this" button)
 
+  // Reorder (Milestone 4): buying again what the customer bought before → their real cart, after confirming.
+  // Not while a chat order (Milestone 1) is being collected, unless the message clearly asks to buy again.
+  const isReorderAction = REORDER_ACTIONS.includes(type);
+  if (isReorderAction || (!type && (!hasActiveCheckout(session) || session.focus === 'reorder' || /\b(?:again|repeat|reorder|bought|last time)\b/i.test(norm)))) {
+    const reorder = await handleReorderTurn({ session, user, norm, raw: text, lang, action: isReorderAction ? input.action : null });
+    if (reorder) return reorder.handoverOffered && !canHandover ? { ...reorder, handoverOffered: false } : reorder;
+  }
+
   // Orders (Milestone 3): tracking, cancellation and changes of the customer's OWN orders. Not while a chat order
   // (Milestone 1) is being collected — there "cancel it" means that draft — unless an order number is named.
   const checkoutBusy = hasActiveCheckout(session) && session.focus !== 'order';
@@ -313,6 +328,10 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
   const result = await answerQuestion({ message: text, history, ...(input.productId ? { productId: input.productId } : {}) }, { beforeProvider, lang, normalized: norm === text ? undefined : norm, normalizer: (t) => (detectLanguage(t) === 'en' ? t : normalize(t)), ...(provider ? { provider, aiEnabled: true } : {}) });
   // Gemini may recognise a cart request the rules did not ("cart ko update kar dein, black wala nahi chahiye").
   // It only names the intent and one of the products it was shown; the cart service checks everything again.
+  if (result.intent && !type && ['reorder', 'show_purchases'].includes(result.intent.intent)) {
+    const reorder = await handleReorderTurn({ session, user, norm, raw: text, lang, aiIntent: result.intent });
+    if (reorder) return reorder.handoverOffered && !canHandover ? { ...reorder, handoverOffered: false } : reorder;
+  }
   if (result.intent && !type && ['track_order', 'cancel_order', 'modify_order'].includes(result.intent.intent)) {
     const orderReply = await handleOrderTurn({ session, user, norm, raw: text, lang, aiIntent: result.intent, otherPending: true });
     if (orderReply) return orderReply.handoverOffered && !canHandover ? { ...orderReply, handoverOffered: false } : orderReply;
@@ -382,6 +401,7 @@ const transcriptNote = async (session, contact) => {
     orders ? `Recent orders on this account:\n${orders}` : '',
     draft,
     orderRequest(session),
+    session.reorderAction?.endedReason === 'handover' ? reorderNote(session.reorderAction) : '',
     '',
     `Conversation with the AI assistant (oldest first${msgs.length === SUPPORT_LIMITS.transcript ? `, last ${SUPPORT_LIMITS.transcript} messages` : ''}):`,
     ...lines,
@@ -560,6 +580,7 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
       ...(reply.orderAction ? { orderAction: reply.orderAction } : {}),
       ...(reply.orderList ? { orderList: reply.orderList } : {}),
       ...(reply.orderChanged ? { orderChanged: true } : {}),
+      ...(reply.reorder ? { reorder: reply.reorder } : {}),
     });
   }
   return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
@@ -596,6 +617,7 @@ export const requestHandover = async ({ token, user, body }) => {
   await endDraftForHandover(session); // an unfinished chat order is never placed later by itself
   await endCartActionForHandover(session); // nor is an unanswered cart confirmation applied later
   await endOrderActionForHandover(session); // nor an order cancellation / change
+  await endReorderActionForHandover(session); // nor a reorder into the cart
 
   await addMessage(session, { role: 'system', text: 'Connecting you with the Stitchly team. A person will reply here — you can keep typing your question.' });
   await touch(session);

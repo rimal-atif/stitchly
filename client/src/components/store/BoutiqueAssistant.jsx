@@ -8,6 +8,7 @@ import Price from './Price.jsx';
 import AssistantCheckout from './AssistantCheckout.jsx';
 import AssistantCart from './AssistantCart.jsx';
 import AssistantOrderAction from './AssistantOrderAction.jsx';
+import AssistantReorder from './AssistantReorder.jsx';
 
 /*
  * "Ask Stitchly" — the website support chat (one floating panel; the Chatwoot bubble stays separate).
@@ -340,6 +341,7 @@ function BoutiqueAssistant() {
       checkout: data.checkout,
       cartAction: data.cartAction,
       orderAction: data.orderAction,
+      reorderAction: data.reorderAction,
       messages: mergeMessages(old?.messages, data.messages),
     }));
     // The assistant changed the real cart: the website's bag reloads it from the server at once
@@ -476,6 +478,11 @@ function BoutiqueAssistant() {
   const lastOrderSeq = [...messages].reverse().find((m) => m.orderAction)?.seq;
   const orderActive = (m) => !humanMode && !outgoing && m.seq === lastOrderSeq && session?.orderAction?.version === m.orderAction.version;
 
+  // Reorder cards: the newest history card stays usable; a summary only while it is the open action on the server
+  const lastReorderSeq = [...messages].reverse().find((m) => m.reorder)?.seq;
+  const reorderActive = (m) =>
+    !humanMode && !outgoing && m.seq === lastReorderSeq && (m.reorder.step === 'history' || session?.reorderAction?.version === m.reorder.version);
+
   return (
     <div className={`assistant ${open ? 'assistant--open' : ''}`}>
       {open && (
@@ -598,6 +605,7 @@ function BoutiqueAssistant() {
                   {m.orderAction && m.orderAction.step !== 'done' && m.orderAction.step !== 'closed' && m.orderAction.step !== 'hint' && (
                     <AssistantOrderAction card={m.orderAction} active={orderActive(m)} busy={send.isPending} act={act} />
                   )}
+                  {m.reorder && m.reorder.step !== 'closed' && <AssistantReorder card={m.reorder} active={reorderActive(m)} busy={send.isPending} act={act} />}
                   {m.loginRequired && !user && m.checkout?.step !== 'login' && m.cart?.step !== 'login' && (
                     <Link to="/login" className="assistant-msg__login" onClick={closeOnMobile}>
                       Log in to check your orders

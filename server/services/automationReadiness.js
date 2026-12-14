@@ -16,7 +16,7 @@
  * RETRY_MS, so the API recovers on its own once the cause is fixed.
  */
 import mongoose from 'mongoose';
-import AutomationEvent from '../models/AutomationEvent.js';
+import AutomationEvent, { FINAL_STATUSES } from '../models/AutomationEvent.js';
 import AutomationNonce from '../models/AutomationNonce.js';
 import { getEventStoreConfig } from '../config/automation.js';
 
@@ -33,13 +33,13 @@ const hasTtlIndex = (indexes, field) => indexes.some((i) => i.key[field] === 1 &
 /**
  * Retention rule for records written before this rule existed (or by any path that missed it):
  *   - an unresolved event must never carry expiresAt (the TTL index would delete it)
- *   - a sent event without expiresAt gets one (acknowledgedAt/updatedAt + retention)
+ *   - a sent (or superseded) event without expiresAt gets one (acknowledgedAt/updatedAt + retention)
  * Both are no-ops on correct data.
  */
 const applyRetentionRule = async () => {
   const { retentionDays } = getEventStoreConfig();
-  const unsafe = await AutomationEvent.updateMany({ status: { $ne: 'sent' }, expiresAt: { $exists: true } }, { $unset: { expiresAt: '' } });
-  const missing = await AutomationEvent.updateMany({ status: 'sent', expiresAt: { $exists: false } }, [
+  const unsafe = await AutomationEvent.updateMany({ status: { $nin: FINAL_STATUSES }, expiresAt: { $exists: true } }, { $unset: { expiresAt: '' } });
+  const missing = await AutomationEvent.updateMany({ status: { $in: FINAL_STATUSES }, expiresAt: { $exists: false } }, [
     { $set: { expiresAt: { $dateAdd: { startDate: { $ifNull: ['$acknowledgedAt', '$updatedAt'] }, unit: 'day', amount: retentionDays } } } },
   ], { updatePipeline: true });
   if (unsafe.modifiedCount || missing.modifiedCount) {

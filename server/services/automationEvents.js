@@ -152,6 +152,9 @@ export const orderCreatedEvent = (order, customer) =>
  * order.status_changed, so a cancelled order produces exactly one message-worthy event.
  * @param change  the statusHistory entry written by the change ({ from, to, changedAt })
  */
+export const isCombinedConfirmation = (order, change) =>
+  order?.notificationPlan === 'combined' && change?.from === 'Pending' && change?.to === 'Confirmed' && change?.changedByRole === 'system';
+
 export const orderStatusEvent = (order, customer, change) => {
   const cancelled = change.to === 'Cancelled';
   const type = cancelled ? EVENT_TYPES.ORDER_CANCELLED : EVENT_TYPES.ORDER_STATUS_CHANGED;
@@ -163,6 +166,9 @@ export const orderStatusEvent = (order, customer, change) => {
   };
   if (cancelled) data.cancellation = { reason: order.cancelReason || '', cancelledAt: iso(order.cancelledAt || change.changedAt) };
   else if (shippingOf(order)) data.shipping = shippingOf(order);
+  // Automatic confirmation right after checkout: this ONE e-mail also acknowledges the order — its order.created
+  // event is superseded (services/orderNotificationService.js). Derived from the order, so a rebuilt event is equal.
+  if (isCombinedConfirmation(order, change)) data.notification = { template: 'order_received_and_confirmed', includesOrderReceived: true };
   return buildEvent(type, `${order._id}:${change.from}->${change.to}:${iso(change.changedAt)}`, data, change.changedAt);
 };
 
@@ -264,7 +270,7 @@ const log = (...args) => {
 const addSeconds = (date, s) => new Date(date.getTime() + s * 1000);
 
 /** The stored form of an event (no expiresAt: only sent events expire). */
-export const toEventRecord = (event, { origin = 'live', nextAttemptAt = new Date() } = {}) => ({
+export const toEventRecord = (event, { origin = 'live', nextAttemptAt = new Date(), gate = null } = {}) => ({
   eventId: event.id,
   type: event.type,
   version: event.version,
@@ -274,19 +280,21 @@ export const toEventRecord = (event, { origin = 'live', nextAttemptAt = new Date
   status: 'pending',
   attempts: 0,
   nextAttemptAt,
+  // order.created of an order whose e-mail is decided by the automatic verification: not offered until resolved
+  ...(gate ? { gate: { order: gate.order, until: gate.until, resolution: null } } : {}),
 });
 
 /**
  * Inserts the event. The unique index on eventId makes this idempotent: storing the same business fact twice
  * returns { status: 'duplicate' } and changes nothing. Never throws.
  */
-export const storeEvent = async (event) => {
+export const storeEvent = async (event, { gate = null } = {}) => {
   const { pushGraceSeconds } = getEventStoreConfig();
   const now = new Date();
   try {
     // Right after start-up, give the explicit index build a moment so the unique index is in place
     await whenAutomationSettled(3000);
-    await AutomationEvent.create(toEventRecord(event, { nextAttemptAt: addSeconds(now, pushGraceSeconds) }));
+    await AutomationEvent.create(toEventRecord(event, { nextAttemptAt: addSeconds(now, pushGraceSeconds), gate }));
     return { status: 'stored', id: event.id };
   } catch (err) {
     if (err?.code === 11000) return { status: 'duplicate', id: event.id };
@@ -389,7 +397,7 @@ export const deliverEvent = async (event) => {
  * Never throws. Resolves to { status: 'stored' | 'duplicate' | 'store_failed' | 'failed', id, delivery }.
  * A duplicate is not pushed again.
  */
-export const emitEvent = async (build) => {
+export const emitEvent = async (build, { gate = null } = {}) => {
   let event;
   try {
     event = build();
@@ -399,8 +407,10 @@ export const emitEvent = async (build) => {
   }
   if (!event) return { status: 'skipped', delivery: Promise.resolve({ status: 'skipped' }) };
 
-  const stored = await storeEvent(event);
+  const stored = await storeEvent(event, { gate });
   if (stored.status === 'duplicate') return { ...stored, delivery: Promise.resolve({ status: 'duplicate', id: event.id }) };
+  // A gated event is never pushed: it is offered through the pending endpoint once its gate is released
+  if (gate && stored.status === 'stored') return { ...stored, gated: true, delivery: Promise.resolve({ status: 'gated', id: event.id }) };
 
   const delivery = new Promise((resolve) => {
     setImmediate(async () => {

@@ -5,6 +5,7 @@ import { validateCheckoutInput } from '../utils/validators.js';
 import { placeOrder, toCustomerOrder } from '../services/orderService.js';
 import { emitEvent, orderCreatedEvent } from '../services/automationEvents.js';
 import { verifyNewOrder } from '../services/orderVerificationService.js';
+import { prepareOrderNotification } from '../services/orderNotificationService.js';
 
 /*
  * Customer orders — logged-in customers only (see routes/orderRoutes.js).
@@ -19,7 +20,10 @@ export const createOrder = async (req, res) => {
   const order = await placeOrder(req.user, data, req.body?.expectedTotal);
   // Automation: stored only after the order (and its stock changes) are saved; the push to n8n runs in the
   // background and can never fail or delay the checkout.
-  await emitEvent(() => orderCreatedEvent(order, req.user));
+  // With automatic confirmation on, the "order received" e-mail is held until the verification has decided whether
+  // the order is confirmed at once (then ONE combined e-mail is sent) — see services/orderNotificationService.js
+  const gate = await prepareOrderNotification(order);
+  await emitEvent(() => orderCreatedEvent(order, req.user), { gate });
   // Milestone 5: automatic verification (and confirmation when enabled) runs in the background
   verifyNewOrder(order._id);
   res.status(201).json({ success: true, message: 'Your order has been placed', order: toCustomerOrder(order) });

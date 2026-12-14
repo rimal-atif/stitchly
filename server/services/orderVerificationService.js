@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import Order from '../models/Order.js';
+import { resolveOrderGate, settleOrderNotification } from './orderNotificationService.js';
 import Product from '../models/Product.js';
 import User from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
@@ -206,15 +207,28 @@ export const verifyOrder = async (orderId, { trigger = 'order_created', admin = 
         changedByRole: 'system',
         note: 'Confirmed automatically — all order checks passed',
       };
-      const confirmed = await Order.findOneAndUpdate(
-        { _id: orderId, orderStatus: 'Pending', 'verification.runId': runId, 'verification.status': 'running', updatedAt: claimed.updatedAt },
-        { $set: { ...base, orderStatus: 'Confirmed', 'verification.status': 'confirmed', 'verification.autoConfirmed': true, 'verification.blockedBy': '' }, $push: { statusHistory: change } },
+      const cas = { _id: orderId, orderStatus: 'Pending', 'verification.runId': runId, 'verification.status': 'running', updatedAt: claimed.updatedAt };
+      const confirmSet = { ...base, orderStatus: 'Confirmed', 'verification.status': 'confirmed', 'verification.autoConfirmed': true, 'verification.blockedBy': '' };
+      // E-mail routing (orderNotificationService.js): while the order's "order received" e-mail is still held
+      // (plan "pending"), this SAME atomic update records the combined e-mail; otherwise the received e-mail is
+      // already decided and the normal "order confirmed" e-mail follows.
+      let confirmed = await Order.findOneAndUpdate(
+        { ...cas, notificationPlan: 'pending' },
+        { $set: { ...confirmSet, notificationPlan: 'combined' }, $push: { statusHistory: change } },
         { returnDocument: 'after', runValidators: true }
       ).lean();
+      if (!confirmed) {
+        confirmed = await Order.findOneAndUpdate(
+          { ...cas, notificationPlan: { $ne: 'pending' } },
+          { $set: confirmSet, $push: { statusHistory: change } },
+          { returnDocument: 'after', runValidators: true }
+        ).lean();
+      }
       if (confirmed) {
         const full = await Order.findById(orderId).populate('customer', 'name email phone communication').lean();
         const entry = [...(full.statusHistory || [])].reverse().find((h) => h.to === 'Confirmed' && h.changedByRole === 'system');
         if (full.customer && entry) await emitEvent(() => orderStatusEvent(full, full.customer, entry));
+        if (confirmed.notificationPlan === 'combined') await resolveOrderGate(orderId).catch(() => {});
         await audit({
           action: 'order.auto_confirmed',
           actor: SYSTEM_ACTOR,
@@ -281,10 +295,17 @@ export const verifyOrder = async (orderId, { trigger = 'order_created', admin = 
 
 /** Fire-and-forget hook for the checkout paths: never throws, never delays the customer's response. */
 export const verifyNewOrder = (orderId) => {
-  const p = verifyOrder(orderId, { trigger: 'order_created' }).catch((err) => {
-    console.error('[verification] order check failed (order stays Pending for the admin):', err.message);
-    return { outcome: 'error' };
-  });
+  const p = verifyOrder(orderId, { trigger: 'order_created' })
+    .catch((err) => {
+      console.error('[verification] order check failed (order stays Pending for the admin):', err.message);
+      return { outcome: 'error' };
+    })
+    .then(async (result) => {
+      // Not confirmed automatically -> the normal "order received" e-mail is released now (a run already in
+      // progress elsewhere decides itself; the gate time limit covers everything else).
+      if (result?.outcome !== 'confirmed' && result?.reason !== 'in_progress') await settleOrderNotification(orderId);
+      return result;
+    });
   pending.add(p);
   p.finally(() => pending.delete(p));
   return p;

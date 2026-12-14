@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import AutomationEvent, { DELIVERY_CHANNELS, DELIVERY_STATUSES } from '../models/AutomationEvent.js';
 import { getEventStoreConfig } from '../config/automation.js';
 import { runCatchUp } from './automationCatchUp.js';
+import { resolveGatedEvents } from './orderNotificationService.js';
 import ApiError from '../utils/ApiError.js';
 
 export const MAX_BATCH = 100;
@@ -52,6 +53,9 @@ export const toEnvelope = (doc) => {
  */
 export const claimPendingEvents = async ({ limit = DEFAULT_BATCH } = {}) => {
   const catchUp = await runCatchUp();
+  // Gated order.created events (automatic confirmation in progress) are resolved first: released ones are offered
+  // below, superseded ones never (services/orderNotificationService.js). A failure only delays them.
+  await resolveGatedEvents().catch(() => {});
   const { claimSeconds, maxAttempts } = getEventStoreConfig();
   const now = new Date();
   const due = {
@@ -59,6 +63,8 @@ export const claimPendingEvents = async ({ limit = DEFAULT_BATCH } = {}) => {
       { status: { $in: ['pending', 'accepted'] }, nextAttemptAt: { $lte: now } },
       { status: 'processing', 'claim.expiresAt': { $lte: now } },
     ],
+    // never an event whose gate is still unresolved
+    $nor: [{ 'gate.until': { $exists: true }, 'gate.resolution': null }],
   };
 
   const gaveUp = await AutomationEvent.updateMany(

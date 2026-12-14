@@ -21,7 +21,8 @@
  * What is rebuilt (only facts the live code would have emitted):
  *   customer.registered      users with role "customer" created in the window (registration is the only path that
  *                            creates customers)
- *   order.created            orders created in the window
+ *   order.created            orders created in the window (with the order's e-mail gate when it has a
+ *                            notificationPlan — see orderNotificationService.js)
  *   order.status_changed /   statusHistory entries with a non-empty "from" (written only by an admin status change,
  *   order.cancelled          which always emits) and changedAt in the window
  *
@@ -40,6 +41,7 @@ import Order from '../models/Order.js';
 import User from '../models/User.js';
 import { getCatchUpConfig } from '../config/automation.js';
 import { customerRegisteredEvent, orderCreatedEvent, orderStatusEvent, toEventRecord } from './automationEvents.js';
+import { gateFor } from './orderNotificationService.js';
 
 const PAGE_SIZE = 100;
 const CUSTOMER_FIELDS = 'name email phone role communication createdAt';
@@ -52,9 +54,15 @@ const log = (...args) => {
   if (process.env.NODE_ENV !== 'test') console.log('[automation catch-up]', ...args);
 };
 
-/** Inserts the events whose ids do not exist yet. Never updates an existing record. */
-const insertMissing = async (events, totals) => {
-  if (!events.length) return;
+/**
+ * Inserts the events whose ids do not exist yet. Never updates an existing record.
+ * An item may be an event or { event, gate } (a rebuilt order.created whose e-mail is decided by the automatic
+ * verification keeps its gate, so the pending endpoint resolves it exactly like the live one).
+ */
+const insertMissing = async (items, totals) => {
+  if (!items.length) return;
+  const gates = new Map(items.filter((i) => i.gate).map((i) => [i.event.id, i.gate]));
+  const events = items.map((i) => (i.gate ? i.event : i));
   const existing = new Set(
     (await AutomationEvent.find({ eventId: { $in: events.map((e) => e.id) } }).select('eventId').lean()).map((d) => d.eventId)
   );
@@ -63,7 +71,7 @@ const insertMissing = async (events, totals) => {
   if (!missing.length) return;
   try {
     // ordered:false — a duplicate (another process inserted it a moment ago) does not stop the others
-    const inserted = await AutomationEvent.insertMany(missing.map((e) => toEventRecord(e, { origin: 'catch-up' })), { ordered: false });
+    const inserted = await AutomationEvent.insertMany(missing.map((e) => toEventRecord(e, { origin: 'catch-up', gate: gates.get(e.id) || null })), { ordered: false });
     totals.rebuilt += inserted.length;
   } catch (err) {
     const writeErrors = err?.writeErrors || [];
@@ -132,7 +140,10 @@ const run = async ({ now = new Date() } = {}) => {
       for (const order of orders) {
         const customer = order.customer;
         if (!customer || !customer.email) continue; // deleted customer: nobody to notify
-        if (inWindow(order.createdAt)) events.push(orderCreatedEvent(order, customer));
+        if (inWindow(order.createdAt)) {
+          const created = orderCreatedEvent(order, customer);
+          events.push(order.notificationPlan ? { event: created, gate: gateFor(order) } : created);
+        }
         for (const change of order.statusHistory || []) {
           // from === '' is the "order placed" entry (covered by order.created)
           if (change.from && change.to && change.from !== change.to && inWindow(change.changedAt)) {

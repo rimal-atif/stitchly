@@ -17,6 +17,12 @@ import mongoose from 'mongoose';
  *               Final: no operation ever moves a sent event to another status.
  *   failed      offered AUTOMATION_MAX_ATTEMPTS times (pushes + claims) without a completion confirmation.
  *               Not offered again; a late completion confirmation still moves it to sent.
+ *   superseded  an order.created event that is never sent because the order was confirmed automatically and its
+ *               order.status_changed event carries the combined "received + confirmed" e-mail
+ *               (services/orderNotificationService.js). Final, like sent; expires like sent.
+ *
+ * Gate (order.created only, Milestone 5 follow-up): an event stored with gate.until is NOT offered to n8n until
+ * gate.resolution is set ("released" -> normal lifecycle, "superseded" -> final). See orderNotificationService.js.
  *
  * Per-channel results (deliveries.email / deliveries.whatsapp) are reported by n8n separately and never change the
  * event status: "workflow completed" and "message delivered" are different facts.
@@ -30,7 +36,8 @@ import mongoose from 'mongoose';
  * payment details; a phone number only when the customer has explicitly opted in to WhatsApp updates.
  */
 
-export const AUTOMATION_STATUSES = ['pending', 'accepted', 'processing', 'sent', 'failed'];
+export const AUTOMATION_STATUSES = ['pending', 'accepted', 'processing', 'sent', 'failed', 'superseded'];
+export const FINAL_STATUSES = ['sent', 'superseded']; // never offered again; carry expiresAt
 export const UNRESOLVED_STATUSES = ['pending', 'accepted', 'processing', 'failed'];
 export const EVENT_ORIGINS = ['live', 'catch-up'];
 export const DELIVERY_CHANNELS = ['email', 'whatsapp'];
@@ -67,6 +74,18 @@ const automationEventSchema = new mongoose.Schema(
     },
     acceptedAt: { type: Date }, // n8n's webhook answered 2xx
     acknowledgedAt: { type: Date }, // n8n confirmed its workflow completed
+    gate: {
+      type: new mongoose.Schema(
+        {
+          order: { type: mongoose.Schema.Types.ObjectId, ref: 'Order' },
+          until: { type: Date }, // after this the gate is resolved even if the verification never finished
+          resolution: { type: String, enum: ['released', 'superseded', null], default: null },
+          resolvedAt: { type: Date },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
 
     deliveries: {
       email: { type: channelDeliverySchema, default: undefined },
@@ -82,6 +101,7 @@ const automationEventSchema = new mongoose.Schema(
 automationEventSchema.index({ status: 1, nextAttemptAt: 1 });
 automationEventSchema.index({ status: 1, 'claim.expiresAt': 1 });
 automationEventSchema.index({ type: 1, createdAt: -1 });
+automationEventSchema.index({ 'gate.order': 1 }, { sparse: true });
 // MongoDB removes a record once expiresAt has passed; only sent events ever carry expiresAt
 automationEventSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 

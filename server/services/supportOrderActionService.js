@@ -7,6 +7,7 @@ import { answerOrderQuestion, isOrderQuestion, LOOSE_NUMBER_RE, ORDER_NUMBER_RE,
 import { cancelOrderAsCustomer, customerCancelBlock } from './orderFulfilmentService.js';
 import { applyModification, modificationBlock, planModification, validateCity, validatePhone, validateStreet } from './orderModificationService.js';
 import { emitEvent, orderStatusEvent } from './automationEvents.js';
+import { settleOrderNotification } from './orderNotificationService.js';
 import { findVisibleProduct } from './catalogService.js';
 import { parseColor, parseSize } from './supportCheckoutService.js';
 import { parseQuantityChange } from './supportCartService.js';
@@ -200,6 +201,7 @@ const doCancel = async ({ session, customer, lang, action }) => {
     // Automation: the same order.cancelled event as an admin cancellation (stored once; n8n sends the email)
     const full = await Order.findById(order._id).populate('customer', 'name email phone communication').lean();
     const change = [...(full.statusHistory || [])].reverse().find((h) => h.to === 'Cancelled');
+    await settleOrderNotification(full._id); // a held "order received" e-mail is released first (never left waiting)
     if (full.customer && change) await emitEvent(() => orderStatusEvent(full, full.customer, change));
     return { text: say(lang, 'cancelDone', { number: order.orderNumber }), orders: [card(full, lang)], orderAction: { step: 'done', kind: 'cancel' }, orderChanged: true };
   } catch (err) {

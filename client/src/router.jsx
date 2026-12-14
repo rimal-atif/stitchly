@@ -33,6 +33,7 @@ import AdminOrderDetails from './pages/admin/AdminOrderDetails.jsx';
 import AdminInventory from './pages/admin/AdminInventory.jsx';
 import AdminCustomers from './pages/admin/AdminCustomers.jsx';
 import AdminCustomerDetails from './pages/admin/AdminCustomerDetails.jsx';
+import AdminAutomation from './pages/admin/AdminAutomation.jsx';
 
 /**
  * Search params stay plain strings, exactly as in the address bar (?page=2&category=…).
@@ -112,6 +113,7 @@ const routeTree = rootRoute.addChildren([
       adminPage('inventory', AdminInventory),
       adminPage('customers', AdminCustomers),
       adminPage('customers/$id', AdminCustomerDetails),
+      adminPage('automation', AdminAutomation),
     ]),
   ]),
 ]);

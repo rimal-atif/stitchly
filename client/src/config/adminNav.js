@@ -7,4 +7,5 @@ export const ADMIN_NAV = [
   { to: '/admin/customers', label: 'Customers', icon: 'customers' },
   { to: '/admin/reviews', label: 'Reviews', icon: 'reviews' },
   { to: '/admin/inventory', label: 'Inventory', icon: 'inventory' },
+  { to: '/admin/automation', label: 'Automation', icon: 'automation' },
 ];

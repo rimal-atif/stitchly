@@ -5,6 +5,8 @@ import ApiError from '../utils/ApiError.js';
 import { escapeRegex, validateOrderStatusInput, validateShippingInput } from '../utils/validators.js';
 import { allowedNextStatuses, changeOrderStatus, restoreStock, saveShipping } from '../services/orderFulfilmentService.js';
 import { emitEvent, orderShippingUpdatedEvent, orderStatusEvent } from '../services/automationEvents.js';
+import { audit, actorOf } from '../services/auditService.js';
+import { toVerificationView } from '../services/orderVerificationService.js';
 
 /*
  * Admin order management — mounted at /api/admin/orders (admin token required, see adminRoutes.js).
@@ -51,6 +53,7 @@ const toAdminOrder = (o) => {
     ...order,
     customer,
     statusHistory: order.statusHistory || [],
+    verification: toVerificationView(order.verification),
     allowedStatuses: allowedNextStatuses(order.orderStatus),
   };
 };
@@ -143,6 +146,7 @@ export const updateOrderStatus = async (req, res) => {
   // order.status_changed otherwise). Fire-and-forget — the status change has already succeeded.
   const change = [...(order.statusHistory || [])].reverse().find((h) => h.to === data.status);
   if (order.customer && change) await emitEvent(() => orderStatusEvent(order, order.customer, change));
+  await audit({ action: 'order.status_changed', actor: actorOf(req.user), targetType: 'order', targetId: order._id, targetLabel: order.orderNumber, customer: order.customer?._id, summary: `${change?.from || '?'} → ${data.status} (manual)` });
 
   let message = `Order ${order.orderNumber} is now ${order.orderStatus}`;
   if (data.status === 'Cancelled') {

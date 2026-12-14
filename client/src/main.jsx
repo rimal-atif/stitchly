@@ -12,6 +12,7 @@ import './styles/store-product.css';
 import './styles/store-cart.css';
 import './styles/orders.css';
 import './styles/admin-manage.css';
+import './styles/admin-automation.css';
 import './styles/stylist.css';
 import './styles/assistant.css';
 import './styles/motion.css';

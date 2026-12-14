@@ -15,8 +15,8 @@
  *   2. The push to n8n then runs in the background (never awaited by the request, never throws).
  *      HTTP 2xx -> status "accepted" (n8n RECEIVED it; its workflow has not confirmed completion yet). If n8n does
  *      not confirm completion within AUTOMATION_CONFIRM_TIMEOUT_SECONDS, the event is offered again.
- *      Failure, timeout or "n8n not configured" -> stays "pending" and becomes available on the pending endpoint
- *      after AUTOMATION_PUSH_GRACE_SECONDS.
+ *      Failure or timeout -> stays "pending" and becomes available on the pending endpoint after
+ *      AUTOMATION_PUSH_GRACE_SECONDS. "n8n not configured" (polling-only delivery) -> available at once.
  *   3. A timeout is AMBIGUOUS: n8n may have received the event. It stays pending, and n8n must de-duplicate by
  *      event id (it receives the same id again). Delivery is therefore "at least once", never "exactly once".
  *   4. Only n8n's explicit completion confirmation (POST /api/automation/events/:id/ack) makes an event "sent".
@@ -289,7 +289,10 @@ export const toEventRecord = (event, { origin = 'live', nextAttemptAt = new Date
  * returns { status: 'duplicate' } and changes nothing. Never throws.
  */
 export const storeEvent = async (event, { gate = null } = {}) => {
-  const { pushGraceSeconds } = getEventStoreConfig();
+  // The grace period only keeps the live push and n8n's polling from racing. When the push is not configured
+  // (production delivers by polling only), nothing can race: the event is offered to the poller at once instead of
+  // waiting the grace period for a push that never happens (that wait delayed every customer e-mail by 2–4 minutes).
+  const pushGraceSeconds = getAutomationConfig().enabled ? getEventStoreConfig().pushGraceSeconds : 0;
   const now = new Date();
   try {
     // Right after start-up, give the explicit index build a moment so the unique index is in place

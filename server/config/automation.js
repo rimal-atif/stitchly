@@ -54,7 +54,8 @@ const intFromEnv = (name, fallback, min, max) => {
  *   retentionDays          a COMPLETED ("sent") event is removed by MongoDB (TTL) this many days after n8n confirmed it
  *                          (default 90). Unresolved events (pending, processing, accepted, failed) never expire.
  *   pushGraceSeconds       a freshly stored or unsuccessfully pushed event is only offered on the pending endpoint
- *                          after this delay, so the live push and n8n's catch-up run do not race (default 120)
+ *                          after this delay, so the live push and n8n's catch-up run do not race (default 120).
+ *                          Not applied to new events when the push is not configured (polling only): they are due at once.
  *   claimSeconds           how long an event claimed through the pending endpoint stays reserved (default 300)
  *   confirmTimeoutSeconds  how long an event n8n ACCEPTED (webhook 2xx) may stay unconfirmed before it is offered
  *                          again on the pending endpoint (default 900 = 15 minutes)

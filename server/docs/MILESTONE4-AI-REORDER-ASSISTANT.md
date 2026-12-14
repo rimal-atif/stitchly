@@ -127,4 +127,31 @@ phaseB 79, phaseC 62, phaseD 142, phaseE 95, phaseF 92, phaseG 171, phaseH 134, 
 
 ## 14. Backup, deployment and rollback
 
-See "Production verification" (added after deployment).
+- **Backup before deploy:** `/var/backups/stitchly/20261214T173248Z` (backup.sh; 9/9 checksums OK, Mongo archive
+  `gzip -t` OK) + manual copies `/var/backups/stitchly-manual/pre-milestone4` (.env, compose.yaml, Caddyfiles,
+  server.tgz, web.tgz; root-only).
+- **Deployed commit:** `245b534` on `deploy/production` (author Bisma Aslam, pushed as bismaaslam655). Only the
+  `api` container was rebuilt/recreated and the web bundle rsynced; n8n, PostgreSQL, Redis, Chatwoot and WAHA were
+  not restarted.
+- **Rollback (code only, no data rollback needed — only optional chat fields were added):**
+  ```
+  cd /opt/stitchly && sudo rm -rf server && sudo tar -xzf /var/backups/stitchly-manual/pre-milestone4/server.tgz
+  sudo docker compose build api && sudo docker compose up -d --no-deps api
+  sudo rm -rf web && sudo tar -xzf /var/backups/stitchly-manual/pre-milestone4/web.tgz
+  ```
+  (or redeploy commit `3211cad`). A full data restore from the backup above is only for a data incident.
+
+## 15. Production verification (2026-12-14)
+
+- Health: api healthy, site / API / Chatwoot 200, `health.sh` OK; other containers not restarted.
+- Live smoke (inside the api container; controlled users `rimalatif7+m4smoke…@gmail.com` and their orders backdated
+  at once; temporary "ZZ M4" products): **18/18** — Roman Urdu purchase history with live availability, whole-order
+  summary (today's price, inactive piece listed), "Nahi rehny do", confirmation → real cart line at the current
+  price with the not-added piece named, double confirmation blocked, website `/api/cart` shows the same line, one
+  piece with the price change explained, "Size L mein dobara chahiye" + "Haan ji", inactive piece → similar live
+  option, other customer's order → not found, guest → login, M1/M2/M3 still working, handover available, no new
+  order, no automation event, real orders/carts/products unchanged (fingerprint).
+- Cleanup by exact ids: 2 orders, 3 products, 1 category, 2 users, 1 cart, 2 chat sessions / 32 messages, 0 events;
+  the guest browser check session (2 messages) removed by its token hash.
+- Integrations: n8n 16 active workflows, poller 15/15 successful in the last 30 min, MODE live, WHATSAPP_MODE off,
+  no automation events stored or sent in the last hour, Brevo: no events for the smoke addresses.

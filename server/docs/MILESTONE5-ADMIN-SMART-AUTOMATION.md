@@ -241,8 +241,8 @@ Historical orders are never rewritten.
 
 No new event types, n8n workflows, e-mail senders, schedulers or Brevo calls were added. An automatic
 confirmation emits the existing `order.status_changed` (Pending → Confirmed) exactly once. The existing n8n
-workflow sends the normal "order confirmed" e-mail. A customer whose order is confirmed automatically therefore
-receives "order received" and "order confirmed" close together.
+workflow sends the "order confirmed" e-mail. Since the follow-up in section 12, an order confirmed automatically
+right after checkout gets **one** combined e-mail instead of "order received" + "order confirmed".
 
 ## 9. Tests
 
@@ -346,4 +346,109 @@ verification. Production was not involved.
 - The whole-store alert scan runs when admins open the automation pages, not on a schedule. Alerts for "pending
   too long" appear at the next visit.
 - "Verify pending orders" handles 25 orders per click.
-- Customers whose orders are confirmed automatically get "received" and "confirmed" e-mails close together.
+- If the verification has not decided within 2 minutes (crash, overload), the order falls back to the two
+  separate e-mails — never to none.
+
+## 12. Follow-up (2026-12-15): one e-mail for an automatically confirmed order
+
+### Behaviour
+
+| Situation | Customer e-mails |
+|---|---|
+| **A. Confirmed automatically** at checkout | **one**: "Your Stitchly Order is Confirmed - STL-…" (order received + confirmed, items with size/colour/quantity, totals, Cash on Delivery, delivery city, next steps, link to the order) |
+| **B. Verification fails / held for review** | "Order STL-… received - thank you!" now; the normal "Order STL-…: Confirmed" when an admin confirms later |
+| **C. Automatic confirmation off** | exactly as before: "received" at checkout, "confirmed" after manual confirmation |
+| Later changes (Shipped, Delivered, shipping details, cancellation) | unchanged, for every order |
+
+### How it works (event sequence)
+
+1. **Checkout.** When automatic confirmation is on, the order is saved with `notificationPlan: 'pending'`. Its
+   `order.created` event is stored as usual (same deterministic id), with a **gate**:
+   `gate: { order, until: createdAt + 120 s, resolution: null }`.
+   - The pending endpoint never offers an event whose gate is unresolved.
+   - A gated event is never pushed.
+2. **Verification.** The background verification decides the plan exactly once, by atomic compare-and-set on the
+   order (only from `pending`):
+   - **Confirms the order:** the **same** atomic update that moves the order Pending → Confirmed sets
+     `notificationPlan: 'combined'`.
+     - The `order.status_changed` event for that change carries
+       `data.notification = { template: 'order_received_and_confirmed', includesOrderReceived: true }`.
+     - The gated `order.created` event becomes **`superseded`**: a final status, never offered, never sent,
+       expiring like a sent event.
+   - **Does not confirm** (any failed check, high-priority alert, setting switched off, error):
+     `notificationPlan: 'separate'`, and the gate is **released**. The normal "order received" e-mail is sent, and
+     a later confirmation (admin, or a re-run) sends the normal "order confirmed" e-mail.
+   - **An admin changes the order first** (confirm or cancel): the plan becomes `separate` and the gate is released
+     *before* the admin's status event is stored.
+3. **Every n8n poll** (`GET /api/automation/events/pending`) resolves every gate it can, from the order's plan,
+   before claiming:
+   - `combined` → superseded
+   - `separate`, or no plan → released
+   - `pending` past `until` → set to `separate`, then released
+
+   Because the plan is stored on the order and written once, a crash at any point only delays the e-mail. Nothing
+   is lost and nothing is doubled.
+4. **n8n.** The router is unchanged: "Confirmed" was already a customer-notified status. The "Email: Order status
+   update" workflow's *Build email* node (`deploy/azure/n8n/order-status-email.code.js`) renders the combined
+   template **only** when `data.notification.template` says so. Every other status e-mail is byte-for-byte the
+   previous code. Acknowledgement happens only after the send succeeded, exactly as before.
+
+### Why duplicates cannot happen
+
+- `combined` can only be written while the plan is `pending`.
+- The gated "received" event is only released once the plan has left `pending`.
+- A customer can therefore never get both the received e-mail and the combined one.
+- Every event keeps its deterministic id. The live path, catch-up and retries all hit the unique index, and n8n's
+  event log de-duplicates by id, so retries cannot resend.
+- Catch-up rebuilds a lost `order.created` **with** its gate, and a lost confirmation event **with** the combined
+  flag (both derived from the order).
+- An acknowledgement for a superseded event changes nothing.
+- HMAC signing, claims, the confirmation timeout, max attempts, retention and the recovered-event policy are
+  unchanged. The only schema changes are additive and need no migration:
+  - `Order.notificationPlan`
+  - `AutomationEvent.gate`
+  - the `superseded` status
+
+### Tests
+
+`tests/api/phaseK-order-email-routing.test.mjs` (**41 checks**):
+- **Setup.** It runs on an isolated test database with a copy of the API and the offer delay set to 0, the worst
+  case for the race.
+- **Stand-in n8n.** It polls the signed endpoint, de-duplicates by event id, renders the real n8n template code,
+  and acknowledges.
+- **Coverage:**
+  - Scenarios A, B (including a later manual confirmation) and C, plus the setting switched on after checkout.
+  - Polling before verification and after confirmation.
+  - A lost acknowledgement followed by a re-offer.
+  - Duplicate acknowledgements and re-storing.
+  - n8n outage and recovery; a lost confirmation event rebuilt by catch-up.
+  - Verification never finishing (gate timeout → received), then a late confirmation.
+  - Concurrent verifications, gate resolution and polls.
+  - An admin cancelling before the verification decided.
+  - Shipped, Delivered, shipping and cancellation e-mails unchanged.
+  - The real database fingerprinted.
+
+### Deployment and production verification (2026-12-15)
+
+- **Backup:**
+  - `/var/backups/stitchly/20261214T192145Z`: 9/9 checksums OK; the MongoDB and n8n archives pass gzip -t
+  - `/var/backups/stitchly-manual/pre-email-routing`: `.env`, compose, the previous `server/`, and the previous
+    n8n workflow export
+- **n8n first** (backward compatible: only events carrying the new flag render differently). The workflow
+  "Email: Order status update" was imported and published with the n8n CLI. It is the old code plus the combined
+  branch. 16 workflows stay active.
+- **API second:** commit `f70cc0e`, built and started healthy. Only the `api` container was restarted.
+- **Live smoke test: 8/8.** It used an isolated, backdated test customer and admin, and a temporary product.
+  - **Order A** was confirmed automatically. Its "received" event was superseded, and its confirmation carried the
+    combined template.
+  - **Order B** was identical, so it failed the duplicate check. It got "received", and the admin's confirmation
+    produced the normal e-mail.
+  - Customer API: no plan exposed. No real order changed.
+- **Brevo (test alias only):**
+  - Order A: exactly **one** e-mail, "Your Stitchly Order is Confirmed - STL-261215-0LHNV", delivered.
+  - Order B: "Order STL-261215-YDSVG received - thank you!", then "Order STL-261215-YDSVG: Confirmed".
+  - Nothing to the admin alias or to any real customer.
+- **Cleanup by exact ids:** 4 events, 2 orders, 2 users, 1 product, 1 category, 1 cart, 1 alert, 4 audit
+  entries. Catch-up rebuilt nothing afterwards; there are no unresolved events.
+- **Afterwards:** poller runs successful, MODE live, WhatsApp off, automatic confirmation ON.
+

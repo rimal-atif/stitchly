@@ -62,6 +62,7 @@ n8n ── signed POST /api/automation/events/:id/delivery ───────
 | `processing` | Claimed by n8n through the pending endpoint. | `sent` on ack `completed`, `accepted` on ack `received`. Offered again when `claim.expiresAt` passes. |
 | `sent` | n8n **explicitly confirmed completion** (ack `completed`). | Final: nothing moves a `sent` event to another status. Delivery reports still update `deliveries.*`. |
 | `failed` | Offered `AUTOMATION_MAX_ATTEMPTS` times (pushes plus claims) without a completion confirmation. | Not offered again. A late ack `completed` still moves it to `sent`; ack `received` does not re-open it. |
+| `superseded` | An `order.created` event of an order confirmed automatically at checkout: its customer gets ONE combined e-mail through the confirmation's `order.status_changed` event (`data.notification.template = "order_received_and_confirmed"`). See MILESTONE5-ADMIN-SMART-AUTOMATION.md section 12. | Never offered or sent; final like `sent`; expires like `sent`. Such events are stored with a `gate` and are not offered until the gate is resolved. |
 
 Rules:
 

@@ -67,3 +67,6 @@ server/catalogue-import/images/*
 # ---------- Deployment working data (never commit) ----------
 deploy-secrets/
 *.ejson
+
+# Vercel CLI project link (local only)
+.vercel

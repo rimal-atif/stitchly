@@ -10,8 +10,11 @@ if (!localStorage.getItem(TOKEN_KEY) && localStorage.getItem(LEGACY_TOKEN_KEY)) 
 }
 localStorage.removeItem(LEGACY_TOKEN_KEY);
 
-// Base URL comes from a safe, public Vite variable (see client/.env.example).
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+// Base URL comes from a safe, public Vite variable (see client/.env.example): VITE_API_BASE_URL (VITE_API_URL is the
+// older name and still works). It is the FULL address of the Azure API, e.g. https://<azure host>/api — the frontend
+// may be hosted elsewhere (Vercel), so it never relies on a relative "/api". Production builds refuse to start
+// without an https value (vite.config.js); only local development falls back to the local API.
+const API_URL = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:5000/api').trim().replace(/\/+$/, '');
 
 // The backend origin (without /api) — uploaded images are served from here, e.g. http://localhost:5000/uploads/...
 export const SERVER_URL = API_URL.replace(/\/api\/?$/, '');
@@ -36,7 +39,7 @@ api.interceptors.request.use((config) => {
 export const getErrorMessage = (error, fallback = 'Something went wrong. Please try again.') => {
   if (error.response?.data?.message) return error.response.data.message;
   if (error.code === 'ECONNABORTED') return 'The server took too long to respond.';
-  if (!error.response) return 'Cannot reach the server. Please check that the backend is running.';
+  if (!error.response) return 'We could not reach the Stitchly server. Please check your connection and try again.';
   return fallback;
 };
 

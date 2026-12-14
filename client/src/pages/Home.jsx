@@ -95,6 +95,33 @@ function SectionHead({ eyebrow, title, link, linkLabel }) {
   );
 }
 
+// A collection band (Eastern / Western): the newest real products of one top-level category and its
+// subcategories. Rendered only when the category exists and has products — never filled with anything else.
+function CollectionSection({ category, eyebrow, title, tone }) {
+  const { products, loading, error } = useProducts({ category: category._id, sort: 'newest', limit: 4 });
+  if (!loading && (error || products.length === 0)) return null;
+  return (
+    <section className={`store-section${tone === 'white' ? ' store-section--white' : ''}`} aria-label={category.name}>
+      <div className="container">
+        <SectionHead
+          eyebrow={eyebrow}
+          title={title}
+          link={`/shop?category=${category._id}`}
+          linkLabel={`Shop ${category.name.toLowerCase()} (${category.productCount})`}
+        />
+        <ProductGrid products={products} loading={loading} skeletonCount={4} />
+      </div>
+    </section>
+  );
+}
+
+// Top-level collection categories shown as their own homepage bands (matched by name, so a renamed or removed
+// category simply hides its band)
+const COLLECTIONS = [
+  { match: /^eastern/i, eyebrow: 'Eastern collection', title: <>Shalwar kameez, lawn <em>&amp; festive.</em></>, tone: 'plain' },
+  { match: /^western/i, eyebrow: 'Western collection', title: <>Dresses, tops <em>&amp; outerwear.</em></>, tone: 'white' },
+];
+
 // Words for the scrolling band under the hero (the fabrics and collections the shop carries)
 const TICKER_WORDS = ['Everyday lawn', 'Chiffon & organza', 'Festive formals', 'Western wear', 'Unstitched suits', 'Finishing touches'];
 
@@ -225,6 +252,12 @@ function Home() {
           </div>
         </section>
       )}
+
+      {/* ---------- Eastern / Western collections ---------- */}
+      {COLLECTIONS.map((c) => {
+        const category = categories.find((cat) => c.match.test(cat.name) && cat.productCount > 0);
+        return category ? <CollectionSection key={category._id} category={category} eyebrow={c.eyebrow} title={c.title} tone={c.tone} /> : null;
+      })}
 
       {/* ---------- New arrivals ---------- */}
       <section className="store-section">

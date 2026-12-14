@@ -43,6 +43,21 @@ const allowedOrigins = new Set(
   })
 );
 
+// Additional storefront origins allowed to call the API from the browser (e.g. the Vercel frontend), comma separated:
+//   CORS_EXTRA_ORIGINS=https://stitchly.vercel.app
+// Exact origins only — no wildcards, no paths; in production only https. CLIENT_URL (first entry) stays the address
+// used in e-mail links. Requests without an Origin header (server-to-server, n8n, curl) are unaffected, as before.
+for (const raw of (process.env.CORS_EXTRA_ORIGINS || '').split(',').map((u) => u.trim()).filter(Boolean)) {
+  let url;
+  try { url = new URL(raw); } catch { url = null; }
+  const ok = url && !raw.includes('*') && url.origin === raw.replace(/\/+$/, '') && (url.protocol === 'https:' || process.env.NODE_ENV !== 'production');
+  if (!ok) {
+    console.error(`✖ CORS_EXTRA_ORIGINS: "${raw}" is not an exact ${process.env.NODE_ENV === 'production' ? 'https ' : ''}origin (scheme://host[:port], no path, no wildcard) — ignored.`);
+    continue;
+  }
+  allowedOrigins.add(url.origin);
+}
+
 // Middleware
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || allowedOrigins.has(origin)), credentials: true }));
 app.use(

@@ -8,6 +8,7 @@ import adminOrderRoutes from './adminOrderRoutes.js';
 import adminInventoryRoutes from './adminInventoryRoutes.js';
 import adminCustomerRoutes from './adminCustomerRoutes.js';
 import adminAutomationRoutes from './adminAutomationRoutes.js';
+import adminAssistantRoutes from './adminAssistantRoutes.js';
 import { createProductDescription } from '../controllers/assistantController.js';
 
 const router = Router();
@@ -23,6 +24,7 @@ router.use('/orders', adminOrderRoutes);
 router.use('/inventory', adminInventoryRoutes);
 router.use('/customers', adminCustomerRoutes);
 router.use('/automation', adminAutomationRoutes); // Milestone 5 — smart automation
+router.use('/assistant', adminAssistantRoutes); // read-only Admin Assistant chat
 router.post('/ai/product-description', createProductDescription); // AI description suggestion (nothing is saved)
 
 export default router;

@@ -1,4 +1,4 @@
-# Stitchly reverse proxy. Caddy obtains and renews the HTTPS certificate automatically.
+# Stitchly backend (API, images, webhooks) on the API host name. Caddy obtains and renews the HTTPS certificate automatically.
 {$SITE_ADDRESS} {
 	encode zstd gzip
 
@@ -34,10 +34,9 @@
 		reverse_proxy n8n:5678
 	}
 
-	# The storefront is hosted on Vercel only. Old e-mail links and bookmarks to pages on this host go to the same
-	# page there (path and query kept). 302, not 301: browsers do not remember it, so it can be rolled back.
+	# Backend only: no website and no redirects here. The storefront is hosted on Vercel.
 	handle {
-		redir https://stitchly-lyart.vercel.app{uri} 302
+		respond 404
 	}
 }
 

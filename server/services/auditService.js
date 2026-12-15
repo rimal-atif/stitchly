@@ -17,6 +17,18 @@ export const audit = async ({ action, actor = SYSTEM_ACTOR, targetType = '', tar
   }
 };
 
+/*
+ * For a change that must never happen without a trace: the record is written FIRST (outcome "started", this throws when
+ * it cannot be saved, so nothing is changed) and completed with the result afterwards (throws as well).
+ */
+export const startAudit = async ({ action, actor, targetType = '', targetId = '', targetLabel = '', customer, summary = '', details }) =>
+  (await AuditLog.create({ action, ...actor, targetType, targetId: String(targetId || ''), targetLabel: String(targetLabel || '').slice(0, 80), outcome: 'started', ...(customer ? { customer } : {}), summary: String(summary).slice(0, 500), details }))._id;
+
+export const finishAudit = async (id, { outcome, summary, details }) => {
+  const saved = await AuditLog.findOneAndUpdate({ _id: id, outcome: 'started' }, { $set: { outcome, summary: String(summary).slice(0, 500), details } }, { runValidators: true }).lean();
+  if (!saved) throw new Error('audit record not found');
+};
+
 export const toAuditView = (a) => ({
   id: String(a._id),
   action: a.action,

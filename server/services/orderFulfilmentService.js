@@ -85,6 +85,10 @@ const sameOrderAs = (order) => ({
 });
 const MAX_CANCEL_ATTEMPTS = 5;
 
+// For a decision made on an order as it was seen a moment ago (the Admin Assistant's confirmed actions)
+const sameMoment = (a, b) => new Date(a).getTime() === new Date(b).getTime();
+const changedSince = () => new ApiError(409, 'This order was changed in the meantime.', { code: 'CHANGED' });
+
 /**
  * The customer cancels their own order. Compare-and-set on the customer and the exact order that was read: ownership
  * and eligibility are checked in the same atomic write, so a second request (double click, two tabs) finds nothing
@@ -124,13 +128,15 @@ export const cancelOrderAsCustomer = async (orderId, customer, { reason = '' } =
  * @param orderId   validated ObjectId
  * @param admin     req.user (an admin)
  * @param input     validated { status, note, shipping, cancelReason }
+ *                  unchangedSince (optional): the order's updatedAt the decision was based on; any later change refuses it
  */
 export const changeOrderStatus = async (orderId, admin, input, attempt = 1) => {
-  const { status, note, shipping, cancelReason } = input;
+  const { status, note, shipping, cancelReason, unchangedSince } = input;
   const order = await Order.findById(orderId).lean();
   if (!order) throw new ApiError(404, 'Order not found');
 
   const from = order.orderStatus;
+  if (unchangedSince && !sameMoment(order.updatedAt, unchangedSince)) throw changedSince();
   if (!allowedNextStatuses(from).includes(status)) {
     throw new ApiError(409, transitionError(from, status), { code: 'INVALID_TRANSITION', current: from });
   }
@@ -151,7 +157,7 @@ export const changeOrderStatus = async (orderId, admin, input, attempt = 1) => {
   // Compare-and-set: only applies if nobody changed the status in the meantime. A cancellation also needs the items it
   // returns to stock to be the order's current ones (see sameOrderAs).
   const updated = await Order.findOneAndUpdate(
-    { _id: orderId, ...(status === 'Cancelled' ? sameOrderAs(order) : { orderStatus: from }) },
+    { _id: orderId, ...(status === 'Cancelled' ? sameOrderAs(order) : { orderStatus: from }), ...(unchangedSince ? { updatedAt: unchangedSince } : {}) },
     { $set: set, $push: { statusHistory: historyEntry(from, status, admin, note || (status === 'Cancelled' ? cancelReason : '')) } },
     { returnDocument: 'after', runValidators: true }
   );
@@ -239,8 +245,9 @@ export const restoreStock = async (orderId) => {
  * Adds or updates courier details. Not allowed on cancelled orders.
  * @returns { saved, previous } — saved is false if the order was cancelled meanwhile; previous is the shipping block
  *          before this change (used to decide whether the customer-facing details changed).
+ * unchangedSince (optional): the order's updatedAt this was based on; any later change refuses it.
  */
-export const saveShipping = async (orderId, shipping) => {
+export const saveShipping = async (orderId, shipping, { unchangedSince } = {}) => {
   const order = await Order.findById(orderId).select('orderStatus').lean();
   if (!order) throw new ApiError(404, 'Order not found');
   if (!['Preparing', 'Shipped', 'Delivered'].includes(order.orderStatus)) {
@@ -250,9 +257,10 @@ export const saveShipping = async (orderId, shipping) => {
   }
   // Returns the order as it was just before this write, so two identical requests at once count as ONE change
   const before = await Order.findOneAndUpdate(
-    { _id: orderId, orderStatus: { $ne: 'Cancelled' } },
+    { _id: orderId, orderStatus: { $ne: 'Cancelled' }, ...(unchangedSince ? { updatedAt: unchangedSince } : {}) },
     { $set: { shipping: { ...shipping, updatedAt: new Date() } } },
     { returnDocument: 'before', runValidators: true }
   ).lean();
+  if (!before && unchangedSince) throw changedSince();
   return { saved: Boolean(before), previous: before?.shipping || null };
 };

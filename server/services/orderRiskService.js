@@ -353,6 +353,14 @@ export const listAlerts = async ({ status = 'open', priority = '', rule = '', fr
   return { alerts: slice.map((a) => toAlertView(a, byId.get(String(a.order)))), pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) } };
 };
 
+/** One alert with the order facts that decide whether it can be closed; null when it does not exist. */
+export const findAlert = async (id) => {
+  const alert = await OrderAlert.findById(id).lean();
+  if (!alert) return null;
+  const order = await Order.findById(alert.order).select('orderStatus restock.status').lean();
+  return { ...alert, orderStatus: order?.orderStatus || 'Deleted', restockPending: order?.orderStatus === 'Cancelled' && order.restock?.status === 'pending' };
+};
+
 /** Admin resolves or dismisses an open alert. Compare-and-set on status 'open': a second click changes nothing. */
 export const closeAlert = async (alertId, admin, { action, note = '' }) => {
   if (!['resolve', 'dismiss'].includes(action)) throw new ApiError(400, 'Action must be resolve or dismiss');

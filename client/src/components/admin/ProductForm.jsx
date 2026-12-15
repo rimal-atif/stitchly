@@ -91,6 +91,7 @@ function TagChoices({ id, label, hint, options, values, onChange, error }) {
  */
 function ProductForm({ product, categories, onSubmit, submitLabel = 'Save product' }) {
   const [form, setForm] = useState(() => toFormState(product));
+  const [openedStock] = useState(product?.stock); // stays the same even if the product is refreshed behind the form
   const [images, setImages] = useState(() => (product?.images || []).map((path) => ({ kind: 'existing', path })));
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -123,6 +124,9 @@ function ProductForm({ product, categories, onSubmit, submitLabel = 'Save produc
     Object.entries(form).forEach(([key, value]) => {
       data.append(key, Array.isArray(value) ? JSON.stringify(value) : typeof value === 'string' ? value.trim() : String(value));
     });
+    // The stock this form was opened with: the server only changes the stock if the admin changed it here, and refuses
+    // when it moved meanwhile (a sale) — an old number never overwrites the real one
+    if (openedStock !== undefined) data.append('expectedStock', String(openedStock));
     data.append('existingImages', JSON.stringify(images.filter((i) => i.kind === 'existing').map((i) => i.path)));
     images.filter((i) => i.kind === 'new').forEach((i) => data.append('images', i.file));
 

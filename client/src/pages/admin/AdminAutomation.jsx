@@ -462,9 +462,22 @@ const ACTION_TEXT = {
   'alert.dismissed': 'Alert dismissed',
   'alert.auto_resolved': 'Alert closed automatically',
   'settings.updated': 'Settings changed',
+  'order.shipping_updated': 'Shipping details changed',
+  'order.restock_retried': 'Stock return retried',
+  'inventory.stock_changed': 'Stock changed',
+  'product.created': 'Product added',
+  'product.updated': 'Product edited',
+  'product.status_changed': 'Product visibility changed',
+  'product.deleted': 'Product deleted',
+  'category.created': 'Category added',
+  'category.updated': 'Category edited',
+  'category.status_changed': 'Category visibility changed',
+  'category.deleted': 'Category deleted',
+  'review.status_changed': 'Review moderated',
+  'review.deleted': 'Review deleted',
 };
 function ActivityList({ entries }) {
-  if (!entries?.length) return <p className="muted">No automation activity yet.</p>;
+  if (!entries?.length) return <p className="muted">No activity yet.</p>;
   return (
     <ul className="auto-activity">
       {entries.map((e) => (

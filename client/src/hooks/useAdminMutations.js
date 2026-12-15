@@ -124,12 +124,16 @@ export function useProductStatusMutation() {
   });
 }
 
-/** Set a product's stock from its details page. Variables: { id, stock } */
+/** Set a product's stock from its details page. Variables: { id, stock, expectedStock = the stock the admin saw } */
 export function useProductStockMutation() {
   const queryClient = useQueryClient();
   return useSingleMutation({
-    mutationFn: ({ id, stock }) => updateProductStock(id, stock),
-    onError: reloadIfGone(['products', 'product', 'inventory']),
+    mutationFn: ({ id, stock, expectedStock }) => updateProductStock(id, stock, expectedStock),
+    onError: (err, ...rest) => {
+      // The stock changed meanwhile: reload it so the admin sees the real number
+      if (err.response?.data?.errors?.code === 'STOCK_CHANGED') invalidateAdmin(['product', 'products', 'inventory']);
+      return reloadIfGone(['products', 'product', 'inventory'])(err, ...rest);
+    },
     onSuccess: (res, { id }) => {
       queryClient.setQueryData(['admin', 'product', id], (p) => (p ? { ...p, stock: res.product.stock } : p));
       invalidateAdmin(['products', 'inventory', 'dashboard-stats']);

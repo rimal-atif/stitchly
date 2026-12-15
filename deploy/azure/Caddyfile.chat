@@ -26,6 +26,23 @@
 		respond 404
 	}
 
+	# Chatwoot's callbacks for the WhatsApp inbox: one path, POST, only from this server itself. waha-callback then checks
+	# Chatwoot's signature. Everything else under this path is 404; WAHA's API and dashboard have no route at all.
+	@waha_callback {
+		method POST
+		path_regexp ^/waha-callback/default/app_[a-z0-9]{32}$
+		remote_ip {$SERVER_PUBLIC_IP:127.0.0.1}
+	}
+	handle @waha_callback {
+		request_body {
+			max_size 2MB
+		}
+		reverse_proxy waha-callback:8080
+	}
+	handle /waha-callback* {
+		respond 404
+	}
+
 	handle {
 		reverse_proxy chatwoot-web:3000
 	}

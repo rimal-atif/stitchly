@@ -235,12 +235,13 @@ services:
     memswap_limit: 128m
     logging: *logging
 
-  # ---- Phase 2: WAHA (WhatsApp HTTP API), GOWS engine. Private: no published port, no Caddy route. ----
-  # Both of its networks are internal, so WAHA has NO internet access until WhatsApp is deliberately enabled later.
+  # ---- WAHA (WhatsApp HTTP API), GOWS engine. Private: no published port and no route to its API or dashboard. ----
+  # Internet access only through "waha-egress", limited to DNS and HTTPS by scripts/waha-firewall.sh (install it first).
+  # Chatwoot is reached on its public https address, which "waha-gateway" resolves to caddy-chat (valid certificate).
   waha:
     image: devlikeapro/waha:gows-2026.11.1 # Apache-2.0; Core edition includes all former Plus features since 2026.6.1
     restart: unless-stopped
-    networks: [automation, waha-redis, waha-chatwoot] # not on "data": WAHA cannot reach PostgreSQL or Chatwoot's Redis
+    networks: [automation, waha-redis, waha-chatwoot, waha-gateway, waha-egress] # not on "data": WAHA cannot reach PostgreSQL or Chatwoot's Redis
     environment:
       TZ: Asia/Karachi
       NODE_OPTIONS: "--max-old-space-size=320 --network-family-autoselection-attempt-timeout=2000" # image default allows 16 GB
@@ -262,13 +263,21 @@ services:
       WHATSAPP_RESTART_ALL_SESSIONS: "false" # never auto-start STOPPED sessions; running ones still resume after restarts
       WHATSAPP_FILES_LIFETIME: "180"
       WHATSAPP_HOOK_URL: http://n8n:5678/webhook/waha-events
-      WHATSAPP_HOOK_EVENTS: session.status,message,message.ack
+      WHATSAPP_HOOK_EVENTS: session.status # n8n gets no messages: it would keep their text in its execution history
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:?}
       WHATSAPP_HOOK_RETRIES_POLICY: exponential
       WHATSAPP_HOOK_RETRIES_ATTEMPTS: "6"
       WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "2"
       WAHA_APPS_ENABLED: "true"
-      WAHA_APPS_ON: chatwoot # ready for Phase 3; inert until a Chatwoot app is configured on a session
+      WAHA_APPS_ON: chatwoot
+      # Finished jobs of the Chatwoot app contain message text: keep them for an hour (failed ones for a day), not 3/31 days
+      WAHA_APPS_JOBS_REMOVE_ON_COMPLETE_AGE: "3600"
+      WAHA_APPS_JOBS_REMOVE_ON_FAIL_AGE: "86400"
+      # Customer chats only
+      WAHA_SESSION_CONFIG_IGNORE_STATUS: "true"
+      WAHA_SESSION_CONFIG_IGNORE_GROUPS: "true"
+      WAHA_SESSION_CONFIG_IGNORE_CHANNELS: "true"
+      WAHA_SESSION_CONFIG_IGNORE_BROADCAST: "true"
       REDIS_URL: redis://waha:${REDIS_WAHA_PASSWORD}@redis-waha:6379
     volumes:
       - waha_sessions:/app/.sessions
@@ -283,6 +292,30 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
     memswap_limit: 640m
+    logging: *logging
+
+  # ---- Checks the signature of Chatwoot's callbacks and passes them to WAHA (WAHA does not check it itself). ----
+  # Reached only through caddy-chat, on one path, from this server's own address. No internet access, no other network.
+  waha-callback:
+    image: node:24-alpine
+    restart: unless-stopped
+    networks: [waha-gateway]
+    user: node
+    command: ["node", "/srv/server.mjs"]
+    environment:
+      CHATWOOT_WEBHOOK_SECRET: ${WAHA_CALLBACK_SECRET:?run scripts/setup-whatsapp-inbox.sh first}
+    volumes:
+      - ./waha-callback:/srv:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    memswap_limit: 128m
     logging: *logging
 
   # ---- Phase 3: Chatwoot (customer support). Public only through caddy-chat on :8443; app port private. ----
@@ -383,11 +416,15 @@ services:
   caddy-chat:
     image: caddy:2.10-alpine
     restart: unless-stopped
-    networks: [chat]
+    networks:
+      chat: {}
+      waha-gateway:
+        aliases: ["${SITE_ADDRESS}"] # WAHA reaches Chatwoot here, without leaving the server
     ports:
       - "8443:8443"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?}
+      SERVER_PUBLIC_IP: ${SERVER_PUBLIC_IP:?} # the only address the WAHA callback route accepts
     volumes:
       - ./Caddyfile.chat:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -403,11 +440,19 @@ networks:
   data:
     internal: true # no route to the internet and nothing published to the host
   automation:
-    internal: true # n8n <-> WAHA only; no internet access for WAHA (WhatsApp not enabled yet)
+    internal: true # n8n <-> WAHA only
   waha-redis:
     internal: true # WAHA <-> its own Redis only
   waha-chatwoot:
-    internal: true # future WhatsApp inbox: WAHA <-> Chatwoot web/worker only (API calls both ways)
+    internal: true # WAHA <-> Chatwoot web/worker. Not used by the WhatsApp inbox, which goes through waha-gateway
+  waha-gateway:
+    internal: true # WAHA -> caddy-chat (Chatwoot over https), caddy-chat -> waha-callback -> WAHA
+  waha-egress: # WAHA's way to WhatsApp; only WAHA may join. Outbound limits: scripts/waha-firewall.sh
+    driver_opts:
+      com.docker.network.bridge.name: br-waha-out
+    ipam:
+      config:
+        - subnet: 172.30.50.0/28
   chat: {} # caddy-chat <-> Chatwoot; has internet egress (future SMTP); no access to mongo/api/n8n
 
 volumes:

@@ -699,7 +699,7 @@ function BoutiqueAssistant() {
             )}
           </div>
 
-          {canAskForTeam && messages.length > 0 && (
+          {canAskForTeam && (
             <button type="button" className="assistant__team-link" onClick={() => setHandoverOpen(true)}>
               Talk to our team
             </button>

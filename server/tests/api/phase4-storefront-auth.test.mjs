@@ -1,7 +1,7 @@
 // Phase 4 API tests (run from the scratchpad; uses the server's node_modules)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { idsOf, removeTestEvents } from './lib/testEvents.mjs';
+import { idsOf, removeTestAudits, removeTestEvents } from './lib/testEvents.mjs';
 // Paths are relative to this file, so the tests work wherever the project is cloned
 const SERVER = fileURLToPath(new URL('../../', import.meta.url)); // the server folder
 const require = createRequire(SERVER + 'package.json');
@@ -161,6 +161,7 @@ check('profile update without token -> 401', (await call('PUT', '/auth/me', { js
 await removeTestEvents(db, { products: [pFeatured, pNew, pOut, pInactive, pHiddenCat, pOrphan] });
 for (const p of [pFeatured, pNew, pOut, pInactive, pHiddenCat, pOrphan]) await call('DELETE', `/admin/products/${p._id}`, { token: T });
 for (const c of [child, orphan, parent, hiddenCat]) await call('DELETE', `/admin/categories/${c._id}`, { token: T });
+await removeTestAudits(db, [pFeatured, pNew, pOut, pInactive, pHiddenCat, pOrphan, child, orphan, parent, hiddenCat]);
 await removeTestEvents(db, { users: await idsOf(db, 'users', { email: { $regex: /@test\.local$/ } }) });
 await db.collection('users').deleteMany({ email: { $regex: /@test\.local$/ } });
 check('cleanup complete', (await db.collection('products').countDocuments({ name: /^P4 / })) === 0 && (await db.collection('categories').countDocuments({ name: /^P4 / })) === 0);

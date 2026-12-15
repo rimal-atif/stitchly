@@ -1,7 +1,7 @@
 // Phase 5 API tests — wishlist, reviews, moderation, enhanced search, related products
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { idsOf, removeTestEvents } from './lib/testEvents.mjs';
+import { idsOf, removeTestAudits, removeTestEvents } from './lib/testEvents.mjs';
 // Paths are relative to this file, so the tests work wherever the project is cloned
 const SERVER = fileURLToPath(new URL('../../', import.meta.url)); // the server folder
 const require = createRequire(SERVER + 'package.json');
@@ -226,6 +226,7 @@ check('deleting a product removes its reviews and wishlist entries',
 await removeTestEvents(db, { products: [A, Bp, C, Dp, H, I] });
 for (const p of [A, Bp, C, H, I]) await call('DELETE', `/admin/products/${p._id}`, { token: T });
 for (const c of [sub, cat, other, hidden]) await call('DELETE', `/admin/categories/${c._id}`, { token: T });
+await removeTestAudits(db, [A, Bp, C, Dp, H, I, sub, cat, other, hidden, r2id]);
 const testUsers = await db.collection('users').find({ email: /@p5\.test$/ }).project({ _id: 1 }).toArray();
 await db.collection('wishlistitems').deleteMany({ customer: { $in: testUsers.map((u) => u._id) } });
 await db.collection('reviews').deleteMany({ customer: { $in: testUsers.map((u) => u._id) } });

@@ -60,7 +60,10 @@ const toAdminOrder = (o) => {
   };
 };
 
-/** query: { search, status, from, to, sort: newest|oldest, page, limit } */
+/**
+ * query: { search, status, from, to, sort: newest|oldest, page, limit }. from/to are dates like 2026-11-28, or Date objects
+ * (inclusive, used as they are) from code that works with exact times: a query string can never contain those.
+ */
 export const listOrders = async (query = {}) => {
   const { search = '', status = '', from = '', to = '', sort = 'newest' } = query;
   const page = Math.max(1, parseInt(query.page, 10) || 1);
@@ -73,8 +76,8 @@ export const listOrders = async (query = {}) => {
   }
   if (from || to) {
     filter.createdAt = {};
-    if (from) filter.createdAt.$gte = parseDay(String(from), false, 'From date');
-    if (to) filter.createdAt.$lte = parseDay(String(to), true, 'To date');
+    if (from) filter.createdAt.$gte = from instanceof Date ? from : parseDay(String(from), false, 'From date');
+    if (to) filter.createdAt.$lte = to instanceof Date ? to : parseDay(String(to), true, 'To date');
     if (from && to && filter.createdAt.$gte > filter.createdAt.$lte) throw new ApiError(400, 'From date must be before To date');
   }
   if (!['newest', 'oldest'].includes(sort)) throw new ApiError(400, 'Sort must be newest or oldest');

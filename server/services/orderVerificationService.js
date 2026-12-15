@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import Order from '../models/Order.js';
+import OrderAlert from '../models/OrderAlert.js';
 import { resolveOrderGate, settleOrderNotification } from './orderNotificationService.js';
 import Product from '../models/Product.js';
 import User from '../models/User.js';
@@ -346,4 +347,40 @@ export const assertPendingForRerun = async (orderId) => {
   const order = await Order.findById(orderId).select('orderStatus').lean();
   if (!order) throw new ApiError(404, 'Order not found');
   if (order.orderStatus !== 'Pending') throw new ApiError(409, `Only Pending orders can be verified (this order is ${order.orderStatus}).`, { code: 'NOT_PENDING' });
+};
+
+/** The stored verification result of one order with its alerts (read-only; nothing is checked again). */
+export const getVerificationReport = async (orderId) => {
+  const order = await Order.findById(orderId).select('orderNumber orderStatus verification').lean();
+  if (!order) throw new ApiError(404, 'Order not found');
+  const alerts = await OrderAlert.find({ order: order._id }).sort({ lastDetectedAt: -1 }).lean();
+  return {
+    orderNumber: order.orderNumber,
+    orderStatus: order.orderStatus,
+    verification: toVerificationView(order.verification),
+    alerts: alerts.map((a) => ({ id: String(a._id), rule: a.rule, priority: a.priority, title: a.title, reason: a.reason, recommendedAction: a.recommendedAction, status: a.status, lastDetectedAt: a.lastDetectedAt })),
+  };
+};
+
+// Pending orders by where their automatic check stands
+export const VERIFICATION_QUEUES = {
+  needs_review: { 'verification.status': 'failed' },
+  verified_waiting: { 'verification.status': 'passed' },
+  not_checked: { $or: [{ 'verification.status': { $exists: false } }, { 'verification.status': 'running' }] },
+};
+
+export const verificationQueueCounts = async () => {
+  const keys = Object.keys(VERIFICATION_QUEUES);
+  const counts = await Promise.all(keys.map((k) => Order.countDocuments({ orderStatus: 'Pending', ...VERIFICATION_QUEUES[k] })));
+  return Object.fromEntries(keys.map((k, i) => [k, counts[i]]));
+};
+
+/** Pending orders waiting for a decision, oldest first. queue: one of VERIFICATION_QUEUES, or '' for all. */
+export const listVerificationQueue = async ({ queue = '', limit = 10 } = {}) => {
+  const rows = await Order.find({ orderStatus: 'Pending', ...(queue ? VERIFICATION_QUEUES[queue] : {}) })
+    .sort({ createdAt: 1 })
+    .limit(limit)
+    .select('orderNumber totalAmount createdAt verification')
+    .lean();
+  return rows.map((o) => ({ _id: o._id, orderNumber: o.orderNumber, totalAmount: o.totalAmount, createdAt: o.createdAt, verification: toVerificationView(o.verification) }));
 };

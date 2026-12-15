@@ -214,7 +214,7 @@ npm run install:all                                   # install root, server and
 cp server/.env.example server/.env                    # PowerShell: Copy-Item server/.env.example server/.env
 cd server
 npm run seed:admin                                    # create the first admin (from ADMIN_* in .env)
-npm run seed:categories                               # create the 12 starter categories
+npm run seed:categories                               # create the 19 starter categories
 npm run seed:demo                                     # optional: 20 demo products with placeholder images
 cd ..
 npm run dev                                           # start backend (5000) + frontend (5173)
@@ -260,8 +260,7 @@ Changing `ADMIN_EMAIL`/`ADMIN_PASSWORD` in `.env` does not change an existing ad
 | -------- | ------------- |
 | Eastern Wear | Noor-e-Bahar Embroidered Lawn 3-Piece, Gulzar Printed Lawn 2-Piece, Mehrunisa Chikankari Kurta, Rang-e-Chaman Digital Print 3-Piece |
 | Unstitched | Saba Unstitched Embroidered Lawn 3-Piece, Zarnish Unstitched Khaddar 3-Piece, Shehnaz Velvet Shawl Suit (Unstitched) |
-| Formal Wear (incl. festive & velvet) | Sitara Embellished Chiffon Formal, Mahpara Velvet Formal Suit, Raat Ki Rani Organza Festive Set, Eid Edit Jacquard Kurta Set |
-| Bridal Wear | Zarina Hand-Embellished Bridal Lehenga, Noor Jahan Walima Maxi, Mehndi Gharara Set |
+| Formal Wear (incl. festive & velvet) | Sitara Embellished Chiffon Formal, Mahpara Velvet Formal Suit, Raat Ki Rani Organza Festive Set, Eid Edit Jacquard Kurta Set, Zarina Hand-Embellished Bridal Lehenga, Noor Jahan Walima Maxi, Mehndi Gharara Set |
 | Casual Wear (pret) | Everyday Cotton Kurti, Linen Straight Shirt & Trouser (Pret), Khaddar Winter Kurta (out of stock on purpose) |
 | Western Wear | Flowy Cotton Kaftan Top, Embroidered Fusion Kurti |
 | Sale | Summer Sale Lawn Kurti (low stock) |
@@ -361,7 +360,7 @@ All filtering happens in the backend (`GET /api/store/products`); Phase 4 behavi
 
 | Feature | Details |
 | ------- | ------- |
-| Search | product name, description, fabric **and category name** (searching "bridal" also finds products in "Bridal Wear" and its subcategories) |
+| Search | product name, description, fabric **and category name** (searching "western" also finds products in "Western Wear" and its subcategories) |
 | Category | choosing a category includes its subcategories; subcategories can be chosen on their own |
 | Price | `minPrice` / `maxPrice` in whole Rupees; min > max or negative → 400; the price inputs show the real min/max of the current category as placeholders (`priceRange` in the response) |
 | Availability | in stock / out of stock |

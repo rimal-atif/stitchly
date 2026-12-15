@@ -2,11 +2,13 @@ import mongoose from 'mongoose';
 
 /*
  * Audit trail for admin automation (Milestone 5): automatic order confirmations, failed verifications,
- * flagged exceptions, admin resolutions/dismissals, setting changes and manual order status changes.
+ * flagged exceptions, admin resolutions/dismissals, setting changes, manual order status changes, and every admin
+ * change to products, categories, stock, shipping details and reviews.
  * Records whether the action was automatic (system) or manual (admin). Never stores passwords, tokens,
  * addresses, phone numbers or e-mail addresses — only ids, order numbers and short summaries.
  */
 export const AUDIT_ACTOR_TYPES = ['system', 'admin'];
+export const AUDIT_OUTCOMES = ['success', 'failed'];
 
 const auditLogSchema = new mongoose.Schema(
   {
@@ -14,7 +16,8 @@ const auditLogSchema = new mongoose.Schema(
     actorType: { type: String, enum: AUDIT_ACTOR_TYPES, required: true },
     actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     actorName: { type: String, default: '', maxlength: 80 },
-    targetType: { type: String, default: '', maxlength: 30 }, // order | alert | setting
+    outcome: { type: String, enum: AUDIT_OUTCOMES, default: 'success' }, // failed = the change was refused or broke; nothing was saved
+    targetType: { type: String, default: '', maxlength: 30 }, // order | alert | setting | product | category | review
     targetId: { type: String, default: '', maxlength: 40 },
     targetLabel: { type: String, default: '', maxlength: 80 }, // order number, setting key
     customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // the order's customer (id only), for per-customer history

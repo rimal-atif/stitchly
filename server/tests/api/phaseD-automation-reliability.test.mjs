@@ -234,7 +234,7 @@ try {
   const out1 = await waitForEvent({ type: 'inventory.out_of_stock' });
   check('reaching 0 stores inventory.out_of_stock', Boolean(out1) && out1.payload.product.stock === 0 && out1.payload.product.previousStock === 5);
   await call('PATCH', `/admin/inventory/${L._id}/stock`, { token: T, json: { stock: 30 } });
-  const fullForm = (stock) => formOf({ name: 'PD Stock Watch', description: 'PD item', productType: 'Clothing', category: cat._id, isActive: true, price: 2000, stock, sizes: [], colors: [], existingImages: [] });
+  const fullForm = (stock) => formOf({ name: 'PD Stock Watch', description: 'PD item', productType: 'Clothing', category: cat._id, isActive: true, price: 2000, stock, expectedStock: 30, sizes: [], colors: [], existingImages: [] }); // expectedStock: the stock the form was opened with (as the admin page sends it)
   const edit = await call('PUT', `/admin/products/${L._id}`, { token: T, form: fullForm(0) }); // 30 -> 0 in the product editor
   await sleep(300);
   check('product editor still saves', edit.status === 200 && edit.data.product.stock === 0, edit.data?.message);

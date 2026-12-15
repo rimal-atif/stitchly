@@ -82,7 +82,7 @@ function AdminProductDetails() {
     setStockError('');
     // On failure the typed number stays in the box so it can be corrected
     stockMutation.mutate(
-      { id: product._id, stock: value },
+      { id: product._id, stock: value, expectedStock: product.stock },
       {
         onSuccess: (res) => setNotice({ type: 'success', message: `Stock updated to ${res.product.stock}.` }),
         onError: (err) => setStockError(getErrorMessage(err)),

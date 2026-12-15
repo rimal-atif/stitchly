@@ -44,8 +44,8 @@ n8n ── signed POST /api/automation/events/:id/delivery ───────
 | `server/controllers/authController.js` | Emits `customer.registered`. |
 | `server/controllers/orderController.js` | Emits `order.created`. |
 | `server/services/orderService.js` | Emits stock alerts for checkout deductions, only after the order has been placed. |
-| `server/controllers/adminOrderController.js` | Emits `order.status_changed` / `order.cancelled` and `order.shipping_updated`. |
-| `server/controllers/adminInventoryController.js`, `server/controllers/productController.js` | Emit stock alerts for admin stock changes (inventory screen, stock endpoint, product editor). |
+| `server/services/orderAdminService.js` | Emits `order.status_changed` / `order.cancelled` and `order.shipping_updated`. |
+| `server/services/inventoryService.js` | Emits stock alerts for admin stock changes (inventory screen, stock endpoint, product editor). |
 | `server/models/User.js` | `communication` consent block (marketing email and WhatsApp, each with opt-in and opt-out times). |
 | `server/tests/api/phaseC-email-events.test.mjs` | Payloads, signatures, push outcomes, and API flows with a stand-in n8n. |
 | `server/tests/api/phaseD-automation-reliability.test.mjs` | Persistence, new events, the automation API, claims, delivery reports and authentication. It runs against a separate test database. |
@@ -481,7 +481,7 @@ Suggested messages per event:
 - **Stock alerts depend on the write path.**
   - They come from the four write paths that already exist: checkout, inventory screen, stock endpoint and product editor.
   - A stock change made directly in the database (for example an import script) emits nothing.
-  - The product editor reads and saves the product in two steps, as before. A sale in between could make that one crossing check use a slightly stale value.
+  - The product editor saves a stock change as a compare-and-set on the stock the form was opened with, so the crossing check always uses the real value before the change.
 - **Index readiness is per process.** A failed index build leaves only the automation API at 503; the reason is in the server log.
 - **No consent screens yet.** WhatsApp numbers appear in events only after a later phase adds the opt-in flow.
 - **Clock skew.** n8n's clock must be within 5 minutes of the API server's, or signed requests are rejected.

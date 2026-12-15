@@ -308,8 +308,8 @@ export const setProductStatus = async (id, isActive) => {
   return data;
 };
 
-export const updateProductStock = async (id, stock) => {
-  const { data } = await api.patch(`/admin/products/${id}/stock`, { stock });
+export const updateProductStock = async (id, stock, expectedStock) => {
+  const { data } = await api.patch(`/admin/products/${id}/stock`, { stock, expectedStock });
   return data;
 };
 

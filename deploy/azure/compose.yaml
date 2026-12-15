@@ -62,8 +62,9 @@ services:
       NODE_ENV: production
       PORT: "5000"
       MONGO_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongo:27017/boutique_db?authSource=boutique_db
-      CLIENT_URL: https://${SITE_ADDRESS}
-      # Extra storefront origins (the Vercel frontend), exact https origins, comma separated; empty = none
+      # Official storefront (Vercel): every page link in customer/admin e-mails, and allowed by CORS. Not the API address.
+      CLIENT_URL: ${STOREFRONT_URL:-https://stitchly-lyart.vercel.app}
+      # Any further browser origins, exact https origins, comma separated; empty = none
       CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-}
       JWT_SECRET: ${JWT_SECRET:?}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}

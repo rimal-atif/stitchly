@@ -40,7 +40,7 @@ caddy)
     sudo docker compose restart caddy-chat' # its admin API is off, so it restarts (about 1 s)
   ;;
 config)
-  pack HEAD:deploy/azure compose.yaml env.example scripts mongo-init postgres-init | vm 'sudo tar -xzf - -C /opt/stitchly --no-same-owner && cd /opt/stitchly && sudo docker compose config --quiet && echo "compose.yaml is valid; nothing was restarted"'
+  pack HEAD:deploy/azure compose.yaml env.example scripts mongo-init postgres-init | vm 'sudo sh -c "umask 022; tar -xzf - -C /opt/stitchly --no-same-owner --no-same-permissions" && sudo chmod 755 /opt/stitchly/scripts/*.sh && cd /opt/stitchly && sudo docker compose config --quiet && echo "compose.yaml is valid; nothing was restarted"'
   ;;
 *) echo "Usage: deploy-update.sh [api|caddy|config]"; exit 1 ;;
 esac

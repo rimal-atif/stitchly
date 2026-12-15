@@ -38,7 +38,6 @@ import mongoose from 'mongoose';
 
 export const AUTOMATION_STATUSES = ['pending', 'accepted', 'processing', 'sent', 'failed', 'superseded'];
 export const FINAL_STATUSES = ['sent', 'superseded']; // never offered again; carry expiresAt
-export const UNRESOLVED_STATUSES = ['pending', 'accepted', 'processing', 'failed'];
 export const EVENT_ORIGINS = ['live', 'catch-up'];
 export const DELIVERY_CHANNELS = ['email', 'whatsapp'];
 export const DELIVERY_STATUSES = ['sent', 'delivered', 'read', 'failed', 'skipped'];

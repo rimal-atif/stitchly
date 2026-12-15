@@ -11,11 +11,22 @@
 | 5 | Full product page, related products, wishlist, reviews & ratings, admin review moderation, enhanced search & filters | ✅ Done |
 | 6 | Shopping bag (persistent cart), checkout with Cash on Delivery, safe order placement, order confirmation, customer orders | ✅ Done |
 | 7 | Admin order management (status updates, cancellations, restocking), inventory screen, customer management | ✅ Done |
-| 8+ | To be announced | — |
+| 8 | AI stylist, AI boutique assistant, AI support chat with human handover (Chatwoot), conversational ordering, tracking and reorder | ✅ Done |
+| 9 | Order emails and automation (n8n + Brevo), automatic order checks, admin automation dashboard | ✅ Done |
+| 10 | Production: storefront on Vercel, backend on an Azure VM | ✅ Done |
+
+**Live:** storefront https://stitchly-lyart.vercel.app · admin https://stitchly-lyart.vercel.app/admin/login
+
+| Part | Hosted on | Guide |
+| --- | --- | --- |
+| Frontend (`client/`) | Vercel only | [deploy/vercel/README.md](deploy/vercel/README.md) |
+| API, MongoDB, n8n, Chatwoot | Azure VM (`stitchly-api.southindia.cloudapp.azure.com`) | [deploy/azure/README.md](deploy/azure/README.md) |
+
+Feature documentation for phases 8 and 9 is in [server/docs](server/docs).
 
 > **Frontend data layer:** the React app loads server data with **TanStack Query** and handles pages/URLs with **TanStack Router** (both are plain frontend libraries inside the existing React + Vite app — the Express API, MongoDB and JWT login are unchanged). See [section 2a](#2a-frontend-data--routing-tanstack-query--tanstack-router).
 
-> Brand settings (name, tagline, hero images, social links) live in one file: `client/src/config/site.js`. The browser title is in `client/index.html`.
+> Brand settings (name, tagline, hero products, social links) live in one file: `client/src/config/site.js`. The browser title is in `client/index.html`.
 
 ---
 
@@ -77,12 +88,15 @@ stitchly web/                              (project root)
 │   │   ├── reviewService.js               Rating statistics, public reviewer names
 │   │   ├── cartService.js                 Checks a cart against live products (stock, options, prices)
 │   │   └── orderService.js                Order placement: atomic stock updates + transaction / rollback
-│   ├── scripts/                           seedAdmin.js, seedCategories.js
+│   ├── scripts/                           Seeding and catalogue import/maintenance tools (run by hand)
+│   ├── docs/                              AI support, email automation and milestone guides
+│   ├── tests/api/                         API test suites (npm run test:api)
 │   ├── uploads/                           Uploaded images (git-ignored)
 │   ├── utils/                             ApiError, generateToken, validators, fileStorage
 │   └── server.js
 │
-├── .env.example, .gitignore, package.json, README.md
+├── deploy/                                vercel/ (frontend guide), azure/ (backend stack, scripts, guide)
+├── .gitignore, package.json, README.md
 ```
 
 ## 2. Technologies
@@ -212,7 +226,7 @@ npm run dev                                           # start backend (5000) + f
 | ---------------- | ----------------------------------------------- | ----------------------------------------- |
 | `PORT`           | Express port                                    | `5000`                                    |
 | `MONGO_URI`      | MongoDB connection string                       | `mongodb://127.0.0.1:27017/boutique_db`   |
-| `CLIENT_URL`     | Frontend origin allowed by CORS                 | `http://localhost:5173`                   |
+| `CLIENT_URL`     | Frontend address: CORS and links in emails      | `http://localhost:5173`                   |
 | `NODE_ENV`       | `development` / `production`                    | `development`                             |
 | `JWT_SECRET`     | Signs login tokens — **required**               | long random string                        |
 | `JWT_EXPIRES_IN` | Login lifetime                                  | `1d`                                      |
@@ -220,6 +234,8 @@ npm run dev                                           # start backend (5000) + f
 | `REVIEWS_REQUIRE_APPROVAL` | `false` (default): new reviews appear immediately and the admin can hide them. `true`: new and edited reviews wait for admin approval | `false` |
 | `DELIVERY_FEE` | Flat delivery charge in PKR | `250` |
 | `FREE_DELIVERY_THRESHOLD` | Subtotal (PKR) from which delivery is free; `0` = never free | `10000` |
+
+All other optional settings (AI, automation, Chatwoot) are explained in `server/.env.example`.
 
 Changing `ADMIN_EMAIL`/`ADMIN_PASSWORD` in `.env` does not change an existing admin — run `npm run seed:admin` again to create an admin with the new details.
 
@@ -501,17 +517,18 @@ Tested on 2026-11-28 against local MongoDB, using temporary test data that was r
 
 ## 13. Not implemented yet (future phases)
 
-- Online payments (only Cash on Delivery by design), order emails / notifications
+- Online payments (only Cash on Delivery by design)
+- WhatsApp messages (prepared in n8n/WAHA, switched off)
 - Per-size stock levels (stock is tracked per product)
-- Password reset, notifications, AI features, deployment
+- Password reset
 
 ## 14. Limitations
 
-- The current catalogue consists of **demo products with placeholder images** — replace them with real products and photography from the admin panel before going live.
+- The contact details and social links in the storefront footer are still placeholders (`client/src/config/site.js`).
 
 - Stock is per product, not per size/colour, so individual sizes cannot be marked unavailable (all options are disabled when the product is out of stock).
 - Reviews are not yet tied to purchases, so any logged-in customer can review a product once.
 - The local MongoDB is standalone, so orders use the rollback (compensation) strategy instead of a transaction; running MongoDB as a replica set (or Atlas) enables the transaction path automatically.
-- Customers cannot cancel orders themselves yet; delivery fee is a single flat rate (no per-city rates).
+- Customers cancel or change orders through the support chat, not from the order page; delivery fee is a single flat rate (no per-city rates).
 - The home page hero uses Stitchly-branded artwork (`client/public/hero/`), and the demo catalogue uses placeholder images: 56 Beechtree demo products whose photos are not licensed for reuse. Their stock figures are Stitchly demo values, not Beechtree supplier stock. Uploaded images are stored on the server's local disk.
 - No rate limiting on login, registration or review submission yet.

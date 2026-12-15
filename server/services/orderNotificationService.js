@@ -32,7 +32,6 @@ import { getAutomationSettings } from './automationSettingsService.js';
 import { getEventStoreConfig } from '../config/automation.js';
 
 export const GATE_SECONDS = 120; // same as the verification's stale-run timeout
-export const COMBINED_TEMPLATE = 'order_received_and_confirmed';
 
 const log = (...args) => {
   if (process.env.NODE_ENV !== 'test') console.log('[order e-mail]', ...args);

@@ -507,6 +507,3 @@ export const handleReorderTurn = async ({ session, user, norm, raw, lang, action
   if (detected.intent === 'order') return startOrder({ session, customer, lang, number: detected.number });
   return startItem({ session, customer, lang, detected, norm, raw });
 };
-
-// Cart lines of this customer (tests / handover summary): read only
-export const cartLineCount = async (customerId) => ((await Cart.findOne({ customer: customerId }).lean())?.items || []).length;

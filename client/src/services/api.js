@@ -133,12 +133,6 @@ export const getStylistOptions = async () => (await api.get('/stylist/options'))
 export const getStylistRecommendations = async (request) =>
   (await api.post('/stylist/recommendations', request, { timeout: 150000 })).data;
 
-// ---- AI Boutique Assistant (public) ----
-// Whether the AI is switched on; answers still work from the catalogue when it is not
-export const getAssistantStatus = async () => (await api.get('/assistant/status')).data;
-// { message, history, productId } -> { text, products, suggestions, source, notice? }
-export const askAssistant = async (request) => (await api.post('/assistant/chat', request, { timeout: 90000 })).data;
-
 // Support chat (the same "Ask Stitchly" panel): AI first, then the Stitchly team through Chatwoot.
 // The conversation is identified by a random token kept in this browser (X-Support-Session header).
 const supportHeaders = (sessionToken) => (sessionToken ? { 'X-Support-Session': sessionToken } : {});
@@ -281,11 +275,6 @@ export const deleteCategory = async (id) => {
 };
 
 // ---- Admin: products ----
-export const getProductMeta = async () => {
-  const { data } = await api.get('/admin/products/meta');
-  return data;
-};
-
 export const getProducts = async (params = {}) => {
   const { data } = await api.get('/admin/products', { params });
   return data; // { products, pagination }

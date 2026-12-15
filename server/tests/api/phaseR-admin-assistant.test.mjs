@@ -1,4 +1,4 @@
-// Phase R (Admin AI Assistant, Phase 1) — the read-only admin chat
+// Phase R (Admin AI Assistant, Phase 1) — the questions of the admin chat, which only read (changes: phaseS)
 //
 // Isolation: everything runs in a SEPARATE test database ("<your db>_adminchat_test") on the same MongoDB server, dropped
 // again at the end. A second copy of the API (port 5075) uses that database too, without a Gemini key, n8n or Chatwoot.
@@ -343,7 +343,7 @@ try {
   // … and the same through the whole assistant, with questions asking for changes
   for (const message of ['cancel order STL-261201-PRT01', 'is order ko cancel kar do', 'Ivory Lawn Kurta ka stock 50 kar do', 'delete product Beige Tote Bag', 'turn on automatic confirmation', 'Please approve all reviews']) {
     const a = await answerAdmin({ admin, message, now: NOW });
-    check(`"${message}" is declined`, a.calls.length === 0 && /only look things up|sirf maloomat/.test(a.text), a.text);
+    check(`"${message}" is declined`, a.calls.length === 0 && /not available in the assistant yet|abhi assistant mein available nahi|one change at a time/.test(a.text), a.text);
   }
   mongoose.connection.getClient().off('commandStarted', onCommand);
   eq('only read commands reached MongoDB', [...commands].filter((c) => !['find', 'aggregate', 'count', 'distinct', 'getMore'].includes(c)), []);
@@ -376,7 +376,7 @@ try {
     ['an object as tool name', { kind: 'lookup', calls: [{ tool: { name: 'list_orders' }, args: {} }] }],
   ]) {
     a = await answer('something unusual', data);
-    check(`${what} is rejected and nothing runs`, a.calls.length === 0 && a.blocks.length === 0 && /only look things up/.test(a.text), a.text);
+    check(`${what} is rejected and nothing runs`, a.calls.length === 0 && a.blocks.length === 0 && /not available in the assistant yet/.test(a.text), a.text);
   }
   a = await answer('something unusual', { kind: 'change_request', calls: [{ tool: 'orders_overview', args: {} }] });
   check('a change request runs no lookup', a.calls.length === 0 && /nothing was changed/.test(a.text));
@@ -387,7 +387,7 @@ try {
   }
   for (const [what, data] of [['null', null], ['a list', []], ['text', 'orders'], ['no calls', { kind: 'lookup' }], ['calls that are no list', { kind: 'lookup', calls: 'x' }], ['an unknown kind', { kind: 'root', calls: [] }], ['empty calls', { kind: 'lookup', calls: [null] }]]) {
     a = await answer('how many pending orders', data);
-    check(`an answer of ${what} never breaks the chat`, /Pending|only look things up/.test(a.text), a.text);
+    check(`an answer of ${what} never breaks the chat`, /Pending|not available in the assistant yet/.test(a.text), a.text);
   }
   check('not more than three lookups are run', (await planWithAi({ question: 'x', now: NOW }, { provider: ai({ kind: 'lookup', calls: Array(9).fill({ tool: 'orders_overview', args: {} }) }) })).calls.length === 3);
 
@@ -448,7 +448,7 @@ try {
     ['Show unresolved order verification alerts', ['open_alerts', {}]], ['Summarize recent business activity', ['business_summary', {}]], ['orders awaiting verification', ['verification_queue', {}]], ['inventory summary by category', ['inventory_summary', {}]],
     [`Why was ${'STL-261201-PRT01'} not confirmed?`, ['order_verification', { order: 'STL-261201-PRT01' }]], ['STL-261201-PRT01 ka status', ['order_details', { order: 'STL-261201-PRT01' }]],
     ['slow moving products', ['slow_products', {}]], ['pending reviews', ['reviews_overview', { status: 'pending' }]], ['automation settings', ['automation_status', {}]], ['how many chatwoot conversations are unresolved', ['support_status', {}]],
-    ['hello', 'help'], ['cancel this order', 'change_request'], ['order confirm kar do', 'change_request'], ['what is the capital of france', null],
+    ['hello', 'help'], ['cancel this order', 'change_request'], ['order confirm kar do', 'action'], ['what is the capital of france', null],
   ];
   for (const [q, want] of QUESTIONS) eq(`"${q}"`, first(q), want);
   eq('"show the first one" after a list of orders', first('show the first order', { listed: { order: 3 } }), ['order_details', { order: 'item:1' }]);

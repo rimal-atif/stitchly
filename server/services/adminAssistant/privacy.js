@@ -20,7 +20,7 @@ export const maskPersonal = (text = '') => String(text).replace(SECRET, '[remove
 /** An answer block with every text masked the same way (links and ids are left alone). */
 export const maskBlock = (block) => {
   const walk = (value, key) => {
-    if (key === 'link' || key === 'more' || key === 'ref') return value;
+    if (['link', 'more', 'ref', 'alertRef', 'confirmationId'].includes(key)) return value;
     if (typeof value === 'string') return maskPersonal(value);
     if (Array.isArray(value)) return value.map((v) => walk(v));
     return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v, k)])) : value;

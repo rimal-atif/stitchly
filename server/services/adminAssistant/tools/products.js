@@ -6,10 +6,9 @@ import { LOW_STOCK_THRESHOLD, withDescendants } from '../../catalogService.js';
 import { listReviews } from '../../reviewAdminService.js';
 import { REVIEWS_REQUIRE_APPROVAL } from '../../../config/reviews.js';
 import { isOnSale, sellingPrice } from '../../../utils/pricing.js';
-import { showDate } from '../../../utils/pakistanTime.js';
 import { findCategory, findProduct } from '../lookup.js';
 import { oneOf, whole, words } from '../args.js';
-import { figures, formatRs, list, pick, plural, productItem } from '../format.js';
+import { figures, formatRs, list, pick, plural, productItem, reviewItem } from '../format.js';
 
 const CATEGORY_ARG = words(60, 'category name');
 const PRODUCT_ARG = words(120, 'product name, or item:N from the previous answer');
@@ -231,14 +230,7 @@ const reviewsOverview = {
       text: `${pick(lang, `Reviews: ${approved} approved, `, `Reviews: ${approved} approved, `)}${moderation}${filtered ? pick(lang, ` ${plural(r.pagination.total, 'review')} for this question.`, ` Is sawal ke liye ${r.pagination.total} reviews.`) : ''}`,
       blocks: [
         figures('Reviews', [['Approved', approved], REVIEWS_REQUIRE_APPROVAL ? ['Waiting or hidden', hidden] : ['Hidden', hidden], ...(REVIEWS_REQUIRE_APPROVAL ? [] : [['Waiting for moderation', 0, 'approval first is off']])]),
-        // The reviewer's name is left out. The text is shown as a quotation and is never given to the AI.
-        ...(r.reviews.length ? [list('Latest reviews', r.reviews.map((x) => ({
-          title: x.product?.name || 'Deleted product',
-          detail: [x.comment ? `“${x.comment.slice(0, 160)}${x.comment.length > 160 ? '…' : ''}”` : '', showDate(x.createdAt)].filter(Boolean).join(' · '),
-          value: `${x.rating} / 5`,
-          badge: x.isApproved ? 'Approved' : 'Hidden',
-          tone: x.isApproved ? 'on' : 'off',
-        })), { more: { to: '/admin/reviews', search: {} } })] : []),
+        ...(r.reviews.length ? [list('Latest reviews', r.reviews.map(reviewItem), { more: { to: '/admin/reviews', search: {} } })] : []),
       ],
     };
   },

@@ -1,11 +1,12 @@
 import { ORDER_STATUSES } from '../../models/Order.js';
 import { dateKey } from '../../utils/pakistanTime.js';
 import { detectLanguage } from '../supportLanguage.js';
+import { actionInWords, itemNumberIn } from './actionWords.js';
 
 /*
  * Understanding everyday questions without AI, in English and Roman Urdu. Used when Gemini is not configured, busy, out
  * of its free quota or gives an unusable plan, so the usual questions keep working. Returns { kind, calls } like
- * planner.js, or null when the question is not recognised. It picks from the same read-only tools.
+ * planner.js, or null when the question is not recognised. It picks from the same lists of lookups and actions.
  */
 const ROMAN = /\b(aaj|kal|kitn[aeiy]|ktn[aeiy]|konsi|konsa|kaunsi?|kaunsa|kaun|kon|hain|hai|hein|mahin[ae]y?|haft[ae]y?|saal|dino?|bik[ai]|bike|bikri|kamai|gahak|khatam|dikha\w*|batao?|btao|naye|nay[ae]|purane|pichh?l[aeiy]|sab\s?se|abhi|kyun|kyu|mein|aur|ke|ka|ki|ko|nahi|nhi)\b/i;
 export const answerLanguage = (text, previous = 'en') => {
@@ -48,17 +49,16 @@ export const periodIn = (t, now = Date.now()) => {
   return {};
 };
 
-const CHANGE = 'cancel|delete|remove|update|change|edit|set|mark|confirm|approve|hide|refund|enable|disable|turn (?:on|off)|switch (?:on|off)|add|create|send|increase|reduce|ship|restock|reject|dismiss|resolve';
+const CHANGE = 'cancel|delete|remove|update|change|edit|set|mark|confirm|approve|hide|refund|enable|disable|turn (?:on|off)|switch (?:on|off)|add|create|send|increase|reduce|ship|restock|reject|dismiss|resolve|close|move|publish|unhide|verify|retry|activate|deactivate';
 const CHANGE_EN = new RegExp(`^(?:(?:please|pls|kindly)\\s+)?(?:(?:can|could|would|will) you\\s+)?(?:(?:please|pls)\\s+)?(?:${CHANGE})\\b`);
-const CHANGE_UR = new RegExp(`\\b(?:${CHANGE}|deliver(?:ed)?|shipped|pending|band|khatam|chalu|on|off|zyada|ziada|kam|\\d+)\\s+(?:kar|kr)\\s?(?:do|dein|den|dijiye|dena)\\b|\\b(?:${CHANGE}|band|khatam|chalu|\\d+)\\s+(?:krdo|kardo|krdein|kardein|karo|kro|krna|karna)\\b`);
+const CHANGE_UR = new RegExp(`\\b(?:${CHANGE}|deliver(?:ed)?|shipped|active|inactive|pending|band|khatam|chalu|on|off|zyada|ziada|kam|\\d+)\\s+(?:kar|kr)\\s?(?:do|dein|den|dijiye|dena)\\b|\\b(?:${CHANGE}|band|khatam|chalu|\\d+)\\s+(?:krdo|kardo|krdein|kardein|karo|kro|krna|karna)\\b`);
 
 const lookup = (tool, args = {}) => ({ kind: 'lookup', calls: [{ tool, args }] });
 const statusIn = (t) => ORDER_STATUSES.find((s) => new RegExp(`\\b${s === 'Cancelled' ? 'cancell?(?:ed)?' : s.toLowerCase()}\\b`).test(t));
 const quoted = (text) => /["“']([^"”']{2,80})["”']/.exec(text)?.[1]?.trim() || '';
-const ITEM_WORDS = [['first', 'pehl[aeiy]'], ['second', 'd(?:oo|u)sr[aeiy]'], ['third', 't(?:ee|i)sr[aeiy]'], ['fourth', 'chauth[aeiy]'], ['fifth', 'panchw[aeiy]']];
 const itemIn = (t) => {
-  const n = ITEM_WORDS.findIndex(([en, ur]) => new RegExp(`\\b(?:${en}|${ur})\\b`).test(t));
-  if (n >= 0) return `item:${n + 1}`;
+  const n = itemNumberIn(t);
+  if (n) return `item:${n}`;
   return /\b(?:that|this|same|is|us|usi|isi)\s+(?:one|order|customer|product|wal[aeiy]|gahak)\b/.test(t) ? 'item:1' : '';
 };
 
@@ -71,6 +71,8 @@ export const planWithKeywords = (message, { now = Date.now(), listed = {} } = {}
   const name = quoted(text);
   const number = /\b(?=[a-z0-9-]*\d)[a-z]{2,5}-[a-z0-9-]{3,24}\b/i.exec(text)?.[0];
 
+  const action = actionInWords(text, { itemIn });
+  if (action) return { kind: 'action', calls: [], action };
   if (CHANGE_EN.test(t) || CHANGE_UR.test(t)) return { kind: 'change_request', calls: [] };
   if (has(/^(?:hi|hello|hey|salam|salaam|assalam\w*(?: o? ?alaikum)?|aoa)\b.{0,12}$/) || has(/\b(?:what can you do|help|madad|kya kar sakt[ei])\b/)) return { kind: 'help', calls: [] };
 

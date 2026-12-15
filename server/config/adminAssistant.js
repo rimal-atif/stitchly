@@ -1,5 +1,6 @@
 /*
- * Admin AI Assistant (Admin → Assistant). It only reads data; see services/adminAssistant/registry.js.
+ * Admin AI Assistant (Admin → Assistant). Questions only read data (services/adminAssistant/registry.js); a requested change
+ * is prepared and then carried out only when the admin confirms it (services/adminAssistant/confirmations.js).
  * The limits below are read when needed, so a restarted server and the tests always see the current .env.
  */
 const int = (value, fallback, min = 1, max = 1e6) => {
@@ -20,6 +21,8 @@ export const ADMIN_CHAT_LIMITS = {
 export const adminAssistantSettings = () => ({
   rateLimit: int(process.env.ADMIN_ASSISTANT_RATE_LIMIT, 40), // questions per admin per window
   rateWindowMs: int(process.env.ADMIN_ASSISTANT_RATE_WINDOW_MINUTES, 10, 1, 1440) * 60 * 1000,
+  actionRateLimit: int(process.env.ADMIN_ASSISTANT_ACTION_RATE_LIMIT, 60), // presses of Confirm, Cancel and New preview per admin per window
+  confirmationMs: 5 * 60 * 1000, // how long a prepared change can be confirmed
   retentionDays: int(process.env.ADMIN_ASSISTANT_RETENTION_DAYS, 90, 1, 365), // a conversation is removed this long after its last message
 });
 

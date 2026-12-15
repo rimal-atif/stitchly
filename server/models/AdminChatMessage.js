@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
  * keys or passwords someone pasted are removed (services/adminAssistant/privacy.js).
  *   calls   the read-only lookups behind an answer (name + checked arguments), so a follow-up can be understood
  *   blocks  the cards shown with the answer; the figures are those of the moment it was given
+ *           (an "action" card names its confirmation; its state is read fresh, see AdminActionConfirmation)
  *   refs    the records in the cards, so "the first one" can be found again
  */
 const adminChatMessageSchema = new mongoose.Schema(
@@ -17,9 +18,10 @@ const adminChatMessageSchema = new mongoose.Schema(
     calls: { type: [mongoose.Schema.Types.Mixed], default: undefined },
     blocks: { type: [mongoose.Schema.Types.Mixed], default: undefined },
     refs: {
-      type: [new mongoose.Schema({ type: { type: String, enum: ['order', 'product', 'customer'], required: true }, id: { type: String, required: true } }, { _id: false })],
+      type: [new mongoose.Schema({ type: { type: String, enum: ['order', 'product', 'customer', 'review', 'alert'], required: true }, id: { type: String, required: true } }, { _id: false })],
       default: undefined,
     },
+    draft: { type: mongoose.Schema.Types.Mixed, default: undefined }, // a requested change that still needs a detail: { tool, args, missing }
     notice: { type: String, default: '' }, // ai_unavailable: understood without Gemini
     expiresAt: { type: Date, required: true },
   },

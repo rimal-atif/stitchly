@@ -863,3 +863,29 @@
     max-width: none;
   }
 }
+
+/* Small laptops: a logged-in customer's menu is long, so it is set tighter and the two icons lose their words */
+@media (min-width: 1101px) and (max-width: 1320px) {
+  .store-nav__inner {
+    gap: 1.25rem;
+  }
+
+  .store-nav__links,
+  .store-nav__account {
+    gap: 1rem;
+  }
+
+  .store-nav__icon {
+    position: relative;
+  }
+
+  .store-nav__icon-label {
+    display: none;
+  }
+
+  .store-nav__icon-count {
+    position: absolute;
+    top: -2px;
+    right: -10px;
+  }
+}

@@ -305,7 +305,7 @@ function BoutiqueAssistant() {
   const sessionQuery = useQuery({
     queryKey: ['support-session', storageKey, sessionToken],
     enabled: Boolean(sessionToken),
-    queryFn: () => getSupportSession({ sessionToken }),
+    queryFn: () => getSupportSession({ sessionToken, seen: open && pageVisible }),
     retry: (count, error) => !isSessionError(error) && count < 1,
     staleTime: 2000,
     // While a person is involved, check for replies: often when the chat is open, rarely when it is closed

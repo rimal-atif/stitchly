@@ -136,12 +136,20 @@ export const getStylistRecommendations = async (request) =>
 // Support chat (the same "Ask Stitchly" panel): AI first, then the Stitchly team through Chatwoot.
 // The conversation is identified by a random token kept in this browser (X-Support-Session header).
 const supportHeaders = (sessionToken) => (sessionToken ? { 'X-Support-Session': sessionToken } : {});
-export const getSupportSession = async ({ sessionToken, after = 0 }) =>
-  (await api.get('/support/session', { params: after ? { after } : {}, headers: supportHeaders(sessionToken), timeout: 15000 })).data;
+export const getSupportSession = async ({ sessionToken, after = 0, seen = false }) =>
+  (await api.get('/support/session', { params: { ...(after ? { after } : {}), ...(seen ? { seen: 1 } : {}) }, headers: supportHeaders(sessionToken), timeout: 15000 })).data;
 export const sendSupportMessage = async ({ sessionToken, ...body }) =>
   (await api.post('/support/messages', body, { headers: supportHeaders(sessionToken), timeout: 90000 })).data;
 export const requestSupportHandover = async ({ sessionToken, ...body }) =>
   (await api.post('/support/handover', body, { headers: supportHeaders(sessionToken), timeout: 45000 })).data;
+// Contact Us: the visitor's own Chatwoot token (services/supportChat.js) goes along, so a form message joins the
+// conversation they already have. sendContactForm resolves only after the message has reached the support inbox.
+const chatHeaders = (chatToken) => (chatToken ? { 'X-Chat-Token': chatToken } : {});
+export const sendContactForm = async (form, chatToken) =>
+  (await api.post('/support/contact', form, { headers: chatHeaders(chatToken), timeout: 60000 })).data;
+export const getSupportInbox = async (chatToken) =>
+  (await api.get('/support/inbox', { headers: chatHeaders(chatToken), timeout: 15000 })).data; // { conversation, unread }
+export const getChatIdentity = async () => (await api.get('/support/chat-identity', { timeout: 15000 })).data.identity;
 
 // ---- Wishlist (customers only) ----
 export const getWishlist = async () => {

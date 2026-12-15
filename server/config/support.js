@@ -1,6 +1,6 @@
 /*
  * AI customer support + Chatwoot human handover — settings.
- * Secrets (CHATWOOT_BOT_TOKEN, CHATWOOT_WEBHOOK_SECRET) are read only on the server and never sent to the
+ * Secrets (CHATWOOT_BOT_TOKEN, CHATWOOT_WEBHOOK_SECRET, CHATWOOT_HMAC_TOKEN) are read only on the server and never sent to the
  * browser or logged. CHATWOOT_WEBSITE_TOKEN identifies the website inbox and is public by design.
  */
 
@@ -46,6 +46,7 @@ export const supportSettings = () => {
       websiteToken: str(process.env.CHATWOOT_WEBSITE_TOKEN),
       botToken: str(process.env.CHATWOOT_BOT_TOKEN),
       webhookSecret: str(process.env.CHATWOOT_WEBHOOK_SECRET),
+      hmacToken: str(process.env.CHATWOOT_HMAC_TOKEN), // the website inbox's identity-validation key
       teamId: int(process.env.CHATWOOT_TEAM_ID, 0) || null,
       assigneeId: int(process.env.CHATWOOT_ASSIGNEE_ID, 0) || null,
       timeoutMs: int(process.env.CHATWOOT_TIMEOUT_MS, 10000),
@@ -56,6 +57,8 @@ export const supportSettings = () => {
     messageRateWindowMs: int(process.env.SUPPORT_MESSAGE_RATE_WINDOW_MINUTES, 10) * 60 * 1000,
     handoverRateLimit: int(process.env.SUPPORT_HANDOVER_RATE_LIMIT, 5),
     handoverRateWindowMs: int(process.env.SUPPORT_HANDOVER_RATE_WINDOW_MINUTES, 60) * 60 * 1000,
+    contactRateLimit: int(process.env.SUPPORT_CONTACT_RATE_LIMIT, 5), // Contact Us form, per visitor per hour
+    inboxRateLimit: int(process.env.SUPPORT_INBOX_RATE_LIMIT, 200), // "any new replies?" checks, per visitor per 10 minutes
     retryIntervalMs: int(process.env.SUPPORT_RETRY_INTERVAL_SECONDS, 60) * 1000,
     // Orders placed through the chat, per customer per window (the website checkout is not limited by this)
     orderRateLimit: int(process.env.SUPPORT_ORDER_RATE_LIMIT, 5),

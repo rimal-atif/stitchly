@@ -5,6 +5,7 @@ import NavLink from './NavLink.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useWishlist } from '../context/WishlistContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
+import useSupportInbox from '../hooks/useSupportInbox.js';
 
 const links = [
   { to: '/', label: 'Home', end: true },
@@ -13,12 +14,14 @@ const links = [
   { to: '/shop', search: { new: 'true' }, label: 'New Arrivals' },
   { to: '/stylist', label: 'AI Stylist' },
   { to: '/about', label: 'About' },
+  { to: '/contact', label: 'Contact Us' },
 ];
 
 function Navbar() {
   const { user, isCustomer, isAdmin, signOut } = useAuth();
   const { count: wishCount } = useWishlist();
   const { count: bagCount } = useCart();
+  const { unread: newReplies } = useSupportInbox();
   const location = useLocation();
 
   // The mobile menu remembers the page it was opened on, so it is closed again on any other page
@@ -89,13 +92,14 @@ function Navbar() {
 
         <button
           className="store-nav__toggle"
-          aria-label={open ? 'Close menu' : 'Open menu'}
+          aria-label={`${open ? 'Close menu' : 'Open menu'}${newReplies ? ' (new reply from our team)' : ''}`}
           aria-expanded={open}
           onClick={toggleMenu}
         >
           <span />
           <span />
           <span />
+          {newReplies > 0 && !open && <i className="store-nav__toggle-dot" aria-hidden="true" />}
         </button>
 
         <div className={`store-nav__panel ${open ? 'is-open' : ''}`}>
@@ -113,6 +117,11 @@ function Navbar() {
                   }
                 >
                   {l.label}
+                  {l.to === '/contact' && newReplies > 0 && (
+                    <span className="store-nav__count store-nav__replies" aria-label={`${newReplies} new ${newReplies === 1 ? 'reply' : 'replies'}`}>
+                      {newReplies}
+                    </span>
+                  )}
                 </NavLink>
               );
             })}

@@ -8,7 +8,7 @@
   allow-list (no paid fallback), timeouts, key-scrubbed logging. Shared by the Stylist, Assistant, descriptions.
 - **Orders** (`models/Order.js`): `orderNumber` (`STL-YYMMDD-XXXXX`), `customer`, `orderStatus`, `statusHistory`,
   `shipping { courier, trackingNumber }`, `deliveredAt`, `cancelledAt`. JWT auth (`protect` / `optionalAuth`).
-- **Chatwoot v4.20.3**: account 1, website inbox 1 (the storefront bubble), team "stitchly support", label
+- **Chatwoot v4.20.3**: account 1, website inbox 1 (the Contact Us chat and form), team "stitchly support", label
   `ai-handover`. Findings that shape the design:
   - The Application API cannot post *customer* (incoming) messages into a website inbox, only into API inboxes.
     The website inbox's own **widget API** (`/api/v1/widget/*`, website token + per-contact `X-Auth-Token`) can.
@@ -22,8 +22,8 @@
   and by email through Brevo SMTP), so no n8n workflow or event type is added and the email system is untouched.
 
 ## Design
-One assistant, one panel: the existing "Ask Stitchly" panel becomes the support chat. The Chatwoot bubble stays
-as it is (direct human chat); no new floating widget.
+One assistant, one panel: the existing "Ask Stitchly" panel becomes the support chat. It is the only
+floating chat: direct human chat is on the Contact Us page (since 2026-12-15; before that, a Chatwoot bubble).
 
 ```
 browser ──/api/support/*──► Express ──► assistantService (products, Gemini)      [ai_active]

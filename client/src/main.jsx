@@ -15,6 +15,7 @@ import './styles/admin-manage.css';
 import './styles/admin-automation.css';
 import './styles/stylist.css';
 import './styles/assistant.css';
+import './styles/contact.css';
 import './styles/motion.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(

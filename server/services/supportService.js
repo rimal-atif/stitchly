@@ -182,10 +182,29 @@ export const sessionView = async (session, after = 0) => {
   };
 };
 
-export const getSessionForBrowser = async ({ token, user, after }) => {
+// The customer has the chat open: let Chatwoot know they have read the agent's replies, otherwise it e-mails them too
+const markRepliesSeen = async (sessionId) => {
+  const last = await SupportMessage.findOne({ session: sessionId, role: 'agent' }).sort({ seq: -1 }).select('seq').lean();
+  if (!last) return;
+  const before = await SupportSession.findOneAndUpdate(
+    { _id: sessionId, 'chatwoot.seenSeq': { $not: { $gte: last.seq } } },
+    { $set: { 'chatwoot.seenSeq': last.seq } },
+    { returnDocument: 'before' },
+  ).select('+chatwoot.contactToken').lean();
+  if (!before?.chatwoot?.contactToken) return;
+  try {
+    await chatwoot.markConversationSeen(before.chatwoot.contactToken);
+  } catch (err) {
+    await SupportSession.updateOne({ _id: sessionId, 'chatwoot.seenSeq': last.seq }, { $set: { 'chatwoot.seenSeq': before.chatwoot.seenSeq || 0 } });
+    log(`read receipt not sent: ${err?.message || err}`);
+  }
+};
+
+export const getSessionForBrowser = async ({ token, user, after, seen }) => {
   const session = await findSession(token, user);
   if (!session) return { state: 'ai_active', handoverAvailable: isHandoverConfigured(), messages: [] };
   const n = Number.parseInt(after, 10);
+  if (seen && session.state === 'human_active') markRepliesSeen(session._id).catch((err) => log(`read receipt failed: ${err?.message || err}`));
   return sessionView(session, Number.isFinite(n) && n > 0 ? n : 0);
 };
 

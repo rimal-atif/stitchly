@@ -29,6 +29,7 @@ const supportSessionSchema = new mongoose.Schema(
     chatwoot: {
       contactToken: { type: String, default: '', select: false },
       conversationId: { type: Number, default: null },
+      seenSeq: { type: Number, default: 0 }, // newest agent reply Chatwoot knows the customer has read (then it sends no e-mail)
       setupDone: { type: Boolean, default: false }, // transcript note, team/agent assignment and labels applied
     },
     handover: {

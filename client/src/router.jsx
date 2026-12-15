@@ -11,6 +11,7 @@ import Shop from './pages/Shop.jsx';
 import Categories from './pages/Categories.jsx';
 import ProductDetails from './pages/ProductDetails.jsx';
 import About from './pages/About.jsx';
+import Contact from './pages/Contact.jsx';
 import Stylist from './pages/Stylist.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
@@ -84,6 +85,7 @@ const routeTree = rootRoute.addChildren([
     page('/categories', Categories),
     page('/products/$id', ProductDetails),
     page('/about', About),
+    page('/contact', Contact), // human support: Chatwoot chat + contact form
     page('/stylist', Stylist), // AI Outfit Stylist (guests + customers)
     page('/login', Login),
     page('/register', Register),

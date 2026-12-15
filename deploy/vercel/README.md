@@ -53,7 +53,7 @@ vercel whoami                 # must be the Stitchly Vercel account
 vercel deploy --prod --yes    # builds on Vercel with the Production variables above
 ```
 
-Then check the live site (home, shop, product page refresh, a 404 path, the chat widget) and the browser console.
+Then check the live site (home, shop, product page refresh, a 404 path, the Contact Us chat) and the browser console.
 To roll back: `vercel rollback` (or promote the previous deployment in the Vercel dashboard).
 
 ## Vercel is the only storefront (since 2026-12-15)

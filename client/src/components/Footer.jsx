@@ -131,6 +131,9 @@ function Footer() {
               ))}
             </ul>
             <h4 className="store-footer__spaced">Contact</h4>
+            <p>
+              <Link to="/contact" className="store-footer__support">Contact us · chat with our support team</Link>
+            </p>
             <ul className="store-footer__contact">
               <li>
                 <FooterIcon name="whatsapp" size={16} />

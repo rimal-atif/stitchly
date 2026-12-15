@@ -1878,7 +1878,8 @@ a.pill:hover {
   }
 
   .store-nav__panel.is-open {
-    max-height: 560px;
+    max-height: calc(100vh - 76px);
+    overflow-y: auto;
     padding: 0.5rem 1.5rem 1.25rem;
   }
 

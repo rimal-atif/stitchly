@@ -3,6 +3,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { TOKEN_KEY, getCurrentUser, loginRequest, registerRequest, updateProfileRequest } from '../services/api.js';
 import { clearSessionData } from '../config/queryClient.js';
+import { resetSupportChat } from '../services/supportChat.js';
+import { EMPTY_INBOX, SUPPORT_INBOX_KEY } from '../hooks/useSupportInbox.js';
 
 const AuthContext = createContext(null);
 
@@ -32,11 +34,17 @@ export function AuthProvider({ children }) {
 
   // Ends the session in this tab. Safe to call more than once (e.g. by the 401 interceptor and the
   // session check at the same time): it only removes the saved token and this person's cached data.
+  const endSupportChat = useCallback(() => {
+    resetSupportChat();
+    queryClient.setQueryData(SUPPORT_INBOX_KEY, EMPTY_INBOX);
+  }, [queryClient]);
+
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     clearSessionData();
+    endSupportChat();
     setToken(null);
-  }, []);
+  }, [endSupportChat]);
 
   // "Who am I?" — asked once per saved login (TanStack Query). Temporary failures are retried a few
   // times with growing pauses; after that, every 15 s while it still fails, when the connection
@@ -120,11 +128,12 @@ export function AuthProvider({ children }) {
       const newToken = localStorage.getItem(TOKEN_KEY);
       if (newToken === tokenRef.current) return;
       clearSessionData(); // the old account's data goes first; the new login is then checked fresh
+      if (tokenRef.current) endSupportChat();
       setToken(newToken);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [endSupportChat]);
 
   /**
    * Log in with email + password.

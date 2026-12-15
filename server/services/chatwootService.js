@@ -108,6 +108,26 @@ export const sendCustomerMessage = async (contactToken, content, echoId) => {
   return { id: Number(data?.id) || null, conversationId: Number(data?.conversation_id) || null };
 };
 
+/** Details of the contact this token belongs to (name and e-mail only; blank values are ignored by Chatwoot). */
+export const updateContact = (contactToken, { name, email }) =>
+  call(widgetPath('contact'), { method: 'PATCH', headers: { 'X-Auth-Token': contactToken }, body: { name, email } });
+
+/** The visitor's latest conversation: its recent messages and when the visitor last read it (seconds). */
+export const getConversation = async (contactToken) => {
+  const data = await call(widgetPath('messages'), { headers: { 'X-Auth-Token': contactToken } });
+  return { messages: Array.isArray(data?.payload) ? data.payload : [], lastSeenAt: Number(data?.meta?.contact_last_seen_at) || 0 };
+};
+
+/** Tells Chatwoot that the customer has read the conversation, so it does not e-mail them the same reply. */
+export const markConversationSeen = (contactToken) =>
+  call(widgetPath('conversations/update_last_seen'), { method: 'POST', headers: { 'X-Auth-Token': contactToken } });
+
+/** Proof for Chatwoot that Stitchly knows this customer ("identity validation"). Empty when not configured. */
+export const signIdentity = (identifier) => {
+  const { hmacToken } = supportSettings().chatwoot;
+  return hmacToken ? crypto.createHmac('sha256', hmacToken).update(identifier).digest('hex') : '';
+};
+
 /** Private note for the agents (never shown to the customer). */
 export const addPrivateNote = (conversationId, content) =>
   call(accountPath(`conversations/${conversationId}/messages`), {

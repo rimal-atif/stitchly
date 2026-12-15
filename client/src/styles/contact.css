@@ -1,0 +1,137 @@
+/* ===== Contact Us (human support: Chatwoot chat + contact form) ===== */
+.contact-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  border: 1px solid var(--line);
+}
+
+.contact-chat,
+.contact-form {
+  padding: clamp(1.75rem, 4vw, 3.25rem);
+}
+
+.contact-chat h2,
+.contact-form h2 {
+  margin: 0.9rem 0 1rem;
+  font-size: clamp(1.8rem, 3.2vw, 2.6rem);
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+}
+
+.contact-chat {
+  background: var(--chocolate);
+  color: var(--paper);
+}
+
+.contact-chat h2 {
+  color: var(--paper);
+}
+
+.contact-chat .eyebrow {
+  color: var(--accent-light);
+}
+
+.contact-chat ul {
+  margin: 1.5rem 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.contact-chat li {
+  padding: 0.75rem 0;
+  border-top: 1px solid rgba(248, 244, 238, 0.18);
+  font-size: 0.92rem;
+}
+
+.contact-chat__status {
+  margin: 1rem 0 0;
+  color: var(--accent-light);
+}
+
+.contact-chat__unread {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--accent);
+  background: rgba(248, 244, 238, 0.1);
+  font-weight: 600;
+}
+
+.contact-form__extra {
+  position: absolute;
+  left: -9999px;
+}
+
+/* New replies from our team: a count on the "Contact Us" menu link, a dot on the phone menu button */
+.store-nav__replies {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 0.4rem;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--white);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.store-nav__toggle {
+  position: relative;
+}
+
+.store-nav__toggle-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-text);
+}
+
+.contact-form {
+  background: var(--white);
+}
+
+.contact-form > p:not(.eyebrow) {
+  margin-bottom: 1.5rem;
+  color: var(--muted);
+}
+
+.contact-ai {
+  margin-top: 1.5rem;
+  padding: 1.5rem clamp(1.75rem, 4vw, 3.25rem);
+  background: var(--beige-panel);
+}
+
+.contact-ai h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.2rem;
+  letter-spacing: -0.02em;
+}
+
+.contact-ai p {
+  max-width: 720px;
+  margin: 0;
+}
+
+.store-footer__support {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 860px) {
+  .contact-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The AI assistant is the only floating chat. Chatwoot's own launcher is switched off in supportChat.js, and
+   its window (including "new message" previews) belongs to the Contact Us page only. */
+.woot--bubble-holder,
+html:not(.support-chat-page) .woot-widget-holder {
+  display: none !important;
+}

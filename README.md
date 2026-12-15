@@ -180,7 +180,7 @@ All routes are defined in code in `client/src/router.jsx` (no file-based routing
 ```
 root (RootLayout: providers)            not found → storefront "Page not found" (also for unknown /admin/… URLs)
 ├── storefront layout (MainLayout)
-│   ├── /  /shop  /categories  /products/$id  /about  /login  /register
+│   ├── /  /shop  /categories  /products/$id  /about  /contact  /login  /register
 │   └── customer guard (CustomerRoute)
 │       └── /account  /wishlist  /cart  /checkout  /order-success/$orderId  /my-orders  /my-orders/$orderId
 ├── /admin/login
@@ -284,6 +284,7 @@ Prices range from Rs 2,250 to Rs 285,000, with realistic fabrics (lawn, chiffon,
 | `/categories` | All active categories with subcategories | Everyone |
 | `/products/:id` | Full product page, reviews, related products | Everyone |
 | `/about` | About Stitchly | Everyone |
+| `/contact` | Human support: live chat with the team (Chatwoot) and a contact form | Everyone |
 | `/login`, `/register` | Customer login / registration | Guests |
 | `/account` | Customer profile | **Customers only** |
 | `/wishlist` | Saved products (heart icon in the header) | **Customers only** (guests are sent to login and returned) |

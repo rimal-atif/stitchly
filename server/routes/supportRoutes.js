@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { optionalAuth } from '../middleware/authMiddleware.js';
-import { chatwootWebhook, getSession, postHandover, postMessage } from '../controllers/supportController.js';
+import { optionalAuth, protect } from '../middleware/authMiddleware.js';
+import { chatwootWebhook, getChatIdentity, getInbox, getSession, postContact, postHandover, postMessage } from '../controllers/supportController.js';
 
 // Website support chat — mounted at /api/support (guests + customers; see supportController.js)
 const router = Router();
@@ -8,6 +8,9 @@ const router = Router();
 router.get('/session', optionalAuth, getSession);
 router.post('/messages', optionalAuth, postMessage);
 router.post('/handover', optionalAuth, postHandover);
+router.post('/contact', optionalAuth, postContact); // Contact Us form → Chatwoot inbox
+router.get('/inbox', getInbox); // Contact Us chat: conversation? unread replies?
+router.get('/chat-identity', protect, getChatIdentity); // signed identity for the Contact Us chat
 router.post('/chatwoot/webhook', chatwootWebhook); // Chatwoot → Stitchly, HMAC-signed
 
 export default router;

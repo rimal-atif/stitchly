@@ -13,7 +13,7 @@ set -euo pipefail
 cd /opt/stitchly
 umask 077
 set -a; . ./.env; set +a
-: "${SITE_ADDRESS:?}"
+: "${SITE_ADDRESS:?}" "${STOREFRONT_URL:?}"
 
 RUBY=$(mktemp)
 trap 'rm -f "$RUBY"' EXIT
@@ -24,10 +24,12 @@ bot = AgentBot.find_or_create_by!(account_id: inbox.account_id, name: "Stitchly 
   b.description = "Stitchly website AI assistant. Hands conversations over to the team; never replies in Chatwoot."
 end
 url = "https://#{ENV.fetch("SITE")}/api/support/chatwoot/webhook"
-wh = Webhook.find_or_initialize_by(account_id: inbox.account_id, url: url)
-wh.assign_attributes(inbox_id: nil, webhook_type: :account_type, name: "Stitchly website support (AI handover)",
+# Found by name, so a new API host name updates the same webhook (same id and signing secret), never a second one
+wh = Webhook.find_or_initialize_by(account_id: inbox.account_id, name: "Stitchly website support (AI handover)")
+wh.assign_attributes(inbox_id: nil, url: url, webhook_type: :account_type,
                      subscriptions: %w[message_created conversation_status_changed])
 wh.save!
+inbox.channel.update!(website_url: ENV.fetch("STOREFRONT")) if inbox.channel.website_url != ENV.fetch("STOREFRONT")
 team = inbox.account.teams.find_by(id: 1)
 label = inbox.account.labels.find_by(title: "ai-handover")
 puts "SETUP bot=#{bot.id} webhook=#{wh.id} type=#{wh.webhook_type} events=#{wh.subscriptions.join(",")} team=#{team&.name.inspect} label=#{label.present?} bot_inboxes=#{bot.inboxes.count} webhooks_enabled=#{inbox.account.api_and_webhooks_enabled?}"
@@ -36,7 +38,7 @@ puts "CHATWOOT_WEBHOOK_SECRET=#{wh.secret}"
 puts "CHATWOOT_WEBSITE_TOKEN=#{inbox.channel.website_token}"
 RB
 
-OUT=$(docker compose exec -T -e SITE="$SITE_ADDRESS" chatwoot-web sh -c 'f=$(mktemp); cat > "$f"; bundle exec rails runner "$f"; rc=$?; rm -f "$f"; exit $rc' < "$RUBY" 2>/dev/null | grep -E '^(SETUP|CHATWOOT_[A-Z_]+=)')
+OUT=$(docker compose exec -T -e SITE="$SITE_ADDRESS" -e STOREFRONT="$STOREFRONT_URL" chatwoot-web sh -c 'f=$(mktemp); cat > "$f"; bundle exec rails runner "$f"; rc=$?; rm -f "$f"; exit $rc' < "$RUBY" 2>/dev/null | grep -E '^(SETUP|CHATWOOT_[A-Z_]+=)')
 echo "$OUT" | grep '^SETUP' || { echo "Chatwoot setup failed"; exit 1; }
 for k in CHATWOOT_BOT_TOKEN CHATWOOT_WEBHOOK_SECRET CHATWOOT_WEBSITE_TOKEN; do
   v=$(echo "$OUT" | sed -n "s/^$k=//p")

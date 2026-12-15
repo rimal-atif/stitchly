@@ -1,7 +1,8 @@
 // Phase M — the storefront is hosted on Vercel only, the API on the Azure host.
 // Every page link put into an automation event (the only source of links in the n8n e-mails) must use CLIENT_URL,
 // and CORS must allow exactly CLIENT_URL + CORS_EXTRA_ORIGINS. Nothing is written to any database.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -10,7 +11,9 @@ const require = createRequire(SERVER + 'package.json');
 require('dotenv').config({ path: SERVER + '.env', quiet: true });
 const mongoose = require('mongoose');
 const SHOP = 'https://stitchly-lyart.vercel.app';
-const API_HOST = 'https://stitchly.southindia.cloudapp.azure.com';
+const API_HOST = 'https://stitchly-api.southindia.cloudapp.azure.com';
+const EXTRA = 'https://extra.example';
+const RETIRED_HOST = 'stitchly.southindia' + '.cloudapp.azure.com'; // retired 2026-12-15, must not come back
 process.env.CLIENT_URL = SHOP;
 
 let pass = 0, fail = 0;
@@ -47,6 +50,13 @@ const idBefore = events.welcome.id;
 process.env.CLIENT_URL = API_HOST;
 check('event ids do not depend on the storefront address (no event is sent again after the move)', ev.customerRegisteredEvent(cust).id === idBefore && ev.orderCreatedEvent(order, cust).id === events['order received'].id);
 
+// ---------------------------------------------------------------- the retired host name stays out of code and config
+const ROOT = SERVER + '../';
+const using = execFileSync('git', ['ls-files', 'client', 'server', 'deploy'], { cwd: ROOT, encoding: 'utf8' }).split('\n')
+  .filter((f) => f && !f.endsWith('.md') && /\.(jsx?|mjs|json|ya?ml|sh|ps1|html|css|example)$|Caddyfile/.test(f))
+  .filter((f) => fs.existsSync(ROOT + f) && fs.readFileSync(ROOT + f, 'utf8').includes(RETIRED_HOST));
+check('no code, config or script uses the retired Azure host name', using.length === 0, using.join(', '));
+
 // ---------------------------------------------------------------- CORS
 const PORT = 5077;
 const origins = async (extra) => {
@@ -58,17 +68,17 @@ const origins = async (extra) => {
     for (let i = 0; i < 200 && !up && child.exitCode === null; i++) { await new Promise((r) => setTimeout(r, 150)); up = await fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.ok, () => false); }
     if (!up) throw new Error(`test API did not start (exit ${child.exitCode}):\n${log}`);
     const out = {};
-    for (const o of [SHOP, API_HOST, 'https://evil.example', 'https://stitchly-lyart.vercel.app.evil.example']) {
+    for (const o of [SHOP, API_HOST, EXTRA, `https://${RETIRED_HOST}`, 'https://evil.example', 'https://stitchly-lyart.vercel.app.evil.example']) {
       const r = await fetch(`http://127.0.0.1:${PORT}/api/auth/me`, { method: 'OPTIONS', headers: { Origin: o, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' } });
       out[o] = r.headers.get('access-control-allow-origin');
     }
     return out;
   } finally { const done = new Promise((r) => child.once('exit', r)); child.kill(); await done; }
 };
-const w = await origins(API_HOST);
-check('watch period: Vercel and the old Azure origin allowed, others refused', w[SHOP] === SHOP && w[API_HOST] === API_HOST && !w['https://evil.example'] && !w['https://stitchly-lyart.vercel.app.evil.example'], JSON.stringify(w));
+const w = await origins(EXTRA);
+check('an extra origin is allowed only when listed exactly', w[SHOP] === SHOP && w[EXTRA] === EXTRA && !w['https://evil.example'] && !w['https://stitchly-lyart.vercel.app.evil.example'], JSON.stringify(w));
 const a = await origins('');
-check('after cleanup: only Vercel allowed', a[SHOP] === SHOP && !a[API_HOST] && !a['https://evil.example'], JSON.stringify(a));
+check('production setting: only Vercel allowed', a[SHOP] === SHOP && !a[API_HOST] && !a[EXTRA] && !a[`https://${RETIRED_HOST}`] && !a['https://evil.example'], JSON.stringify(a));
 
 console.log(`\nPhase M storefront URL: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

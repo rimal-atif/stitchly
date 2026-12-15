@@ -1,5 +1,5 @@
 # Chatwoot on https://{$SITE_ADDRESS}:8443 — separate Caddy instance sharing the certificate storage (caddy_data)
-# with the website's Caddy. Port 80/443 stay with the main Caddy, which also answers ACME challenges for renewals.
+# with the API's Caddy. Port 80/443 stay with the main Caddy, which also answers ACME challenges for renewals.
 {
 	admin off
 	auto_https disable_redirects

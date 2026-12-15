@@ -21,7 +21,6 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./web:/srv/web:ro
       - caddy_data:/data # TLS certificates (Let's Encrypt)
       - caddy_config:/config
     depends_on:

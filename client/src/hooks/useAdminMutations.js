@@ -16,6 +16,7 @@ import {
   updateOrderStatusRequest,
   updateProduct,
   updateProductStock,
+  askAssistant,
   closeOrderExceptionRequest,
   rerunOrderVerificationRequest,
   updateAutomationSettingsRequest,
@@ -320,3 +321,17 @@ export function useVerifyPendingMutation() {
     onSettled: () => invalidateAdmin(['automation', 'orders', 'order', 'order-stats']),
   });
 }
+
+// ---------- Admin Assistant ----------
+/**
+ * One question to the read-only assistant: { message, sessionId? } → { session, messages: [question, answer] }.
+ * The two messages are added to the cached conversation, whichever one is on screen by then.
+ */
+export const useAskAssistantMutation = () =>
+  useSingleMutation({
+    mutationFn: askAssistant,
+    onSuccess: ({ session, messages }) => {
+      queryClient.setQueryData(['admin', 'assistant', 'session', session.id], (old) => ({ session, messages: [...(old?.messages || []), ...messages] }));
+      queryClient.setQueryData(['admin', 'assistant', 'sessions'], (old) => [session, ...(old || []).filter((s) => s.id !== session.id)]);
+    },
+  });

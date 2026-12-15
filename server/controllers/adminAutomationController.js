@@ -4,7 +4,7 @@ import OrderAlert, { ALERT_PRIORITIES } from '../models/OrderAlert.js';
 import AuditLog from '../models/AuditLog.js';
 import ApiError from '../utils/ApiError.js';
 import { getAutomationSettings, updateAutomationSettings } from '../services/automationSettingsService.js';
-import { assertPendingForRerun, toVerificationView, verifyBacklog, verifyOrder } from '../services/orderVerificationService.js';
+import { assertPendingForRerun, getVerificationReport, toVerificationView, verificationQueueCounts, verifyBacklog, verifyOrder } from '../services/orderVerificationService.js';
 import { closeAlert, explainAlert, listAlerts, refreshAllAlerts } from '../services/orderRiskService.js';
 import { getInventoryInsights, VIEWS } from '../services/inventoryInsightsService.js';
 import { toAuditView } from '../services/auditService.js';
@@ -39,11 +39,9 @@ export const getOverview = async (req, res) => {
   await refreshAllAlerts();
   const settings = await getAutomationSettings();
   const inRange = { createdAt: { $gte: from, $lte: to } };
-  const [autoConfirmed, verifiedFailed, passedWaiting, notVerified, openByPriority, inventory, recent] = await Promise.all([
+  const [autoConfirmed, queue, openByPriority, inventory, recent] = await Promise.all([
     Order.countDocuments({ ...inRange, 'verification.autoConfirmed': true }),
-    Order.countDocuments({ orderStatus: 'Pending', 'verification.status': 'failed' }),
-    Order.countDocuments({ orderStatus: 'Pending', 'verification.status': 'passed' }),
-    Order.countDocuments({ orderStatus: 'Pending', $or: [{ 'verification.status': { $exists: false } }, { 'verification.status': 'running' }] }),
+    verificationQueueCounts(),
     OrderAlert.aggregate([{ $match: { status: 'open' } }, { $group: { _id: '$priority', n: { $sum: 1 } } }]),
     getInventoryInsights({ view: 'restock' }),
     AuditLog.find({}).sort({ createdAt: -1 }).limit(10).lean(),
@@ -61,9 +59,9 @@ export const getOverview = async (req, res) => {
     },
     orders: {
       autoConfirmed,
-      needsReview: verifiedFailed,
-      verifiedAwaitingAdmin: passedWaiting,
-      awaitingVerification: notVerified,
+      needsReview: queue.needs_review,
+      verifiedAwaitingAdmin: queue.verified_waiting,
+      awaitingVerification: queue.not_checked,
     },
     alerts: { open, openTotal: open.high + open.medium + open.low },
     inventory: {
@@ -119,18 +117,7 @@ export const explainException = async (req, res) => {
 };
 
 // GET /api/admin/automation/orders/:id/verification
-export const getOrderVerification = async (req, res) => {
-  const order = await Order.findById(req.params.id).select('orderNumber orderStatus verification').lean();
-  if (!order) throw new ApiError(404, 'Order not found');
-  const alerts = await OrderAlert.find({ order: order._id }).sort({ lastDetectedAt: -1 }).lean();
-  res.json({
-    success: true,
-    orderNumber: order.orderNumber,
-    orderStatus: order.orderStatus,
-    verification: toVerificationView(order.verification),
-    alerts: alerts.map((a) => ({ id: String(a._id), rule: a.rule, priority: a.priority, title: a.title, reason: a.reason, recommendedAction: a.recommendedAction, status: a.status, lastDetectedAt: a.lastDetectedAt })),
-  });
-};
+export const getOrderVerification = async (req, res) => res.json({ success: true, ...(await getVerificationReport(req.params.id)) });
 
 // POST /api/admin/automation/orders/:id/verify — re-run the checks (confirms only if automatic confirmation is on)
 export const rerunVerification = async (req, res) => {

@@ -292,7 +292,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
     memswap_limit: 640m
-    logging: *logging
+    logging: # short: when a message cannot be delivered, WAHA writes its text to the log (there is no setting against it)
+      driver: json-file
+      options: { max-size: "2m", max-file: "2" }
 
   # ---- Checks the signature of Chatwoot's callbacks and passes them to WAHA (WAHA does not check it itself). ----
   # Reached only through caddy-chat, on one path, from this server's own address. No internet access, no other network.

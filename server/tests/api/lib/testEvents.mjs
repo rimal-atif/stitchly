@@ -35,8 +35,19 @@ export const removeTestEvents = async (db, { users = [], products = [], eventIds
     const { ObjectId } = await import('mongodb');
     const oids = userIds.map((id) => new ObjectId(id));
     await db.collection('orderalerts').deleteMany({ customer: { $in: oids } });
-    await db.collection('auditlogs').deleteMany({ customer: { $in: oids } });
+    await db.collection('auditlogs').deleteMany({ $or: [{ customer: { $in: oids } }, { actor: { $in: oids } }] });
   }
+  // Admin changes to the test's own products (matched by exact product id)
+  if (productIds.length) await db.collection('auditlogs').deleteMany({ targetType: 'product', targetId: { $in: productIds } });
   const { deletedCount } = await db.collection('automationevents').deleteMany({ $or: or });
   return deletedCount;
+};
+
+/**
+ * Removes the audit entries about a test's own products, categories and reviews (exact ids). Call it AFTER deleting
+ * them through the API, because the deletion is recorded too.
+ */
+export const removeTestAudits = async (db, records = []) => {
+  const ids = cleanIds(records, HEX_ID);
+  return ids.length ? (await db.collection('auditlogs').deleteMany({ targetId: { $in: ids } })).deletedCount : 0;
 };

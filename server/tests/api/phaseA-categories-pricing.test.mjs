@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { idsOf, removeTestEvents } from './lib/testEvents.mjs';
+import { idsOf, removeTestAudits, removeTestEvents } from './lib/testEvents.mjs';
 const SERVER = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(SERVER + 'package.json');
 require('dotenv').config({ path: SERVER + '.env', quiet: true });
@@ -266,6 +266,7 @@ await removeTestEvents(db, { users: testUsers, products: await idsOf(db, 'produc
 for (const p of [SALE, PLAIN, UNTAGGED, MISMATCHED].filter(Boolean)) await call('DELETE', `/admin/products/${p._id}`, { token: T });
 await call('DELETE', `/admin/categories/${SUB._id}`, { token: T });
 await call('DELETE', `/admin/categories/${PARENT._id}`, { token: T });
+await removeTestAudits(db, [SALE, PLAIN, UNTAGGED, MISMATCHED, SUB, PARENT]);
 await db.collection('users').deleteMany({ email: /@pa\.test$/ });
 check('cleanup complete',
   (await db.collection('products').countDocuments({ name: /^PA / })) === 0 &&

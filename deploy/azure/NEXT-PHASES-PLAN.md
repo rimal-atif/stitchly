@@ -1,5 +1,8 @@
 # Stitchly — next phases on the existing Azure VM
 
+> **Historical plan (2026-12-13).** Host names and the storefront described below have changed: the storefront is on
+> Vercel and the API host is `stitchly-api.southindia.cloudapp.azure.com` since 2026-12-15. See `README.md`.
+
 **Status:** Phases 1, 2 and 3 done 2026-12-13 (see README). Post-Phase-3 hardening done (Redis isolation, memory limits, 2FA support, Chatwoot SMTP); Chatwoot admin password changed and 2FA enabled by the owner (2026-12-13). **Phase 4 (AI customer support + Chatwoot handover) done 2026-12-13** (see README). **AI Shopping Agent Milestone 1 (conversational ordering) done 2026-12-13.** **Milestone 2 (AI cart management + Roman Urdu) done 2026-12-13.** **Milestone 3 (AI order tracking, cancellation + modification) done 2026-12-14** (commit 5521645, see server/docs/MILESTONE3-ORDER-TRACKING-MODIFICATION.md). **Milestone 4 (AI reorder assistant) done 2026-12-14** (commit 245b534, see server/docs/MILESTONE4-AI-REORDER-ASSISTANT.md). **Milestone 5 (admin smart automation) done 2026-12-14** (see server/docs/MILESTONE5-ADMIN-SMART-AUTOMATION.md); follow-up 2026-12-15: one combined e-mail for automatically confirmed orders (commit f70cc0e, section 12). Phase 5 (WhatsApp) not started — needs separate approval.
 
 Audit date: 2026-12-13. Nothing in this plan has been provisioned. No secrets in this file.

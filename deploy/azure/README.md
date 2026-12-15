@@ -1,16 +1,16 @@
 # Stitchly on Microsoft Azure
 
-Production deployment of the Stitchly MERN app plus its n8n email automation on a single Ubuntu VM running Docker Compose.
+Production **backend** of Stitchly: Express API, MongoDB, Chatwoot and its n8n email automation on a single Ubuntu VM running Docker Compose.
 This file contains no secrets.
 
 **Storefront:** https://stitchly-lyart.vercel.app (Vercel only, see `../vercel/README.md`)
-**API host:** https://stitchly.southindia.cloudapp.azure.com (pages here redirect to the storefront)
+**API host:** https://stitchly-api.southindia.cloudapp.azure.com (`/api`, `/uploads`, `/webhook`; Chatwoot on `:8443`; every other path is 404)
 
 ## Architecture
 
 ```
 Internet ──443/80──▶ Caddy (automatic Let's Encrypt HTTPS, security headers)
-                       ├─ /            → 302 to the same page on Vercel (no storefront on this VM)
+                       ├─ /            → 404 (no website here; the storefront is on Vercel)
                        ├─ /api/*       → api:5000   (Express 5, Node 24)
                        ├─ /uploads/*   → api:5000   (images served from MongoDB GridFS)
                        ├─ /webhook/*   → n8n:5678   (production webhooks only; /webhook/waha* → 404)
@@ -98,7 +98,7 @@ before the workflow existed) but end-to-end message events can only be verified 
 **Linking a WhatsApp number later (NOT done — needs your approval and a dedicated number):**
 1. Give WAHA internet egress: add a non-internal network for `waha` only (e.g. `waha_egress`), `docker compose up -d --no-deps waha`.
 2. Open the dashboard through SSH: temporarily publish `127.0.0.1:3001:3000` for `waha`, then
-   `ssh -i ~/.ssh/stitchly_azure -L 3001:127.0.0.1:3001 azureuser@stitchly.southindia.cloudapp.azure.com` and open
+   `ssh -i ~/.ssh/stitchly_azure -L 3001:127.0.0.1:3001 azureuser@stitchly-api.southindia.cloudapp.azure.com` and open
    `http://localhost:3001/dashboard` (user `stitchly-admin`). Remove the published port afterwards.
 3. Create and start session `default`, and scan the QR code with WhatsApp on the dedicated phone (Linked devices).
 4. Confirm `session.status` `WORKING` arrives in `stitchly_whatsapp_log`; health checks then alert on `FAILED`/`SCAN_QR_CODE`.
@@ -138,10 +138,10 @@ subscription is disabled unless it is upgraded to pay-as-you-go (a decision only
 | Item | Configuration |
 |---|---|
 | Version | `chatwoot/chatwoot:v4.20.3-ce` (MIT Community Edition), Rails 8, Puma single mode, Sidekiq 5 threads |
-| URL | **https://stitchly.southindia.cloudapp.azure.com:8443** (agent sign-in at `/app/login`) |
+| URL | **https://stitchly-api.southindia.cloudapp.azure.com:8443** (agent sign-in at `/app/login`) |
 | Services | `chatwoot-web` (1024 MB / 1280 MB), `chatwoot-sidekiq` (1024 MB / 1280 MB), `caddy-chat` (128 MB / 160 MB); `restart: unless-stopped`, `no-new-privileges` |
 | Health checks | web: `GET /api` (database + queue status); worker: built-in sidekiq-alive heartbeat `:7433`; `health.sh` also checks `https://…:8443/api` from outside every 5 min |
-| HTTPS | Separate Caddy (`caddy-chat`, `Caddyfile.chat`) on **8443 only**, sharing the main Caddy's certificate storage (same Let's Encrypt certificate, renewed by the main Caddy). HSTS, `nosniff`; `/super_admin` and `/monitoring` return 404 publicly. Plain HTTP on 8443 is refused (400); there is no HTTP→HTTPS redirect for 8443 because port 80 belongs to the storefront |
+| HTTPS | Separate Caddy (`caddy-chat`, `Caddyfile.chat`) on **8443 only**, sharing the main Caddy's certificate storage (same Let's Encrypt certificate, renewed by the main Caddy). HSTS, `nosniff`; `/super_admin` and `/monitoring` return 404 publicly. Plain HTTP on 8443 is refused (400); there is no HTTP→HTTPS redirect for 8443 because port 80 belongs to the main Caddy |
 | Ports | NSG rule `Allow-Chatwoot-8443` (priority 130, free) + ufw. Rails port 3000 is not published except `127.0.0.1:3002` on the VM (super-admin console over an SSH tunnel) |
 | Networks | `chat` (caddy-chat, web, worker; outbound internet for email/updates) and internal `data` (PostgreSQL, Redis, WAHA). Chatwoot cannot reach MongoDB, the API or n8n |
 | Database | Existing PostgreSQL, database `chatwoot`, role `chatwoot` (no superuser/createdb/createrole), 114 tables |
@@ -170,8 +170,7 @@ subscription is disabled unless it is upgraded to pay-as-you-go (a decision only
   inbound service). To rotate the key: replace `brevo-smtp-key.txt` and rerun
   `bash deploy/azure/scripts/enable-chatwoot-smtp.sh` (recreates only the Chatwoot containers, sends one test email).
   Brevo free plan: 300 emails/day shared with n8n.
-- **Note for `deploy-update.sh`:** its `docker compose up -d` will recreate `redis` (ACL/maxmemory changed in
-  compose, already applied live) and `n8n` (network attached live) once — a few seconds of Chatwoot/n8n restart.
+- `deploy-update.sh` never recreates Redis or n8n (see *Deploying*).
 
 **Configured:** account *Stitchly*; administrator *Stitchly Admin* (the project's admin alert email, super admin);
 inbox *Stitchly Website* (website widget, colour #6B422F, greeting, auto-assignment on, admin is a member);
@@ -182,7 +181,7 @@ team *stitchly support*; labels `order delivery return exchange sizing payment c
 **Storefront widget:** `client/src/components/store/ChatwootWidget.jsx`, rendered only in `MainLayout` (storefront),
 hidden on admin pages. Bubble bottom-left (the AI assistant and bag toast use bottom-right); on small screens it hides
 while the filter drawer or the full-screen assistant is open. Enabled at build time by `VITE_CHATWOOT_BASE_URL` and
-`VITE_CHATWOOT_WEBSITE_TOKEN` (the inbox token is public by design; `deploy-update.sh` sets both).
+`VITE_CHATWOOT_WEBSITE_TOKEN` (the inbox token is public by design; both are set in Vercel, see `../vercel/README.md`).
 
 **Signing in:** open the URL and sign in as the admin with your own password and a code from your authenticator
 app. **Done 2026-12-13:** the owner changed the admin password and enabled two-factor authentication. The password in
@@ -247,7 +246,7 @@ shown to the customer.
 | `scripts/migrate-data.mjs` | One-time data + image migration (dry run by default) |
 | `scripts/backup.sh` | Daily backup (cron 02:15 PKT) |
 | `scripts/health.sh` | Health check (cron every 5 min) |
-| `scripts/deploy-update.sh` | Ship code changes from the PC |
+| `scripts/deploy-update.sh` | Ship the committed backend from the PC: `api` (default), `caddy` or `config`; restarts only what it changes |
 | `scripts/update-ssh-ip.ps1` | Re-allow SSH after your home IP changes |
 | `scripts/n8n-tunnel.ps1` | Open the n8n editor over SSH |
 | `scripts/enable-chatwoot-smtp.sh` | Turn on Chatwoot email once a Brevo SMTP key exists |
@@ -256,7 +255,7 @@ shown to the customer.
 ## Everyday operations
 
 ```powershell
-ssh -i $env:USERPROFILE\.ssh\stitchly_azure azureuser@stitchly.southindia.cloudapp.azure.com
+ssh -i $env:USERPROFILE\.ssh\stitchly_azure azureuser@stitchly-api.southindia.cloudapp.azure.com
 ```
 
 On the VM (`cd /opt/stitchly`):
@@ -268,7 +267,30 @@ On the VM (`cd /opt/stitchly`):
   `HEALTH_DRY=1` checks and logs without emailing.
 - `BREVO_API_KEY` in `.env` must be the same valid key as the n8n "Brevo account" credential (health alerts use it).
 
-Ship code changes (Git Bash, repo root): `bash deploy/azure/scripts/deploy-update.sh`
+## Deploying
+
+| Part | Where | How |
+|---|---|---|
+| Frontend | Vercel only | `cd client && vercel deploy --prod --yes` (see `../vercel/README.md`) |
+| API | this VM | `bash deploy/azure/scripts/deploy-update.sh` — exact pushed commit, rebuilds and restarts only `api`, goes back to the previous image if it does not become healthy |
+| Caddy routes | this VM | `bash deploy/azure/scripts/deploy-update.sh caddy` — validated first, then reloaded |
+| `compose.yaml`, scripts | this VM | `bash deploy/azure/scripts/deploy-update.sh config`, then `sudo docker compose up -d --no-deps <changed service>` |
+| Database | this VM | MongoDB container + volume `stitchly_mongo_data`; never part of a deployment |
+
+Never run a plain `docker compose up -d` for an update: it can also recreate MongoDB, PostgreSQL, Redis, WAHA and n8n.
+
+## Host names
+
+| Name | Azure resource | Purpose |
+|---|---|---|
+| `stitchly-api.southindia.cloudapp.azure.com` | `stitchly-ip` (20.235.162.236, the VM) | API, images, webhooks, Chatwoot (`:8443`), SSH |
+| `stitchly.southindia…` (retired 2026-12-15) | `stitchly-ip2` (not attached to anything) | Serves nothing. The name is only kept reserved so nobody else can claim it and impersonate the shop in old e-mail links (about $3.65/month). Deleting `stitchly-ip2` releases it |
+
+`SITE_ADDRESS` in `.env` is the API host; `STOREFRONT_URL` is the Vercel site (e-mail links, CORS). Do not mix them.
+To change the API host: make the new name work beside the old one first (an Azure public IP has one DNS label), update
+Vercel `VITE_API_BASE_URL` + `VITE_CHATWOOT_BASE_URL`, then `SITE_ADDRESS`, recreate `api`, `chatwoot-web`,
+`chatwoot-sidekiq`, `n8n`, `caddy`, `caddy-chat` (each with `--no-deps`) and run `setup-support-handover.sh`.
+Rollback copies of the 2026-12-15 move: `/var/backups/stitchly-manual/pre-api-hostname`.
 
 Stop paying for compute while keeping everything (disk, IP and storage still cost ≈ $9/month):
 

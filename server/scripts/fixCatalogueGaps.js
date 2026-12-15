@@ -3,9 +3,10 @@
  *   1. The empty "Co-ord Sets" subcategory (Eastern Wear: "Matching eastern shirt and trouser sets") receives the
  *      two existing Stitchly demo products that are exactly that: a shirt with matching trousers and no dupatta.
  *      Only their category field changes. Beechtree products are never moved.
- *   2. Every active category without an image gets a cover copied from one of its OWN products (a real Beechtree
- *      photo when the category has one, otherwise that product's Stitchly placeholder). Files are copied into
- *      uploads/categories/ under new names, so editing a product never breaks a category cover.
+ *   2. Every active category without an image gets a cover copied from a real photo of one of its OWN products.
+ *      Placeholder drawings are never used: without a photo the category stays without a cover (the admin panel
+ *      and the storefront then show a neutral icon). Files are copied into uploads/categories/ under new names, so
+ *      editing a product never breaks a category cover.
  *
  *   cd server
  *   node scripts/fixCatalogueGaps.js           dry run (prints the plan, changes nothing)
@@ -38,7 +39,8 @@ const Categories = db.collection('categories');
 let exitCode = 0;
 
 const fileOf = (url) => path.join(UPLOADS_ROOT, url.replace(new RegExp(`^${UPLOADS_URL}/`), ''));
-const isPhoto = (url) => url.startsWith(`${UPLOADS_URL}/products/`);
+// Real photos are JPEG/PNG/WebP files in uploads/products/; placeholders are SVG drawings or live in other folders
+const isPhoto = (url) => typeof url === 'string' && url.startsWith(`${UPLOADS_URL}/products/`) && /\.(jpe?g|png|webp)$/i.test(url);
 
 try {
   if (UNDO) {
@@ -71,8 +73,8 @@ try {
     const catOf = (p) => moves.find((m) => m.id === String(p._id))?.to || String(p.category);
     const used = new Set();
     const pick = (list) => {
-      const sorted = [...list].sort((a, b) => Number(isPhoto(b.images[0])) - Number(isPhoto(a.images[0])) || a.name.localeCompare(b.name));
-      return sorted.find((p) => p.images[0] && !used.has(p.images[0]) && fs.existsSync(fileOf(p.images[0])));
+      const sorted = [...list].sort((a, b) => a.name.localeCompare(b.name));
+      return sorted.find((p) => isPhoto(p.images?.[0]) && !used.has(p.images[0]) && fs.existsSync(fileOf(p.images[0])));
     };
     const covers = [];
     const active = cats.filter((c) => c.isActive && !c.image);
@@ -80,14 +82,14 @@ try {
     for (const c of [...active.filter((x) => x.parentCategory), ...active.filter((x) => !x.parentCategory)]) {
       const ids = new Set([String(c._id), ...cats.filter((k) => String(k.parentCategory) === String(c._id)).map((k) => String(k._id))]);
       const p = pick(prods.filter((x) => ids.has(catOf(x))));
-      if (!p) { console.log(`  ${c.name}: no product image to use (left without a cover)`); continue; }
+      if (!p) { console.log(`  ${c.name}: no product photo to use (left without a cover)`); continue; }
       used.add(p.images[0]);
-      covers.push({ id: String(c._id), name: c.name, from: p.images[0], product: p.name, kind: isPhoto(p.images[0]) ? 'photo' : 'Stitchly placeholder' });
+      covers.push({ id: String(c._id), name: c.name, from: p.images[0], product: p.name });
     }
 
     console.log(`Plan (${APPLY ? 'APPLY' : 'dry run'}):`);
     moves.forEach((m) => console.log(`  move "${m.name}": ${m.fromName} -> ${COORD_CATEGORY}`));
-    covers.forEach((c) => console.log(`  cover ${c.name}: ${c.kind} of "${c.product}"`));
+    covers.forEach((c) => console.log(`  cover ${c.name}: photo of "${c.product}"`));
 
     if (APPLY && (moves.length || covers.length)) {
       const done = { moves: [], covers: [] };

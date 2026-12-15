@@ -7,7 +7,8 @@ import { MESSAGE_ROLES } from '../config/support.js';
  *   ai        the assistant's answer (product cards / order summaries are snapshots of real data)
  *   agent     a human reply received from Chatwoot (chatwootMessageId makes a repeated webhook harmless)
  *   system    status notices ("connecting you to our team", "resolved")
- * `forward` tracks customer messages that must reach Chatwoot while a human is handling the conversation.
+ * `forward` tracks the copy of customer and AI messages in Chatwoot (`team`: written to a person, not to the AI;
+ * `mask`: an answer with personal delivery details, which is not copied).
  */
 const supportMessageSchema = new mongoose.Schema(
   {
@@ -37,6 +38,8 @@ const supportMessageSchema = new mongoose.Schema(
     forward: {
       status: { type: String, enum: ['pending', 'sent'], default: undefined },
       attempts: { type: Number, default: undefined },
+      team: { type: Boolean, default: undefined },
+      mask: { type: String, default: undefined },
     },
     expiresAt: { type: Date, required: true },
   },

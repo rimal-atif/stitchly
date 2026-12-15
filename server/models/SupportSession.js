@@ -13,8 +13,8 @@ import { CHECKOUT_STATUSES, SUPPORT_STATES } from '../config/support.js';
  *   human_active        an agent has replied in Chatwoot; AI silent
  *   resolved            the agent resolved it in Chatwoot; the AI answers again from the customer's next message
  *
- * `chatwoot.contactToken` is the website-inbox widget token of this conversation's Chatwoot contact: it can only
- * post messages as that contact into its own conversation. It is never sent to the browser.
+ * `chatwoot`: this chat's conversation in Chatwoot's chatbot inbox (supportSyncService.js). `sourceId` is the random
+ * id of its contact there; it is never sent to the browser.
  */
 const supportSessionSchema = new mongoose.Schema(
   {
@@ -27,16 +27,23 @@ const supportSessionSchema = new mongoose.Schema(
       email: { type: String, trim: true, lowercase: true, default: '' },
     },
     chatwoot: {
-      contactToken: { type: String, default: '', select: false },
+      sourceId: { type: String, default: '', select: false },
+      contactDone: { type: Boolean, default: false },
       conversationId: { type: Number, default: null },
       seenSeq: { type: Number, default: 0 }, // newest agent reply Chatwoot knows the customer has read (then it sends no e-mail)
-      setupDone: { type: Boolean, default: false }, // transcript note, team/agent assignment and labels applied
+      setupDone: { type: Boolean, default: false }, // note, team/agent assignment and labels of this handover applied
+      describedAs: { type: String, default: '' }, // guest or customer, as the agents see it
+      seenPending: { type: Boolean, default: false }, // an AI answer is not marked as read yet (Chatwoot would e-mail it)
+      release: { type: Boolean, default: false }, // back with the AI: take it off the agent's list
+      joinedBy: { type: Number, default: null }, // the agent who answered without being asked: assign it to them
+      syncPending: { type: Boolean, default: false }, // something still has to be copied: retried automatically
+      syncAttempts: { type: Number, default: 0 },
     },
     handover: {
       requestedAt: { type: Date },
       reason: { type: String, default: '', maxlength: 300 },
       pending: { type: Boolean, default: false }, // Chatwoot could not be reached yet: retried automatically
-      attempts: { type: Number, default: 0 },
+      fromSeq: { type: Number, default: 0 }, // messages before this one were written to the AI
       lastErrorAt: { type: Date },
       count: { type: Number, default: 0 },
       messageSent: { type: Boolean, default: false }, // the customer's request reached Chatwoot (this handover)
@@ -105,6 +112,7 @@ const supportSessionSchema = new mongoose.Schema(
 
 supportSessionSchema.index({ 'chatwoot.conversationId': 1 }, { partialFilterExpression: { 'chatwoot.conversationId': { $type: 'number' } } });
 supportSessionSchema.index({ 'handover.pending': 1 }, { partialFilterExpression: { 'handover.pending': true } });
+supportSessionSchema.index({ 'chatwoot.syncPending': 1 }, { partialFilterExpression: { 'chatwoot.syncPending': true } });
 supportSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const SupportSession = mongoose.model('SupportSession', supportSessionSchema);

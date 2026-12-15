@@ -308,10 +308,11 @@ function BoutiqueAssistant() {
     queryFn: () => getSupportSession({ sessionToken, seen: open && pageVisible }),
     retry: (count, error) => !isSessionError(error) && count < 1,
     staleTime: 2000,
-    // While a person is involved, check for replies: often when the chat is open, rarely when it is closed
+    // While a person is involved, check for replies: often when the chat is open, rarely when it is closed.
+    // The team can also join by themselves, so an open chat with the assistant checks now and then as well.
     refetchInterval: (query) => {
       const data = query.state.data;
-      if (!HUMAN_STATES.includes(data?.state) && !data?.handoverQueued) return false;
+      if (!HUMAN_STATES.includes(data?.state) && !data?.handoverQueued) return open && pageVisible && data?.messages?.length ? 15000 : false;
       if (!pageVisible) return 60000;
       return open ? 5000 : 20000;
     },
@@ -548,7 +549,7 @@ function BoutiqueAssistant() {
                   Hi! I&apos;m <strong>Stitchly AI</strong>, the boutique&apos;s assistant. Ask me about our collection — budget, fabric, colour, size or occasion —{' '}
                   {user ? 'or about your orders' : 'or log in to ask about your orders'}. I only suggest pieces that are in stock right now.
                 </p>
-                {handoverAvailable && <p className="assistant__hint">Prefer a person? Choose “Talk to our team” at any time.</p>}
+                {handoverAvailable && <p className="assistant__hint">Prefer a person? Choose “Talk to our team” at any time. Our team can read this chat and may join to help.</p>}
                 {productId && <p className="assistant__hint">You can also ask about the piece you are viewing, e.g. “What fabric is this?”</p>}
                 <div className="assistant__chips">
                   {(productId ? ['What fabric is this?', 'Which sizes are available?', ...STARTERS.slice(0, 2)] : STARTERS).map((s) => (

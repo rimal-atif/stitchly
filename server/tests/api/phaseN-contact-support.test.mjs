@@ -56,7 +56,7 @@ const stop = ({ child }) => { const done = new Promise((r) => child.once('exit',
 const send = async (json, port = PORT, headers = {}) => { const r = await fetch(`http://127.0.0.1:${port}/api/support/contact`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(json) }); const text = await r.text(); return { status: r.status, text, data: JSON.parse(text) }; };
 const get = async (path, headers = {}, port = PORT) => { const r = await fetch(`http://127.0.0.1:${port}/api/support${path}`, { headers }); return { status: r.status, data: await r.json().catch(() => null) }; };
 const HMAC = 'secret-hmac-token';
-const CW_ENV = { CHATWOOT_HMAC_TOKEN: HMAC, CHATWOOT_BASE_URL: `http://127.0.0.1:${STUB_PORT}`, CHATWOOT_WEBSITE_TOKEN: 'site', CHATWOOT_BOT_TOKEN: 'secret-bot-token', CHATWOOT_WEBHOOK_SECRET: 'secret-hook', CHATWOOT_TEAM_ID: '1', CHATWOOT_ASSIGNEE_ID: '1' };
+const CW_ENV = { CHATWOOT_HMAC_TOKEN: HMAC, CHATWOOT_BASE_URL: `http://127.0.0.1:${STUB_PORT}`, CHATWOOT_WEBSITE_TOKEN: 'site', CHATWOOT_BOT_TOKEN: 'secret-bot-token', CHATWOOT_WEBHOOK_SECRET: 'secret-hook', CHATWOOT_CHAT_INBOX_ID: '3', CHATWOOT_CHAT_INBOX_IDENTIFIER: 'pn-chat-inbox', CHATWOOT_TEAM_ID: '1', CHATWOOT_ASSIGNEE_ID: '1' };
 const good = { name: ' Form  Test ', email: 'Form@Example.invalid', orderNumber: 'stl-261128-7k3qd', subject: 'Late delivery', message: 'First line here\r\nSecond line' };
 
 let api, off, customer, session;
@@ -145,14 +145,14 @@ try {
 
   // ---------- AI panel: a reply read there is not e-mailed as well ----------
   const token = crypto.randomBytes(32).toString('base64url');
-  session = await SupportSession.create({ tokenHash: crypto.createHash('sha256').update(token).digest('hex'), state: 'human_active', expiresAt: new Date(Date.now() + 3600e3), nextSeq: 2, chatwoot: { contactToken: HISTORY, conversationId: 77, setupDone: true } });
+  session = await SupportSession.create({ tokenHash: crypto.createHash('sha256').update(token).digest('hex'), state: 'human_active', expiresAt: new Date(Date.now() + 3600e3), nextSeq: 2, chatwoot: { sourceId: 'pn-source', conversationId: 77, setupDone: true } });
   await SupportMessage.create({ session: session._id, seq: 1, role: 'agent', text: 'Hello from the team', agentName: 'Agent', expiresAt: new Date(Date.now() + 3600e3) });
-  const seenCalls = () => cw.calls.filter((c) => c.path.endsWith('/update_last_seen') && c.auth === HISTORY);
+  const seenCalls = () => cw.calls.filter((c) => c.path.startsWith('/public/') && c.path.endsWith('/update_last_seen'));
   const poll = async (q) => { const r = await get(`/session${q}`, { 'X-Support-Session': token }); await sleep(300); return r; };
   const closed = await poll('');
   check('panel closed: the reply is not marked as read', closed.data?.messages?.length === 1 && seenCalls().length === 0, JSON.stringify(closed.data));
   await poll('?seen=1'); await poll('?seen=1');
-  check('panel open: marked as read in Chatwoot, once per reply', seenCalls().length === 1 && seenCalls()[0].auth === HISTORY, String(seenCalls().length));
+  check('panel open: marked as read in Chatwoot, once per reply', seenCalls().length === 1 && seenCalls()[0].path.includes('/inboxes/pn-chat-inbox/contacts/pn-source/'), String(seenCalls().length));
 
   // ---------- honest failures ----------
   cw.down = true;

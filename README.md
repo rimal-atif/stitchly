@@ -22,7 +22,7 @@
 | Frontend (`client/`) | Vercel only | [deploy/vercel/README.md](deploy/vercel/README.md) |
 | API, MongoDB, n8n, Chatwoot | Azure VM (`stitchly-api.southindia.cloudapp.azure.com`) | [deploy/azure/README.md](deploy/azure/README.md) |
 
-Feature documentation for phases 8 and 9 is in [server/docs](server/docs). The read-only Admin Assistant (`/admin/assistant`) is described in [ADMIN-ASSISTANT.md](server/docs/ADMIN-ASSISTANT.md).
+Feature documentation for phases 8 and 9 is in [server/docs](server/docs). The Admin Assistant (`/admin/assistant`: questions, and changes confirmed with a button) is described in [ADMIN-ASSISTANT.md](server/docs/ADMIN-ASSISTANT.md).
 
 > **Frontend data layer:** the React app loads server data with **TanStack Query** and handles pages/URLs with **TanStack Router** (both are plain frontend libraries inside the existing React + Vite app — the Express API, MongoDB and JWT login are unchanged). See [section 2a](#2a-frontend-data--routing-tanstack-query--tanstack-router).
 

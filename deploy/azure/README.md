@@ -178,10 +178,22 @@ team *stitchly support*; labels `order delivery return exchange sizing payment c
 (`ai-handover` is reserved for the future AI→human hand-over); 6 canned responses (`/greeting /ordernumber /delivery
 /cod /sizing /thanks`). Conversation statuses (open / pending / snoozed / resolved) are Chatwoot's built-ins.
 
-**Storefront widget:** `client/src/components/store/ChatwootWidget.jsx`, rendered only in `MainLayout` (storefront),
-hidden on admin pages. Bubble bottom-left (the AI assistant and bag toast use bottom-right); on small screens it hides
-while the filter drawer or the full-screen assistant is open. Enabled at build time by `VITE_CHATWOOT_BASE_URL` and
-`VITE_CHATWOOT_WEBSITE_TOKEN` (the inbox token is public by design; both are set in Vercel, see `../vercel/README.md`).
+**Human support on the storefront:** only on the **Contact Us** page (`/contact`). *Start a Conversation* loads
+Chatwoot's SDK and opens the website inbox's chat window (`client/src/services/supportChat.js`); Chatwoot's floating
+launcher is switched off, so the AI assistant is the only floating chat. Enabled at build time by
+`VITE_CHATWOOT_BASE_URL` and `VITE_CHATWOOT_WEBSITE_TOKEN` (the inbox token is public by design; both are set in
+Vercel, see `../vercel/README.md`).
+
+| Part | How it works |
+|---|---|
+| Contact form | `POST /api/support/contact` → the same inbox (the visitor's open conversation, or a new one), with name, email, order number and a private note for the agent. "Sent" only after Chatwoot accepted it; the same form sent twice is delivered once; 5 per visitor per hour (`SUPPORT_CONTACT_RATE_LIMIT`) |
+| Unread replies | `GET /api/support/inbox` asks Chatwoot's widget API with the visitor's own chat token: a count on the *Contact Us* menu link, a dot on the phone menu button. Checked on page load, every minute while the tab is visible, and on return to the tab |
+| Customer identity | Logged-in customers are identified with Chatwoot's signed identity (`CHATWOOT_HMAC_TOKEN`, server only), so agents see who writes and the conversation follows the customer to another device. Logging out ends the chat in that browser |
+| Reply emails | 2 minutes after an agent's reply Chatwoot emails it to the customer through Brevo, unless they have read it in the chat (Contact Us or the AI panel). Needs the customer's email (form, login, or typed in the chat) |
+
+Setup (done 2026-12-15, safe to run again): `sudo /opt/stitchly/scripts/setup-contact-support.sh`. It fixes
+"Channel email domain not present" and writes `CHATWOOT_HMAC_TOKEN`. Customers who answer the *email* write to the
+sender mailbox, not to Chatwoot: there is no inbound mail domain. Their answer in the chat does reach the conversation.
 
 **Signing in:** open the URL and sign in as the admin with your own password and a code from your authenticator
 app. **Done 2026-12-13:** the owner changed the admin password and enabled two-factor authentication. The password in
@@ -195,7 +207,7 @@ and `ALERT_SENDER` is a verified sender, but the Brevo **API key is not an SMTP 
 in Brevo (SMTP & API → SMTP), add to `/opt/stitchly/.env`: `SMTP_ADDRESS=smtp-relay.brevo.com`, `SMTP_PORT=587`,
 `SMTP_USERNAME=<Brevo SMTP login>`, `SMTP_PASSWORD=<SMTP key>`, `SMTP_AUTHENTICATION=login`,
 `SMTP_ENABLE_STARTTLS_AUTO=true`, add the same names to both Chatwoot services' `environment`, then
-`docker compose up -d --no-deps chatwoot-web chatwoot-sidekiq`. Inbound email (conversation continuity) is off.
+`docker compose up -d --no-deps chatwoot-web chatwoot-sidekiq`. Inbound email (customers answering by email into Chatwoot) is off.
 
 **WhatsApp readiness:** WAHA and Chatwoot already share the internal `data` network (verified both ways; WAHA's API
 still needs its key). For the later integration: an API inbox in Chatwoot, the WAHA Chatwoot app configured per
@@ -204,8 +216,8 @@ for media links. Nothing of this is connected; `WHATSAPP_MODE=off`.
 
 ### AI customer support + Chatwoot handover (Phase 4, 2026-12-13)
 
-The storefront's existing **"Ask Stitchly"** panel is now the support chat (no second floating widget; the
-Chatwoot bubble stays as it was). Details and design: `server/docs/PHASE4-AI-SUPPORT.md`.
+The storefront's existing **"Ask Stitchly"** panel is now the support chat (the only
+floating chat; direct human support is on the Contact Us page). Details and design: `server/docs/PHASE4-AI-SUPPORT.md`.
 
 | Item | Configuration |
 |---|---|
@@ -215,7 +227,7 @@ Chatwoot bubble stays as it was). Details and design: `server/docs/PHASE4-AI-SUP
 | Agent replies | Chatwoot **account webhook** (id 1, `message_created`, `conversation_status_changed`) → `https://stitchly…/api/support/chatwoot/webhook`, HMAC-SHA256 signed (`X-Chatwoot-Signature`, timestamp ≤ 5 min, delivery + message ids de-duplicated). The browser polls every 5 s only while a person is involved |
 | States | `ai_active` → `handover_requested` → `human_active` → `resolved` (Chatwoot "Resolve") → AI answers again from the customer's next message |
 | Outage | Customer messages are stored first; Chatwoot calls that fail are retried every minute until delivered |
-| Secrets | `.env` only: `CHATWOOT_BOT_TOKEN`, `CHATWOOT_WEBHOOK_SECRET` (+ public `CHATWOOT_WEBSITE_TOKEN`, `CHATWOOT_TEAM_ID`, `CHATWOOT_ASSIGNEE_ID`); written by `scripts/setup-support-handover.sh` without being displayed |
+| Secrets | `.env` only: `CHATWOOT_BOT_TOKEN`, `CHATWOOT_WEBHOOK_SECRET`, `CHATWOOT_HMAC_TOKEN` (by `setup-contact-support.sh`) (+ public `CHATWOOT_WEBSITE_TOKEN`, `CHATWOOT_TEAM_ID`, `CHATWOOT_ASSIGNEE_ID`); written by `scripts/setup-support-handover.sh` without being displayed |
 | Data | MongoDB `supportsessions`, `supportmessages` (deleted 90 days after the last activity), `supportwebhookdeliveries` (1 day) |
 | n8n / email | Unchanged. Agents are notified by Chatwoot itself (in-app; e-mail per their Chatwoot notification settings) |
 

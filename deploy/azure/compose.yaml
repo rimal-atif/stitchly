@@ -83,6 +83,7 @@ services:
       CHATWOOT_WEBSITE_TOKEN: ${CHATWOOT_WEBSITE_TOKEN:-} # public website-inbox id (also in the storefront build)
       CHATWOOT_BOT_TOKEN: ${CHATWOOT_BOT_TOKEN:-} # "Stitchly AI" agent bot: messages, assignments, labels only
       CHATWOOT_WEBHOOK_SECRET: ${CHATWOOT_WEBHOOK_SECRET:-} # HMAC secret of the inbox webhook
+      CHATWOOT_HMAC_TOKEN: ${CHATWOOT_HMAC_TOKEN:-} # signs a logged-in customer's id for the Contact Us chat
     depends_on:
       mongo: { condition: service_healthy }
     security_opt: ["no-new-privileges:true"]

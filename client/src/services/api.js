@@ -320,6 +320,14 @@ export const deleteProduct = async (id) => {
 
 export default api;
 
+// ---- Admin Assistant (read-only chat about the shop's data) ----
+export const getAssistantInfo = async () => (await api.get('/admin/assistant')).data; // { aiConfigured, suggestions, maxLength }
+export const getAssistantSessions = async () => (await api.get('/admin/assistant/sessions')).data.sessions;
+export const getAssistantSession = async (id) => (await api.get(`/admin/assistant/sessions/${id}`)).data; // { session, messages }
+// No sessionId starts a new conversation. The AI may take a while to understand an unusual question.
+export const askAssistant = async ({ message, sessionId }) =>
+  (await api.post('/admin/assistant/messages', { message, ...(sessionId ? { sessionId } : {}) }, { timeout: 90000 })).data;
+
 // ---- AI product descriptions (admin) ----
 // Returns a suggestion only ({ description, removedClaims }); nothing is saved until the product form is saved
 export const generateProductDescription = async (facts) =>

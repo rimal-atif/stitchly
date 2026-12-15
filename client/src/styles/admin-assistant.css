@@ -1,0 +1,102 @@
+/* Admin → Assistant. Uses the Stitchly brown / cream tokens from global.css. (assistant.css is the shop's own chat.) */
+.assist-head { margin-bottom: 1.25rem; }
+.assist-head__actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.assist-head__history { display: none; }
+
+/* The conversation scrolls inside its panel, so the question box is always in reach */
+.assist-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: calc(100dvh - 72px - 13.5rem); min-height: 460px; background: var(--white); border: 1px solid var(--line); }
+
+.assist-history { display: flex; flex-direction: column; min-height: 0; background: var(--paper-2); border-right: 1px solid var(--line); }
+.assist-history h2 { margin: 0; padding: 1.1rem 1.1rem 0.7rem; font-family: var(--font-body); font-size: 0.85rem; font-weight: 600; letter-spacing: 0; color: var(--chocolate); }
+.assist-history__list { margin: 0; padding: 0 0.6rem 1rem; list-style: none; overflow-y: auto; }
+.assist-history__list button { display: block; width: 100%; padding: 0.6rem 0.65rem; font: inherit; text-align: left; color: var(--ink); background: none; border: 0; cursor: pointer; }
+.assist-history__list button:hover { background: var(--beige-panel); }
+.assist-history__list button.is-active { background: var(--accent-soft); }
+.assist-history__list span { display: -webkit-box; overflow: hidden; font-size: 0.88rem; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.assist-history__list small { font-size: 0.76rem; color: var(--muted); }
+.assist-history__empty { margin: 0; padding: 0 1.1rem 1.1rem; font-size: 0.86rem; color: var(--muted); }
+
+.assist-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.assist-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1.5rem; }
+.assist-messages { display: flex; flex-direction: column; gap: 1.5rem; max-width: 760px; margin: 0 auto; padding: 0; list-style: none; }
+
+.assist-chat .empty-state .btn { margin-top: 1rem; }
+
+.assist-empty { max-width: 760px; margin: 0 auto; padding-top: 1.5rem; }
+.assist-empty h2 { margin: 0; font-size: 1.6rem; color: var(--chocolate); }
+.assist-empty > p { margin: 0.4rem 0 1.25rem; color: var(--muted); }
+.assist-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+.assist-suggestions button { padding: 0.8rem 0.95rem; font: inherit; font-size: 0.9rem; text-align: left; color: var(--ink); background: var(--paper); border: 1px solid var(--line); cursor: pointer; transition: background 0.2s, border-color 0.2s; }
+.assist-suggestions button:hover:not(:disabled) { background: var(--blush); border-color: var(--taupe); }
+.assist-suggestions button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.assist-msg { scroll-margin-top: 0.5rem; }
+.assist-msg__who { margin: 0 0 0.3rem; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+.assist-msg__text { margin: 0; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; color: var(--ink); }
+.assist-msg--user { align-self: flex-end; max-width: 80%; }
+.assist-msg--user .assist-msg__who { text-align: right; }
+.assist-msg--user .assist-msg__text { padding: 0.7rem 0.95rem; color: var(--paper); background: var(--brand); }
+.assist-msg--ai { align-self: stretch; }
+.assist-msg--ai .assist-msg__text { font-size: 1.02rem; }
+.assist-note { margin: 0.7rem 0 0; font-size: 0.82rem; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+
+.assist-card { margin-top: 0.9rem; border: 1px solid var(--line); background: var(--paper); }
+.assist-card__title { margin: 0; padding: 0.7rem 0.95rem; font-family: var(--font-body); font-size: 0.85rem; font-weight: 600; letter-spacing: 0; color: var(--chocolate); border-bottom: 1px solid var(--line); }
+.assist-card__more { display: block; padding: 0.65rem 0.95rem; font-size: 0.85rem; font-weight: 600; color: var(--brand); border-top: 1px solid var(--line); }
+.assist-card__more:hover { color: var(--accent-text); background: var(--paper-2); }
+
+.assist-figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.9rem 1rem; margin: 0; padding: 0.95rem; }
+.assist-figures dt { font-size: 0.8rem; color: var(--muted); }
+.assist-figures dd { margin: 0.15rem 0 0; font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--chocolate); overflow-wrap: anywhere; }
+.assist-figures small { display: block; margin-top: 0.1rem; font-size: 0.78rem; font-weight: 400; color: var(--muted); }
+
+.assist-list { margin: 0; padding: 0; list-style: none; }
+.assist-list li + li { border-top: 1px solid var(--line); }
+.assist-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 0.65rem 0.95rem; color: var(--ink); }
+.assist-row--link { transition: background 0.2s; }
+.assist-row--link:hover { background: var(--blush); }
+.assist-row--link strong { color: var(--brand); }
+.assist-row__main { min-width: 0; }
+.assist-row__main strong { display: block; font-size: 0.92rem; font-weight: 600; overflow-wrap: anywhere; }
+.assist-row__main span { display: block; margin-top: 0.1rem; font-size: 0.82rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.assist-row__side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.25rem; max-width: 45%; text-align: right; }
+.assist-row__value { font-size: 0.9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.assist-badge { padding: 0.1rem 0.55rem; font-size: 0.75rem; color: var(--muted); background: var(--paper-2); border-radius: 999px; }
+.assist-badge--on, .assist-badge--done { color: var(--brand-dark); background: var(--beige-panel); }
+.assist-badge--wait { color: var(--brand-dark); background: var(--accent-soft); }
+.assist-badge--bad { color: var(--danger); background: #f6dcd6; }
+
+.assist-dots { display: inline-flex; gap: 4px; margin-left: 0.5rem; }
+.assist-dots i { width: 5px; height: 5px; background: var(--mocha); border-radius: 50%; animation: assist-wait 1.2s infinite; }
+.assist-dots i:nth-child(2) { animation-delay: 0.2s; }
+.assist-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes assist-wait { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+
+.assist-error { margin: 0 1.5rem 0.9rem; }
+.assist-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.35rem 0.75rem; align-items: end; padding: 0.9rem 1.5rem 1.1rem; background: var(--paper-2); border-top: 1px solid var(--line); }
+.assist-composer__label { grid-column: 1 / -1; font-size: 0.82rem; font-weight: 600; color: var(--chocolate); }
+.assist-composer textarea { width: 100%; max-height: 160px; padding: 0.65rem 0.8rem; font: inherit; line-height: 1.45; color: var(--ink); background: var(--white); border: 1px solid var(--line-strong); resize: vertical; }
+.assist-composer textarea::placeholder { color: var(--muted); }
+.assist-composer textarea:focus-visible, .assist-page button:focus-visible, .assist-page a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.assist-composer .btn { justify-content: center; min-height: 44px; }
+.assist-composer__count { grid-column: 1 / -1; font-size: 0.78rem; color: var(--muted); }
+
+@media (max-width: 900px) {
+  .assist-head__history { display: inline-flex; }
+  .assist-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 72px - 15rem); min-height: 440px; }
+  .assist-history { display: none; max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .assist-history.is-open { display: flex; }
+  .assist-chat { grid-row: 2; } /* also while the history is closed */
+}
+@media (max-width: 600px) {
+  .assist-head { margin-bottom: 1rem; padding-bottom: 1rem; }
+  .assist-scroll { padding: 1rem; }
+  .assist-empty { padding-top: 0.25rem; }
+  .assist-suggestions { grid-template-columns: minmax(0, 1fr); }
+  .assist-msg--user { max-width: 90%; }
+  .assist-composer { padding: 0.75rem 1rem 0.9rem; }
+  .assist-error { margin: 0 1rem 0.75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assist-dots i { animation: none; opacity: 0.7; }
+}

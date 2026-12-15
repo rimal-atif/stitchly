@@ -3,13 +3,14 @@
 Production deployment of the Stitchly MERN app plus its n8n email automation on a single Ubuntu VM running Docker Compose.
 This file contains no secrets.
 
-**Public URL:** https://stitchly.southindia.cloudapp.azure.com
+**Storefront:** https://stitchly-lyart.vercel.app (Vercel only, see `../vercel/README.md`)
+**API host:** https://stitchly.southindia.cloudapp.azure.com (pages here redirect to the storefront)
 
 ## Architecture
 
 ```
 Internet ──443/80──▶ Caddy (automatic Let's Encrypt HTTPS, security headers)
-                       ├─ /            → React storefront (static build, SPA fallback)
+                       ├─ /            → 302 to the same page on Vercel (no storefront on this VM)
                        ├─ /api/*       → api:5000   (Express 5, Node 24)
                        ├─ /uploads/*   → api:5000   (images served from MongoDB GridFS)
                        ├─ /webhook/*   → n8n:5678   (production webhooks only; /webhook/waha* → 404)

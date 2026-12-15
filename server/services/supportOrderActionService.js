@@ -221,7 +221,6 @@ const doCancel = async ({ session, customer, lang, action }) => {
 
 // ---------- modification ----------
 
-const ITEM_TYPES = ['size', 'color', 'quantity', 'remove_item'];
 const blockedReply = (lang, order, type) => ({
   text: say(lang, 'notModifiable', { number: order.orderNumber, status: lang === 'roman_ur' ? STATUS_RU[order.orderStatus] || order.orderStatus : order.orderStatus.toLowerCase(), what: WHAT[lang === 'roman_ur' ? 'roman_ur' : 'en'][type] || 'details' }),
   orders: [card(order, lang)],
@@ -536,6 +535,3 @@ export const handleOrderTurn = async ({ session, user, norm, raw, lang, action: 
   if (detected.intent === 'cancel') return startCancel({ session, customer, lang, order: found.order });
   return continueModify({ session, lang, order: found.order, modType: detected.modType, norm, raw });
 };
-
-// Used by the handover note: the customer's own account name for the agent (never sent to the browser)
-export const accountName = async (user) => (user?._id ? (await User.findById(user._id).select('name').lean())?.name || '' : '');

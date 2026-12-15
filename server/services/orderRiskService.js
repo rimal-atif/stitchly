@@ -269,15 +269,6 @@ export const syncAlertsForOrder = async (order, findings, { now = new Date() } =
   return created;
 };
 
-/** Evaluates and syncs one order (used right after its verification). */
-export const refreshOrderAlerts = async (orderOrId, settings) => {
-  const order = orderOrId?._id ? orderOrId : await Order.findById(orderOrId).lean();
-  if (!order) return [];
-  const s = settings || (await getAutomationSettings());
-  const others = await otherOrdersOf(order);
-  return syncAlertsForOrder(order, evaluateOrderRisk(order, others, s));
-};
-
 /*
  * Whole-store scan, run when an admin opens the automation pages (at most once a minute per process, unless
  * forced). No scheduler: the admin's request is the trigger. Looks at open orders from the last 90 days,
@@ -430,5 +421,3 @@ export const explainAlert = async (alertId, { provider = (req) => requestAiJson(
     return fallback;
   }
 };
-
-export const isValidAlertId = (id) => mongoose.isValidObjectId(id);

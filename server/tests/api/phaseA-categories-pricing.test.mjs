@@ -49,8 +49,8 @@ check('temporary admin and customer ready', Boolean(T && C1));
 // ---------------------------------------------------------------- 1. Hierarchy (real data, read-only)
 console.log('\n--- Category hierarchy');
 const EXPECTED = {
-  // Sapphire catalogue phase: Trousers & Shalwars and Abayas & Modest Wear added; Bridal Wear and Jewellery are
-  // hidden while they hold no active product (their only products were placeholder-only demos, now hidden)
+  // Sapphire catalogue phase: Trousers & Shalwars and Abayas & Modest Wear added; Bridal Wear and Jewellery
+  // retired (their only products were placeholder-only demos)
   'Eastern Wear': ['Abayas & Modest Wear', 'Casual Wear', 'Co-ord Sets', 'Formal & Festive Wear', 'Kurtas & Shirts', 'Ready to Wear', 'Trousers & Shalwars', 'Unstitched Suits'],
   'Western Wear': ['Dresses & Maxis', 'Jackets & Outerwear', 'Skirts', 'Tops & Shirts', 'Trousers & Pants', 'Western Co-ord Sets'],
   Accessories: ['Dupattas & Shawls', 'Footwear & Khussa', 'Handbags & Clutches', 'Scarves'],
@@ -64,25 +64,28 @@ for (const [root, subs] of Object.entries(EXPECTED)) {
   check(`${root} has the agreed subcategories`, JSON.stringify(names) === JSON.stringify(subs), names.join(', '));
 }
 const flat = tree.flatMap((c) => [c, ...c.subcategories]);
-check('retired categories are hidden from the store', !flat.some((c) => ['New Arrivals', 'Sale', 'skirts', 'skirts (retired)'].includes(c.name)));
+check('retired categories are hidden from the store', !flat.some((c) => ['New Arrivals', 'Sale', 'skirts', 'skirts (retired)', 'Bridal Wear', 'Jewellery'].includes(c.name)));
 
 // Ids from before Phase A must still exist, now with their new names
 const PRESERVED = {
   '6b0aa5a7297568b444cd0ec8': 'Eastern Wear', '6b0aa5a7297568b444cd0ec9': 'Western Wear', '6b0aa5a7297568b444cd0ece': 'Accessories',
   '6b0aa5a7297568b444cd0eca': 'Unstitched Suits', '6b0aa5a7297568b444cd0ecb': 'Formal & Festive Wear', '6b0aa5a7297568b444cd0ecd': 'Casual Wear',
-  '6b0aa5a7297568b444cd0ecc': 'Bridal Wear', '6b0aa5a7297568b444cd0ecf': 'Handbags & Clutches', '6b0aa5a7297568b444cd0ed0': 'Footwear & Khussa',
-  '6b0aa5a7297568b444cd0ed1': 'Jewellery', '6b11d1b7d25c53f60dd4351c': 'skirts (retired)',
+  '6b0aa5a7297568b444cd0ecf': 'Handbags & Clutches', '6b0aa5a7297568b444cd0ed0': 'Footwear & Khussa',
 };
-// New Arrivals and Sale are a product flag and a sale price, not categories. Their old records were deleted in
-// production (2026-12-15); an older database may still have them, but only inactive and without products.
-const RETIRED = ['6b0aa5a7297568b444cd0ed2', '6b0aa5a7297568b444cd0ed3'].map(oid);
+// Retired categories, deleted in production (2026-12-15). An older database may still have the records, but only
+// inactive and without active products. (New Arrivals is a product flag and Sale a sale price, not categories;
+// "skirts (retired)" was replaced by Skirts under Western Wear.)
+const RETIRED = {
+  '6b0aa5a7297568b444cd0ecc': 'Bridal Wear', '6b0aa5a7297568b444cd0ed1': 'Jewellery', '6b0aa5a7297568b444cd0ed2': 'New Arrivals',
+  '6b0aa5a7297568b444cd0ed3': 'Sale', '6b11d1b7d25c53f60dd4351c': 'skirts (retired)',
+};
+const retiredIds = Object.keys(RETIRED).map(oid);
 const presentIds = await db.collection('categories').find({ _id: { $in: Object.keys(PRESERVED).map(oid) } }).toArray();
-check('all 11 original category ids preserved with their new names', presentIds.length === 11 && presentIds.every((c) => PRESERVED[String(c._id)] === c.name));
-check('the retired skirts category is inactive, not deleted', presentIds.find((c) => c.name === 'skirts (retired)')?.isActive === false);
-check('no active "New Arrivals" or "Sale" category, and no product uses the old ones',
-  (await db.collection('categories').countDocuments({ name: /^(new arrivals|sale)$/i, isActive: true })) === 0
-  && (await db.collection('products').countDocuments({ category: { $in: RETIRED } })) === 0);
-check('empty Bridal Wear and Jewellery are hidden, not deleted', ['Bridal Wear', 'Jewellery'].every((n) => presentIds.some((c) => c.name === n && c.isActive === false)));
+check('all 8 original category ids still in use preserved with their new names', presentIds.length === 8 && presentIds.every((c) => PRESERVED[String(c._id)] === c.name));
+check('no retired category is active, and no active product or subcategory uses one',
+  (await db.collection('categories').countDocuments({ $or: [{ _id: { $in: retiredIds } }, { name: { $in: Object.values(RETIRED) } }], isActive: true })) === 0
+  && (await db.collection('products').countDocuments({ category: { $in: retiredIds }, isActive: true })) === 0
+  && (await db.collection('categories').countDocuments({ parentCategory: { $in: retiredIds } })) === 0);
 check('category names stay unique ignoring case ("Skirts" has no clash)', (await db.collection('categories').countDocuments({ name: /^skirts$/i })) === 1);
 
 // Every active real product is in a visible category; carts / orders / wishlists still point at real products
@@ -116,7 +119,9 @@ check('Ready to Wear lists exactly its active products from MongoDB', rtwList.le
 // (placeholder-only demo products, hidden in the Sapphire phase: still filed under Ready to Wear, not deleted)
 const lawnInDb = await db.collection('products').find({ name: { $in: MIGRATED_LAWN_SUITS }, category: oid(rtw._id) }).project({ name: 1 }).toArray();
 check('the stitched lawn suits are still filed under Ready to Wear', lawnInDb.length === MIGRATED_LAWN_SUITS.length, MIGRATED_LAWN_SUITS.filter((n) => !lawnInDb.some((p) => p.name === n)).join(', '));
-check('a retired category cannot be browsed (404)', (await call('GET', '/store/products?category=6b0aa5a7297568b444cd0ed3')).status === 404);
+for (const [id, name] of Object.entries(RETIRED)) {
+  check(`the retired category "${name}" cannot be browsed (404)`, (await call('GET', `/store/products?category=${id}`)).status === 404);
+}
 const kurtas = eastern.subcategories.find((s) => s.name === 'Kurtas & Shirts');
 const detail = (await call('GET', `/store/products/${activeProducts.find((p) => String(p.category) === String(kurtas._id))._id}`)).data.product;
 check('product details include subcategory and parent', detail.category.name === 'Kurtas & Shirts' && detail.category.parent?.name === 'Eastern Wear');
@@ -133,7 +138,7 @@ const renamed = await call('PUT', `/admin/categories/${SUB._id}`, { token: T, fo
 check('admin can rename a subcategory (id kept)', renamed.status === 200 && renamed.data.category.name === 'PA Sub Renamed' && String(renamed.data.category._id) === String(SUB._id));
 const adminList = (await call('GET', '/admin/categories', { token: T })).data;
 const adminNames = (adminList.categories || []).map((c) => c.name);
-check('admin list shows the new subcategories and the retired one', ['Ready to Wear', 'Skirts', 'Scarves', 'skirts (retired)'].every((n) => adminNames.includes(n)));
+check('admin list shows the new subcategories', ['Ready to Wear', 'Skirts', 'Scarves'].every((n) => adminNames.includes(n)));
 
 // ---------------------------------------------------------------- 3. Sale price + tags (validation)
 console.log('\n--- Product sale price and tags');

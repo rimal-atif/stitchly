@@ -46,7 +46,7 @@ fi
 # Chatwoot uploads (attachments, avatars). Database rows are in postgres-all.sql.gz; together they restore Chatwoot.
 CW=/var/lib/docker/volumes/stitchly_chatwoot_storage/_data
 [ -d "$CW" ] && tar -czf "$W/chatwoot-storage.tgz" -C "$CW" .
-tar -czf "$W/config.tgz" -C /opt/stitchly .env compose.yaml Caddyfile Caddyfile.chat mongo-init postgres-init scripts
+tar -czf "$W/config.tgz" -C /opt/stitchly .env compose.yaml Caddyfile Caddyfile.chat mongo-init postgres-init scripts waha-callback
 (cd "$W" && sha256sum * > SHA256SUMS)
 chmod 600 "$W"/*
 if [ -n "${BACKUP_STORAGE_ACCOUNT:-}" ]; then

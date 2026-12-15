@@ -10,7 +10,7 @@ cd /opt/stitchly
 set -a; . ./.env; set +a
 LOG=/var/log/stitchly/health.log; STATE=/var/lib/stitchly-health; mkdir -p "$STATE" /var/log/stitchly
 P=()
-for s in caddy mongo api n8n task-runners postgres redis redis-waha waha chatwoot-web chatwoot-sidekiq caddy-chat; do
+for s in caddy mongo api n8n task-runners postgres redis redis-waha waha waha-callback chatwoot-web chatwoot-sidekiq caddy-chat; do
   st=$(docker compose ps --format '{{.State}} {{.Health}}' "$s" 2>/dev/null)
   case "$st" in running*unhealthy*|"") P+=("container $s: ${st:-missing}");; running*) ;; *) P+=("container $s: $st");; esac
   id=$(docker compose ps -q "$s"); rc=$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)
@@ -26,6 +26,7 @@ docker compose exec -T redis-waha redis-cli ping 2>&1 | grep -q NOAUTH || P+=("W
 ws=$(docker compose exec -T waha sh -c 'curl -s -m 5 -H "X-Api-Key: $WAHA_API_KEY_PLAIN" "http://127.0.0.1:3000/api/sessions?all=true"' 2>/dev/null)
 echo "$ws" | grep -q '^\[' || P+=("WAHA API not answering")
 echo "$ws" | grep -qE '"status":"(FAILED|SCAN_QR_CODE)"' && P+=("WAHA session needs attention: $(echo "$ws" | grep -oE '"name":"[^"]*","status":"(FAILED|SCAN_QR_CODE)"' | head -3 | tr '\n' ' ')")
+scripts/waha-firewall.sh check || P+=("WAHA's outbound limits are missing (run scripts/waha-firewall.sh install)")
 # Any container above 90 % of its memory limit (it would be OOM-killed and restarted at 100 %)
 while read -r name pct; do pct=${pct%.*}; pct=${pct%\%}; [ "${pct:-0}" -ge 90 ] && P+=("container $name at ${pct}% of its memory limit"); done \
   < <(docker stats --no-stream --format '{{.Name}} {{.MemPerc}}' 2>/dev/null)

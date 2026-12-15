@@ -83,6 +83,7 @@ try {
   check('good form: 201', ok.status === 201 && ok.data.success, ok.text);
   check('conversation opened with the customer\'s name and e-mail', conv?.body.contact.name === 'Form Test' && conv.body.contact.email === 'form@example.invalid' && conv.auth === NEW, JSON.stringify(conv));
   check('the message carries subject, order number and line breaks', conv?.body.message.content === 'Subject: Late delivery\nOrder number: STL-261128-7K3QD\n\nFirst line here\nSecond line', conv?.body.message.content);
+  check('the automatic greeting counts as read, so no e-mail goes out before an agent replies', cw.calls.some((c) => c.path.endsWith('/update_last_seen') && c.auth === NEW));
   check('marked as a contact form message', conv?.body.custom_attributes.source === 'stitchly_contact_form' && conv.body.custom_attributes.order_number === 'STL-261128-7K3QD');
   const note = cw.calls.find((c) => c.path.endsWith('/messages'));
   check('private note warns that a guest is not verified', note?.body.private === true && note.body.content.includes('not verified') && note.body.content.includes('STL-261128-7K3QD') && note.bot === 'secret-bot-token');
@@ -146,7 +147,7 @@ try {
   const token = crypto.randomBytes(32).toString('base64url');
   session = await SupportSession.create({ tokenHash: crypto.createHash('sha256').update(token).digest('hex'), state: 'human_active', expiresAt: new Date(Date.now() + 3600e3), nextSeq: 2, chatwoot: { contactToken: HISTORY, conversationId: 77, setupDone: true } });
   await SupportMessage.create({ session: session._id, seq: 1, role: 'agent', text: 'Hello from the team', agentName: 'Agent', expiresAt: new Date(Date.now() + 3600e3) });
-  const seenCalls = () => cw.calls.filter((c) => c.path.endsWith('/update_last_seen'));
+  const seenCalls = () => cw.calls.filter((c) => c.path.endsWith('/update_last_seen') && c.auth === HISTORY);
   const poll = async (q) => { const r = await get(`/session${q}`, { 'X-Support-Session': token }); await sleep(300); return r; };
   const closed = await poll('');
   check('panel closed: the reply is not marked as read', closed.data?.messages?.length === 1 && seenCalls().length === 0, JSON.stringify(closed.data));

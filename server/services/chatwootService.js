@@ -95,6 +95,9 @@ export const createConversation = async (contactToken, { name, email, message, c
   });
   const id = Number(data?.id);
   if (!Number.isInteger(id) || id <= 0) throw new ChatwootError('Chatwoot did not return a conversation id', { retryable: false });
+  // Chatwoot answers at once with its automatic greeting. Unless that counts as read, it e-mails the customer
+  // "You have new messages" although nobody has replied yet. A later reply by an agent is still e-mailed.
+  await markConversationSeen(contactToken).catch((err) => console.warn(`[chatwoot] greeting not marked as read (conversation ${id}): ${err?.message || err}`));
   return id;
 };
 

@@ -70,6 +70,7 @@ const stub = http.createServer((req, res) => {
         cw.conversations.set(rec.auth, id);
         return send(200, { id, messages: [] });
       }
+      if (url.pathname === '/api/v1/widget/conversations/update_last_seen') return send(200, {});
       if (url.pathname === '/api/v1/widget/messages') {
         const conv = cw.conversations.get(rec.auth);
         if (!conv) return send(404, { error: 'no conversation' });
@@ -282,6 +283,7 @@ r = await call('POST', '/support/handover', { session: S1, json: { name: 'PE Gue
 check('handover accepted -> state handover_requested', r.status === 200 && r.data?.state === 'handover_requested', `(${r.status} ${r.data?.message || ''})`);
 check('customer is told a person will reply here', r.data?.messages?.some((m) => m.role === 'system' && /Connecting you with the Stitchly team/.test(m.text)));
 const conv = callsTo('/widget/conversations', mark);
+check('the automatic greeting counts as read (no e-mail before an agent replies)', callsTo('/update_last_seen', mark).length === 1);
 check('one Chatwoot contact + one conversation created in the website inbox', callsTo('/widget/config', mark).length === 1 && conv.length === 1 && conv[0].site === SITE_TOKEN);
 check('guest name passed, no e-mail invented', conv[0]?.body?.contact?.name === 'PE Guest' && !conv[0]?.body?.contact?.email);
 check('the customer\'s request opens the conversation', /Need help with sizing/.test(conv[0]?.body?.message?.content || ''));

@@ -24,7 +24,7 @@ router.use('/orders', adminOrderRoutes);
 router.use('/inventory', adminInventoryRoutes);
 router.use('/customers', adminCustomerRoutes);
 router.use('/automation', adminAutomationRoutes); // Milestone 5 — smart automation
-router.use('/assistant', adminAssistantRoutes); // read-only Admin Assistant chat
+router.use('/assistant', adminAssistantRoutes); // Admin Assistant chat (questions, and changes confirmed with a button)
 router.post('/ai/product-description', createProductDescription); // AI description suggestion (nothing is saved)
 
 export default router;

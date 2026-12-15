@@ -145,7 +145,7 @@ const orderVerification = {
         list('Order', [{ title: r.orderNumber, badge: r.orderStatus, detail: v?.checkedAt ? `Checked ${showDateTime(v.checkedAt)}` : '', link: { to: `/admin/orders/${found.id}` }, ref: { type: 'order', id: found.id } }]),
         ...(v?.failures?.length ? [list('Checks that did not pass', v.failures.map((f) => ({ title: String(f.message || f.key), detail: String(f.action || ''), tone: 'bad' })))] : []),
         ...(v?.checks?.length ? [list('All checks', v.checks.map((c) => ({ title: String(c.label || c.key), detail: String(c.detail || ''), badge: c.ok ? 'Passed' : 'Not passed', tone: c.ok ? 'on' : 'bad' })))] : []),
-        ...(open.length ? [list('Open alerts', open.map((a) => ({ title: a.title, detail: a.reason, badge: a.priority, tone: a.priority === 'high' ? 'bad' : 'wait' })))] : []),
+        ...(open.length ? [list('Open alerts', open.map((a) => ({ title: a.title, detail: a.reason, badge: a.priority, tone: a.priority === 'high' ? 'bad' : 'wait', alertRef: { type: 'alert', id: a.id } })))] : []),
       ],
     };
   },

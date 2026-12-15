@@ -30,6 +30,7 @@ const openAlerts = {
           tone: a.priority === 'high' ? 'bad' : 'wait',
           link: { to: `/admin/orders/${a.orderId}` },
           ref: { type: 'order', id: a.orderId },
+          alertRef: { type: 'alert', id: a.id },
         })), { more: { to: '/admin/automation', search: { tab: 'attention' } } }),
         saved,
       ],

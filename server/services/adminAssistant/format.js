@@ -60,6 +60,18 @@ export const orderItem = (o) => ({
   link: { to: `/admin/orders/${o._id}` },
   ref: { type: 'order', id: String(o._id) },
 });
+// The short number an admin can use to name a review
+export const reviewNumber = (r) => `#${String(r._id).slice(-6)}`;
+export const reviewQuote = (r) => (r.comment ? `“${r.comment.slice(0, 160)}${r.comment.length > 160 ? '…' : ''}”` : '');
+/** The reviewer's name is left out. The text is shown as a quotation and is never given to the AI. */
+export const reviewItem = (r) => ({
+  title: r.product?.name || 'Deleted product',
+  detail: [reviewNumber(r), reviewQuote(r), showDate(r.createdAt)].filter(Boolean).join(' · '),
+  value: `${r.rating} / 5`,
+  badge: r.isApproved ? 'Approved' : 'Hidden',
+  tone: r.isApproved ? 'on' : 'off',
+  ref: { type: 'review', id: String(r._id) },
+});
 export const stockTone = (stock) => (stock <= 0 ? 'bad' : stock <= LOW_STOCK_THRESHOLD ? 'wait' : 'on');
 export const productItem = (p, extra = {}) => ({
   title: p.name,
@@ -70,3 +82,6 @@ export const productItem = (p, extra = {}) => ({
   ref: { type: 'product', id: String(p._id || p.productId) },
   ...extra,
 });
+
+/** The records named in an answer, in order, so "the second one" can be found again */
+export const refsIn = (blocks) => blocks.flatMap((b) => b.items || []).flatMap((i) => [i.ref, i.alertRef]).filter(Boolean).slice(0, 60);

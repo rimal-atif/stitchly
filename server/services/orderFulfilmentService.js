@@ -71,13 +71,27 @@ export const customerCancelBlock = (order) => {
   return '';
 };
 
+/*
+ * A cancellation writes down which units go back to stock (restock.items), worked out from the order's items. The
+ * items can change while the order is open (a customer changes a quantity or removes a piece in the chat), so the
+ * cancellation applies only to the exact order it was worked out from: same status, same updatedAt and the same
+ * number of recorded modifications (every item change adds one, so a change within the same millisecond counts too).
+ * If the order changed in between, it is read again and the stock lines are worked out again.
+ */
+const sameOrderAs = (order) => ({
+  orderStatus: order.orderStatus,
+  ...(order.updatedAt ? { updatedAt: order.updatedAt } : {}),
+  [`modifications.${order.modifications?.length || 0}`]: { $exists: false },
+});
+const MAX_CANCEL_ATTEMPTS = 5;
+
 /**
- * The customer cancels their own order. Compare-and-set on (id, customer, status): ownership and eligibility are
- * checked in the same atomic write, so a second request (double click, two tabs) finds nothing to cancel.
- * Stock goes back through restoreStock (claimed per line, never twice).
+ * The customer cancels their own order. Compare-and-set on the customer and the exact order that was read: ownership
+ * and eligibility are checked in the same atomic write, so a second request (double click, two tabs) finds nothing
+ * to cancel. Stock goes back through restoreStock (claimed per line, never twice).
  * @returns { order } the cancelled order, or { already: true, order } when it was cancelled meanwhile
  */
-export const cancelOrderAsCustomer = async (orderId, customer, { reason = '' } = {}) => {
+export const cancelOrderAsCustomer = async (orderId, customer, { reason = '' } = {}, attempt = 1) => {
   const order = await Order.findOne({ _id: orderId, customer: customer._id }).lean();
   if (!order) throw new ApiError(404, 'Order not found');
   const block = customerCancelBlock(order);
@@ -88,7 +102,7 @@ export const cancelOrderAsCustomer = async (orderId, customer, { reason = '' } =
   const now = new Date();
   const actor = { _id: customer._id, name: customer.name || 'Customer', role: 'customer' };
   const updated = await Order.findOneAndUpdate(
-    { _id: orderId, customer: customer._id, orderStatus: from },
+    { _id: orderId, customer: customer._id, ...sameOrderAs(order) },
     {
       $set: { orderStatus: 'Cancelled', cancelledAt: now, cancelReason: reason || 'Cancelled by the customer', restock: { status: 'pending', items: restockLinesFor(order) } },
       $push: { statusHistory: historyEntry(from, 'Cancelled', actor, reason || 'Cancelled by the customer in the chat') },
@@ -98,6 +112,8 @@ export const cancelOrderAsCustomer = async (orderId, customer, { reason = '' } =
   if (!updated) {
     const fresh = await Order.findOne({ _id: orderId, customer: customer._id }).lean();
     if (fresh?.orderStatus === 'Cancelled') return { already: true, order: fresh };
+    // Still in the same status: something else about the order changed (for example its items) — work it out again
+    if (fresh?.orderStatus === from && attempt < MAX_CANCEL_ATTEMPTS) return cancelOrderAsCustomer(orderId, customer, { reason }, attempt + 1);
     throw new ApiError(409, `This order was just updated (it is now ${fresh?.orderStatus || 'unknown'}).`, { code: 'STATUS_CHANGED', current: fresh?.orderStatus });
   }
   return { order: await restoreStock(updated._id) };
@@ -109,7 +125,8 @@ export const cancelOrderAsCustomer = async (orderId, customer, { reason = '' } =
  * @param admin     req.user (an admin)
  * @param input     validated { status, note, shipping, cancelReason }
  */
-export const changeOrderStatus = async (orderId, admin, { status, note, shipping, cancelReason }) => {
+export const changeOrderStatus = async (orderId, admin, input, attempt = 1) => {
+  const { status, note, shipping, cancelReason } = input;
   const order = await Order.findById(orderId).lean();
   if (!order) throw new ApiError(404, 'Order not found');
 
@@ -131,14 +148,16 @@ export const changeOrderStatus = async (orderId, admin, { status, note, shipping
     set.restock = { status: 'pending', items: restockLinesFor(order) };
   }
 
-  // Compare-and-set: only applies if nobody changed the status in the meantime
+  // Compare-and-set: only applies if nobody changed the status in the meantime. A cancellation also needs the items it
+  // returns to stock to be the order's current ones (see sameOrderAs).
   const updated = await Order.findOneAndUpdate(
-    { _id: orderId, orderStatus: from },
+    { _id: orderId, ...(status === 'Cancelled' ? sameOrderAs(order) : { orderStatus: from }) },
     { $set: set, $push: { statusHistory: historyEntry(from, status, admin, note || (status === 'Cancelled' ? cancelReason : '')) } },
     { returnDocument: 'after', runValidators: true }
   );
   if (!updated) {
     const fresh = await Order.findById(orderId).select('orderStatus').lean();
+    if (status === 'Cancelled' && fresh?.orderStatus === from && attempt < MAX_CANCEL_ATTEMPTS) return changeOrderStatus(orderId, admin, input, attempt + 1);
     throw new ApiError(409, `This order was just updated by someone else (it is now ${fresh?.orderStatus || 'unknown'}). Please refresh.`, {
       code: 'STATUS_CHANGED',
       current: fresh?.orderStatus,
@@ -201,7 +220,8 @@ export const restoreStock = async (orderId) => {
       // Give the line back so "Retry restock" can finish it later
       await Order.updateOne(
         { _id: orderId, 'restock.items.product': line.product },
-        { $set: { 'restock.items.$.state': 'pending' }, $unset: { 'restock.items.$.at': '' } }
+        // (and reopen the record: a parallel retry may have seen no pending line and marked it "done" meanwhile)
+        { $set: { 'restock.items.$.state': 'pending', 'restock.status': 'pending' }, $unset: { 'restock.items.$.at': '', 'restock.completedAt': '' } }
       ).catch(() => {});
     }
   }
@@ -217,21 +237,22 @@ export const restoreStock = async (orderId) => {
 
 /**
  * Adds or updates courier details. Not allowed on cancelled orders.
- * @returns { order, previous } — the updated order (null if it was cancelled meanwhile) and the shipping block
+ * @returns { saved, previous } — saved is false if the order was cancelled meanwhile; previous is the shipping block
  *          before this change (used to decide whether the customer-facing details changed).
  */
 export const saveShipping = async (orderId, shipping) => {
-  const order = await Order.findById(orderId).select('orderStatus shipping').lean();
+  const order = await Order.findById(orderId).select('orderStatus').lean();
   if (!order) throw new ApiError(404, 'Order not found');
   if (!['Preparing', 'Shipped', 'Delivered'].includes(order.orderStatus)) {
     throw new ApiError(409, 'Shipping details can be added once the order is being prepared, shipped or delivered.', {
       code: 'INVALID_STATUS',
     });
   }
-  const updated = await Order.findOneAndUpdate(
+  // Returns the order as it was just before this write, so two identical requests at once count as ONE change
+  const before = await Order.findOneAndUpdate(
     { _id: orderId, orderStatus: { $ne: 'Cancelled' } },
     { $set: { shipping: { ...shipping, updatedAt: new Date() } } },
-    { returnDocument: 'after', runValidators: true }
-  );
-  return { order: updated, previous: order.shipping || null };
+    { returnDocument: 'before', runValidators: true }
+  ).lean();
+  return { saved: Boolean(before), previous: before?.shipping || null };
 };

@@ -71,12 +71,17 @@ const PRESERVED = {
   '6b0aa5a7297568b444cd0ec8': 'Eastern Wear', '6b0aa5a7297568b444cd0ec9': 'Western Wear', '6b0aa5a7297568b444cd0ece': 'Accessories',
   '6b0aa5a7297568b444cd0eca': 'Unstitched Suits', '6b0aa5a7297568b444cd0ecb': 'Formal & Festive Wear', '6b0aa5a7297568b444cd0ecd': 'Casual Wear',
   '6b0aa5a7297568b444cd0ecc': 'Bridal Wear', '6b0aa5a7297568b444cd0ecf': 'Handbags & Clutches', '6b0aa5a7297568b444cd0ed0': 'Footwear & Khussa',
-  '6b0aa5a7297568b444cd0ed1': 'Jewellery', '6b0aa5a7297568b444cd0ed2': 'New Arrivals', '6b0aa5a7297568b444cd0ed3': 'Sale',
-  '6b11d1b7d25c53f60dd4351c': 'skirts (retired)',
+  '6b0aa5a7297568b444cd0ed1': 'Jewellery', '6b11d1b7d25c53f60dd4351c': 'skirts (retired)',
 };
+// New Arrivals and Sale are a product flag and a sale price, not categories. Their old records were deleted in
+// production (2026-12-15); an older database may still have them, but only inactive and without products.
+const RETIRED = ['6b0aa5a7297568b444cd0ed2', '6b0aa5a7297568b444cd0ed3'].map(oid);
 const presentIds = await db.collection('categories').find({ _id: { $in: Object.keys(PRESERVED).map(oid) } }).toArray();
-check('all 13 original category ids preserved with their new names', presentIds.length === 13 && presentIds.every((c) => PRESERVED[String(c._id)] === c.name));
-check('retired categories are inactive, not deleted', presentIds.filter((c) => ['New Arrivals', 'Sale', 'skirts (retired)'].includes(c.name)).every((c) => c.isActive === false));
+check('all 11 original category ids preserved with their new names', presentIds.length === 11 && presentIds.every((c) => PRESERVED[String(c._id)] === c.name));
+check('the retired skirts category is inactive, not deleted', presentIds.find((c) => c.name === 'skirts (retired)')?.isActive === false);
+check('no active "New Arrivals" or "Sale" category, and no product uses the old ones',
+  (await db.collection('categories').countDocuments({ name: /^(new arrivals|sale)$/i, isActive: true })) === 0
+  && (await db.collection('products').countDocuments({ category: { $in: RETIRED } })) === 0);
 check('empty Bridal Wear and Jewellery are hidden, not deleted', ['Bridal Wear', 'Jewellery'].every((n) => presentIds.some((c) => c.name === n && c.isActive === false)));
 check('category names stay unique ignoring case ("Skirts" has no clash)', (await db.collection('categories').countDocuments({ name: /^skirts$/i })) === 1);
 
@@ -128,7 +133,7 @@ const renamed = await call('PUT', `/admin/categories/${SUB._id}`, { token: T, fo
 check('admin can rename a subcategory (id kept)', renamed.status === 200 && renamed.data.category.name === 'PA Sub Renamed' && String(renamed.data.category._id) === String(SUB._id));
 const adminList = (await call('GET', '/admin/categories', { token: T })).data;
 const adminNames = (adminList.categories || []).map((c) => c.name);
-check('admin list shows the new subcategories and the retired ones', ['Ready to Wear', 'Skirts', 'Scarves', 'Sale', 'New Arrivals'].every((n) => adminNames.includes(n)));
+check('admin list shows the new subcategories and the retired one', ['Ready to Wear', 'Skirts', 'Scarves', 'skirts (retired)'].every((n) => adminNames.includes(n)));
 
 // ---------------------------------------------------------------- 3. Sale price + tags (validation)
 console.log('\n--- Product sale price and tags');

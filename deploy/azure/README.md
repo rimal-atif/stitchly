@@ -61,12 +61,12 @@ if every container reached its limit at once, plus 2 GB swap; typical free memor
 | Item | Configuration |
 |---|---|
 | Image | `devlikeapro/waha:gows-2026.11.1` (Apache-2.0, Core edition — all former Plus features free since 2026.6.1), engine GOWS (no browser) |
-| Networks | `automation` + `data`, **both internal**: WAHA has no internet access, no published port and no Caddy route. WhatsApp cannot be reached until egress is deliberately added in the linking phase |
+| Networks | Internal `automation`, `waha-redis`, `waha-chatwoot`, `waha-gateway`, plus `waha-egress` for outbound HTTPS only (see "WhatsApp inbox" below). No published port and no Caddy route to WAHA |
 | API auth | `WAHA_API_KEY=sha512:<hash>`; clients send the plain key (`WAHA_API_KEY_PLAIN`) in `X-Api-Key`. Only `/ping` is unauthenticated |
 | Dashboard | enabled, user `stitchly-admin`, password `WAHA_DASHBOARD_PASSWORD`; reachable only from inside the Docker networks. Swagger disabled (credentials set so WAHA never generates and logs one) |
 | Sessions | local file storage in volume `stitchly_waha_sessions` (`/app/.sessions`); no PostgreSQL. `WHATSAPP_RESTART_ALL_SESSIONS=false` (stopped sessions are never auto-started) |
-| Webhooks | `http://n8n:5678/webhook/waha-events`, events `session.status,message,message.ack`, HMAC-SHA512 (`WAHA_WEBHOOK_HMAC_KEY`, header `X-Webhook-Hmac`), exponential retries ×6 |
-| Chatwoot app | `WAHA_APPS_ENABLED=true`, `WAHA_APPS_ON=chatwoot`, Redis queues `waha-stitchly:*` (Redis ACL user `waha`: only `waha-*` keys, no admin/dangerous commands). Inert until a Chatwoot app is added to a session |
+| Webhooks | `http://n8n:5678/webhook/waha-events`, event `session.status` only since 2026-12-16 (no messages), HMAC-SHA512 (`WAHA_WEBHOOK_HMAC_KEY`, header `X-Webhook-Hmac`), exponential retries ×6 |
+| Chatwoot app | `WAHA_APPS_ENABLED=true`, `WAHA_APPS_ON=chatwoot`, Redis queues `waha-stitchly:*` (Redis ACL user `waha`: only `waha-*` keys, no admin/dangerous commands). Used by the WhatsApp inbox, see below |
 | Memory | `mem_limit 640m`, Node heap capped at 320 MB (image default allowed 16 GB). Idle ≈ 230 MB |
 
 n8n (all new; no existing workflow changed). Credentials `WahaApiKeyCred01` (header auth) and `WahaHookHmacCred1` (crypto)
@@ -95,15 +95,27 @@ Known limits: the sender retries client errors (4xx) too (3 tries, harmless); WA
 WhatsApp session (measure after linking); a real WAHA-signed delivery was observed reaching n8n once (retried on 404
 before the workflow existed) but end-to-end message events can only be verified after a number is linked.
 
-**Linking a WhatsApp number later (NOT done — needs your approval and a dedicated number):**
-1. Give WAHA internet egress: add a non-internal network for `waha` only (e.g. `waha_egress`), `docker compose up -d --no-deps waha`.
-2. Open the dashboard through SSH: temporarily publish `127.0.0.1:3001:3000` for `waha`, then
-   `ssh -i ~/.ssh/stitchly_azure -L 3001:127.0.0.1:3001 azureuser@stitchly-api.southindia.cloudapp.azure.com` and open
-   `http://localhost:3001/dashboard` (user `stitchly-admin`). Remove the published port afterwards.
-3. Create and start session `default`, and scan the QR code with WhatsApp on the dedicated phone (Linked devices).
-4. Confirm `session.status` `WORKING` arrives in `stitchly_whatsapp_log`; health checks then alert on `FAILED`/`SCAN_QR_CODE`.
-5. Change the hard stop in the sender's `Prepare` node, wire the event router to the sender for opted-in customers,
-   test with your own number in `test`-like conditions, then set `WHATSAPP_MODE=live`.
+### WhatsApp inbox (WAHA + Chatwoot, prepared 2026-12-16) — no phone linked, session never started
+
+| Part | How it works |
+|---|---|
+| Outbound | Only `waha` joins `waha-egress` (bridge `br-waha-out`). `scripts/waha-firewall.sh` allows Azure DNS and TCP 443 to public addresses; other ports, this server, private ranges and Azure's metadata service are dropped. Applied at boot by `stitchly-waha-firewall.service` before Docker; `health.sh` checks it |
+| WAHA → Chatwoot | `https://<SITE_ADDRESS>:8443`, resolved on `waha-gateway` to `caddy-chat` (valid certificate, traffic stays on the server) |
+| Chatwoot → WAHA | Inbox callback `https://<SITE_ADDRESS>:8443/waha-callback/default/<app id>`. `Caddyfile.chat` accepts POST on that exact path from `SERVER_PUBLIC_IP` only; `waha-callback` then checks Chatwoot's HMAC signature, age (5 min) and repeats, because WAHA does not check it. Chatwoot's protection against private addresses stays on |
+| Inbox | "Stitchly WhatsApp" (API, id 2), one conversation per contact, no greeting or auto-reply. WAHA uses the existing administrator's access token, stored in WAHA's volume |
+| Session | `default`, STOPPED. Groups, status, channels and broadcasts ignored; WAHA keeps no chat or message copies |
+| Privacy | n8n gets no messages. Queue jobs (they contain text) are kept 1 h, failed ones 24 h. WAHA logs the text of undeliverable messages, so its log is limited to 2 × 2 MB |
+
+Set up again on a new server: `setup-whatsapp-inbox.sh inbox`, `waha-firewall.sh install`,
+`docker compose up -d --no-deps waha waha-callback caddy-chat`, `setup-whatsapp-inbox.sh connect`.
+The "WhatsApp Integration (WAHA)" conversation in the inbox controls the session: `status` and `help` are harmless,
+`start`, `restart`, `qr`, `stop` and `logout` act on the phone connection. If the inbox's signing secret is ever reset,
+run `setup-whatsapp-inbox.sh inbox` and recreate `waha-callback`.
+
+**Linking the phone (owner only):** run `scripts/waha-tunnel.ps1`, open `http://localhost:3001/dashboard` (user
+`stitchly-admin`, `WAHA_DASHBOARD_PASSWORD`; API key `WAHA_API_KEY_PLAIN`), start session `default` and scan the QR code.
+**Undo:** stop the session, then delete the Chatwoot app in WAHA; the inbox can stay.
+Automated sending stays off (`WHATSAPP_MODE=off`, and `live` is refused in the sender's code).
 
 | Item | Value |
 |---|---|
@@ -209,10 +221,7 @@ in Brevo (SMTP & API → SMTP), add to `/opt/stitchly/.env`: `SMTP_ADDRESS=smtp-
 `SMTP_ENABLE_STARTTLS_AUTO=true`, add the same names to both Chatwoot services' `environment`, then
 `docker compose up -d --no-deps chatwoot-web chatwoot-sidekiq`. Inbound email (customers answering by email into Chatwoot) is off.
 
-**WhatsApp readiness:** WAHA and Chatwoot already share the internal `data` network (verified both ways; WAHA's API
-still needs its key). For the later integration: an API inbox in Chatwoot, the WAHA Chatwoot app configured per
-session (Chatwoot URL `http://chatwoot-web:3000`, account id 1, inbox token, an agent token), and `WAHA_PUBLIC_URL`
-for media links. Nothing of this is connected; `WHATSAPP_MODE=off`.
+**WhatsApp:** see "WhatsApp inbox" above.
 
 ### AI customer support + Chatwoot handover (Phase 4, 2026-12-13)
 
@@ -261,6 +270,9 @@ shown to the customer.
 | `scripts/deploy-update.sh` | Ship the committed backend from the PC: `api` (default), `caddy` or `config`; restarts only what it changes |
 | `scripts/update-ssh-ip.ps1` | Re-allow SSH after your home IP changes |
 | `scripts/n8n-tunnel.ps1` | Open the n8n editor over SSH |
+| `scripts/waha-tunnel.ps1` | Open WAHA's private dashboard over SSH |
+| `scripts/waha-firewall.sh` | On the VM: limit WAHA's outbound traffic (`install`, `check`, `remove`) |
+| `scripts/setup-whatsapp-inbox.sh` | On the VM: Chatwoot inbox, WAHA session and app, without starting the session |
 | `scripts/enable-chatwoot-smtp.sh` | Turn on Chatwoot email once a Brevo SMTP key exists |
 | `scripts/setup-support-handover.sh` | On the VM: create/reuse the Chatwoot agent bot + signed webhook for the AI support handover, write their values into `.env` |
 

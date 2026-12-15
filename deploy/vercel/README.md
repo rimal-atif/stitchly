@@ -41,10 +41,10 @@ stops with an error if `VITE_API_BASE_URL` is missing, not https, or points at l
 
 ## Azure side (CORS)
 
-`CORS_EXTRA_ORIGINS` in `/opt/stitchly/.env` (passed through `compose.yaml`) lists the exact https origins allowed
-besides `CLIENT_URL`: currently `https://stitchly-lyart.vercel.app`. No wildcards; Vercel's per-deployment preview
-URLs are deliberately **not** allowed. `CLIENT_URL` stays the Azure address and is still used for e-mail links.
-After changing the value: `cd /opt/stitchly && sudo docker compose up -d --no-deps api`.
+`STOREFRONT_URL` in `/opt/stitchly/.env` (default in `compose.yaml`: `https://stitchly-lyart.vercel.app`) becomes the API's
+`CLIENT_URL`: the address of every page link in customer/admin e-mails, and always allowed by CORS.
+`CORS_EXTRA_ORIGINS` lists any further exact https origins; during the watch period (below) it holds the old Azure
+origin. No wildcards; Vercel's per-deployment preview URLs are deliberately **not** allowed. After changing a value: `cd /opt/stitchly && sudo docker compose up -d --no-deps api`.
 
 ## Deploying a new version
 
@@ -56,12 +56,30 @@ vercel deploy --prod --yes    # builds on Vercel with the Production variables a
 
 Then check the live site (home, shop, product page refresh, a 404 path, the chat widget) and the browser console.
 To roll back: `vercel rollback` (or promote the previous deployment in the Vercel dashboard).
-The Azure copy of the storefront (`/opt/stitchly/web`, built by `deploy/azure/scripts/deploy-update.sh`) keeps
-working as before; both builds use the same API.
+
+## Vercel is the only storefront (since 2026-12-15)
+
+The Azure host serves the API, images, webhooks and Chatwoot only. Page requests there (old e-mail links, bookmarks)
+get a **302** to the same path and query on Vercel (`deploy/azure/Caddyfile`). `deploy-update.sh` no longer builds or
+uploads a storefront. Links are stored in each automation event when it is created; event ids do not contain the address.
+
+**Watch period: 2026-12-15 10:51 UTC to 2026-12-22 (earliest) / 2026-12-29 (full two weeks).** Until then the old files
+stay on the VM, unused, for a quick rollback. Rollback copies: `/var/backups/stitchly-manual/pre-frontend-retirement`
+(old `Caddyfile`, `compose.yaml`, `.env`, `web.tgz`, server code; `SHA256SUMS`).
+Rollback of the redirect: write the old `Caddyfile` back in place (`cat`, not `cp`/`mv` of a new file), then
+`caddy reload`. Rollback of the e-mail links: restore the old `.env` + `compose.yaml`, then recreate only `api`.
+
+Final cleanup, only after the watch period, a fresh verified backup and a passing live check:
+1. Remove `./web:/srv/web:ro` from `compose.yaml`; empty `CORS_EXTRA_ORIGINS` in `.env` and reset its example.
+2. `docker compose up -d --no-deps caddy`, then `docker compose up -d --no-deps api`. Never a plain `up -d` here.
+3. Check the API, images, webhooks, certificate and redirects, then delete `/opt/stitchly/web` and
+   `/opt/stitchly/web.pre-phase3` (exactly these two folders).
+4. Keep the Azure host name, the Caddy site and the redirect: old e-mails still point there.
 
 ## Custom domain
 
-Not configured. Adding one needs a DNS change at the domain owner and then the new origin in `CORS_EXTRA_ORIGINS`.
+Not configured. Adding one needs a DNS change at the domain owner and then the new address in `STOREFRONT_URL` and in the
+`Caddyfile` redirect (keep the old Vercel origin in `CORS_EXTRA_ORIGINS` for a while).
 
 ## Live verification (2026-12-15)
 

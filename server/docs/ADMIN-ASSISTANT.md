@@ -1,7 +1,8 @@
-# Admin Assistant (read-only chat)
+# Admin Assistant
 
-`/admin/assistant` answers an administrator's questions about the shop's own data, in English or Roman Urdu. It is separate
-from the customer chat: its own routes, models, history and rate limit.
+`/admin/assistant` answers an administrator's questions about the shop's own data, in English or Roman Urdu, and prepares a
+few everyday changes that happen only when the administrator presses **Confirm Action**. It is separate from the customer
+chat: its own routes, models, history, confirmations and rate limits.
 
 ## How a question is answered
 
@@ -13,6 +14,75 @@ from the customer chat: its own routes, models, history and rate limit.
 4. The lookups read MongoDB through the existing services, and the server writes the answer from what they return.
 
 Gemini never receives a record or a figure, and no text it writes is shown. There is no lookup that changes anything.
+
+## Changes the assistant can prepare
+
+| Action | What it does | Existing service | Refused when |
+| --- | --- | --- | --- |
+| `update_order_status` | next status: Confirmed, Preparing, Shipped, Delivered | `orderAdminService.updateStatus` | it is not the next step, or the order is final |
+| `update_shipping` | courier and/or tracking number; whatever is not mentioned, notes included, is kept | `orderAdminService.updateShipping` | the order is not Preparing, Shipped or Delivered; the value looks like a phone number or e-mail address |
+| `retry_order_verification` | runs the automatic checks again | `orderVerificationService.rerunOrderVerification` | the order is not Pending, or is being checked right now |
+| `approve_review`, `hide_review` | shows or hides one review; its text is never changed | `reviewAdminService.setReviewStatus` | it already is |
+| `close_alert` | resolves (default) or dismisses one open alert | `orderRiskService.closeAlert` | it is closed, or stock of a cancelled order is still to be returned |
+
+**Not available on purpose (Phase 3):** cancelling orders, refunds, prices, stock and restocking, activating or deleting
+anything, customer and admin accounts, automation settings, sending messages. The assistant says that these need a separate
+controlled workflow.
+
+### From a request to a change
+
+1. **Request.** Gemini or the keyword rules name one action from the fixed list in `services/adminAssistant/actions/`. An
+   unknown action, a wrong argument, or an action mixed with lookups rejects the plan. Several records at once are refused.
+2. **Nothing is guessed.** An order, review or alert, a status, a courier and a tracking number count only if the
+   administrator wrote them (or chose one from a list). Otherwise the assistant asks, with the possible records to choose from.
+3. **Preview.** The record is read and the rules are checked. The card shows current and proposed values and what will happen.
+   Only the chat and a confirmation record (`AdminActionConfirmation`) are written.
+4. **Confirm Action.** The server claims the confirmation, checks everything again, writes the audit record, calls the existing
+   service, reads the record again and reports what it found.
+
+A message never confirms anything: "yes", "ok" or "kar do" is answered with a pointer to the button.
+
+### Confirmation rules
+
+```
+pending ─▶ executing ─▶ succeeded | failed | stale | unverified
+        └▶ cancelled | expired
+```
+
+- The id has 256 random bits and works only together with the same administrator and the same conversation. The browser sends
+  only the two ids; the action, record and values are stored on the server, so nothing else in a request is looked at.
+- It can be confirmed for **5 minutes**. Expired and cancelled ones never run; "New preview" makes a new one.
+- **Once:** one atomic update moves `pending` to `executing`. Double clicks, two tabs and a request repeated after a lost
+  connection run it once; the others get the stored result (or 202 while it is running).
+- **Stale:** the record must be as it was for the preview. For orders and reviews the service repeats that check inside its
+  own write (`unchangedSince`), so a change at the last moment is noticed too. The answer then contains a fresh preview.
+- **Restart:** nothing resumes by itself. A waiting one still needs the button. One that was interrupted is shown as "please
+  check this record" after two minutes and is never repeated.
+- They are removed together with their conversation.
+
+### Audit
+
+Every confirmed action writes `assistant.<action>` with the administrator, record, confirmation id, values before and after, and
+the result. This is in addition to the record the existing service writes.
+
+The record is written **before** the change with outcome `started`; if that fails, nothing is changed. It is completed afterwards
+with `success` or `failed`. If completing it fails, the action is shown as "please check this record" instead of done, and the
+`started` record remains. A confirmation refused because the record changed is logged as `assistant.action_rejected`. Names,
+addresses, phone numbers, e-mail addresses, shipping notes and review text are never recorded.
+
+## API
+
+All routes need a signed-in administrator (401 / 403 otherwise), checked again on every request.
+
+| Route (`/api/admin/assistant`) | Purpose |
+| --- | --- |
+| `GET /`, `GET /sessions`, `GET /sessions/:id` | page settings, own conversations, one conversation with the current state of its confirmations |
+| `POST /messages` `{ message, sessionId? }` | a question or a request |
+| `POST /confirmations/:id/confirm` `{ sessionId }` | 200 done (also when repeated), 202 running, 409 not carried out with the reason |
+| `POST /confirmations/:id/cancel` `{ sessionId }` | 200 cancelled, 409 already used or expired |
+| `POST /confirmations/:id/renew` `{ sessionId }` | a new preview for an expired or failed one |
+
+Unknown ids, another administrator's and another conversation's all answer 404.
 
 ## Sales figures
 
@@ -29,10 +99,23 @@ counts in "all time" only.
 
 ## Settings
 
-`ADMIN_ASSISTANT_RATE_LIMIT`, `ADMIN_ASSISTANT_RATE_WINDOW_MINUTES` and `ADMIN_ASSISTANT_RETENTION_DAYS` (see `.env.example`)
+`ADMIN_ASSISTANT_RATE_LIMIT` (questions and requests), `ADMIN_ASSISTANT_ACTION_RATE_LIMIT` (button presses),
+`ADMIN_ASSISTANT_RATE_WINDOW_MINUTES` and `ADMIN_ASSISTANT_RETENTION_DAYS` (see `.env.example`)
 are optional. Conversations belong to one admin and are removed automatically after the retention time.
 
 ## Adding a lookup
 
 Add it to a file in `services/adminAssistant/tools/` with its argument rules. It must only read: the test
 `tests/api/phaseR-admin-assistant.test.mjs` runs every lookup, records the commands that reach MongoDB and fails on any write.
+
+## Adding an action
+
+Add it to a file in `services/adminAssistant/actions/`, ending in a call to an existing service; the steps are described in
+`actions/registry.js`. `tests/api/phaseS-admin-actions.test.mjs` covers previews that write nothing, confirmation, concurrency,
+stale records, audit, restart and failures, in its own database and without calling Gemini.
+
+## Test results (Phase 2, 15 December 2026)
+
+The full suite: 25 of 25 files, 2,407 checks, none failed. Phase 2 adds `phaseS` with 249 checks; `phaseR` (Phase 1) keeps its
+313, where the wording of refused requests and the meaning of "order confirm kar do" were updated. The page was checked in a
+browser on desktop and phone sizes with a separate test database.

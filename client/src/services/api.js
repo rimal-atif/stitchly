@@ -320,13 +320,27 @@ export const deleteProduct = async (id) => {
 
 export default api;
 
-// ---- Admin Assistant (read-only chat about the shop's data) ----
+// ---- Admin Assistant (questions about the shop, and changes the admin confirms with a button) ----
+// The time left is counted by the server; here it becomes a moment on this device's clock
+const withDeadline = (c) => c && { ...c, deadline: Date.now() + c.expiresIn };
+const withDeadlines = (data) => ({
+  ...data,
+  ...(data.confirmation ? { confirmation: withDeadline(data.confirmation) } : {}),
+  messages: data.messages.map((m) => ({ ...m, blocks: m.blocks.map((b) => (b.type === 'action' ? { ...b, confirmation: withDeadline(b.confirmation) } : b)) })),
+});
 export const getAssistantInfo = async () => (await api.get('/admin/assistant')).data; // { aiConfigured, suggestions, maxLength }
 export const getAssistantSessions = async () => (await api.get('/admin/assistant/sessions')).data.sessions;
-export const getAssistantSession = async (id) => (await api.get(`/admin/assistant/sessions/${id}`)).data; // { session, messages }
+export const getAssistantSession = async (id) => withDeadlines((await api.get(`/admin/assistant/sessions/${id}`)).data); // { session, messages }
 // No sessionId starts a new conversation. The AI may take a while to understand an unusual question.
 export const askAssistant = async ({ message, sessionId }) =>
-  (await api.post('/admin/assistant/messages', { message, ...(sessionId ? { sessionId } : {}) }, { timeout: 90000 })).data;
+  withDeadlines((await api.post('/admin/assistant/messages', { message, ...(sessionId ? { sessionId } : {}) }, { timeout: 90000 })).data);
+// operation: confirm | cancel | renew. Only names the prepared change; what it does is stored on the server. 409 = not
+// carried out, with the reason in `confirmation`. Sending the same request again never carries anything out twice.
+export const pressAssistantButton = async ({ operation, id, sessionId }) => {
+  const { data } = await api.post(`/admin/assistant/confirmations/${id}/${operation}`, { sessionId }, { timeout: 60000, validateStatus: (s) => (s >= 200 && s < 300) || s === 409 });
+  if (!data.messages) throw Object.assign(new Error(data.message), { response: { status: 409, data } });
+  return withDeadlines(data);
+};
 
 // ---- AI product descriptions (admin) ----
 // Returns a suggestion only ({ description, removedClaims }); nothing is saved until the product form is saved

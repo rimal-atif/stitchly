@@ -66,6 +66,41 @@
 .assist-badge--wait { color: var(--brand-dark); background: var(--accent-soft); }
 .assist-badge--bad { color: var(--danger); background: #f6dcd6; }
 
+/* A prepared change: what it is, now → then, and the two buttons */
+.assist-action.is-open { border-color: var(--taupe); }
+.assist-action__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; padding: 0.65rem 0.95rem; border-bottom: 1px solid var(--line); }
+.assist-action__head .assist-card__title { padding: 0; font-size: 0.95rem; border-bottom: 0; }
+.assist-action__time { font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.assist-action__time.is-short { font-weight: 600; color: var(--danger); }
+.assist-action__facts { display: grid; gap: 0.35rem; margin: 0; padding: 0.8rem 0.95rem; }
+.assist-action__facts div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 0.75rem; font-size: 0.88rem; }
+.assist-action__facts dt { color: var(--muted); }
+.assist-action__facts dd { margin: 0; overflow-wrap: anywhere; color: var(--ink); }
+.assist-action__facts a { font-weight: 600; color: var(--brand); text-decoration: underline; text-underline-offset: 2px; }
+.assist-action__changes { width: 100%; border-collapse: collapse; table-layout: fixed; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--white); }
+.assist-action__changes th, .assist-action__changes td { padding: 0.55rem 0.95rem; font-size: 0.88rem; font-weight: 400; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.assist-action__changes thead th { padding-bottom: 0; font-size: 0.78rem; color: var(--muted); }
+.assist-action__changes tbody th { color: var(--muted); }
+.assist-action__changes strong { font-weight: 600; color: var(--brand-dark); }
+.assist-action__changes .is-same td { color: var(--muted); }
+.assist-action__impact { padding: 0.75rem 0.95rem; }
+.assist-action__impact p { margin: 0; font-size: 0.84rem; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.assist-action__impact p + p { margin-top: 0.3rem; }
+.assist-action__impact .assist-action__warning { display: flex; gap: 0.5rem; margin-top: 0.6rem; color: var(--danger); }
+.assist-action__warning svg { flex: none; margin-top: 0.15rem; }
+.assist-action__warning span { min-width: 0; }
+.assist-action__result { padding: 0.75rem 0.95rem; background: var(--paper-2); border-top: 1px solid var(--line); outline: 0; }
+.assist-action__result strong { font-size: 0.88rem; color: var(--chocolate); }
+.assist-action__result p { margin: 0.15rem 0 0; font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+.assist-action__result.is-good { background: var(--beige-panel); }
+.assist-action__result.is-bad strong, .assist-action__problem { color: var(--danger); }
+.assist-action__problem { margin: 0; padding: 0.7rem 0.95rem 0; font-size: 0.86rem; line-height: 1.5; }
+.assist-action__buttons { display: flex; flex-wrap: wrap; gap: 0.6rem; padding: 0.8rem 0.95rem; border-top: 1px solid var(--line); }
+.assist-action__buttons .btn { justify-content: center; min-height: 44px; }
+.assist-choice { display: flex; align-items: center; gap: 0.5rem; padding-right: 0.95rem; }
+.assist-choice .assist-row { flex: 1; min-width: 0; }
+.assist-choice .btn { flex: none; min-height: 40px; }
+
 .assist-dots { display: inline-flex; gap: 4px; margin-left: 0.5rem; }
 .assist-dots i { width: 5px; height: 5px; background: var(--mocha); border-radius: 50%; animation: assist-wait 1.2s infinite; }
 .assist-dots i:nth-child(2) { animation-delay: 0.2s; }
@@ -96,6 +131,11 @@
   .assist-msg--user { max-width: 90%; }
   .assist-composer { padding: 0.75rem 1rem 0.9rem; }
   .assist-error { margin: 0 1rem 0.75rem; }
+  .assist-action__facts div { grid-template-columns: 90px minmax(0, 1fr); }
+  .assist-action__changes th, .assist-action__changes td { padding-right: 0.4rem; }
+  .assist-action__buttons .btn { flex: 1; }
+  .assist-choice { display: block; padding-right: 0; }
+  .assist-choice .btn { justify-content: center; width: calc(100% - 1.9rem); margin: 0 0.95rem 0.8rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .assist-dots i { animation: none; opacity: 0.7; }

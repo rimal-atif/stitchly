@@ -3,15 +3,17 @@ import { useQuery } from '@tanstack/react-query';
 import Icon from '../../components/admin/Icon.jsx';
 import AssistantMessage from '../../components/admin/AssistantAnswer.jsx';
 import useUrlSearchParams from '../../hooks/useUrlSearchParams.js';
-import { useAskAssistantMutation } from '../../hooks/useAdminMutations.js';
+import { useAskAssistantMutation, useAssistantButtonMutation } from '../../hooks/useAdminMutations.js';
 import { getAssistantInfo, getAssistantSession, getAssistantSessions, getErrorMessage } from '../../services/api.js';
 import { formatDateTime } from '../../utils/format.js';
 
 /*
- * /admin/assistant — ask about the shop's data in English or Roman Urdu. Read-only: the server looks things up and writes
- * the answer; nothing on this page can change the shop. ?chat=<id> is the open conversation, so it survives a refresh.
+ * /admin/assistant — ask about the shop's data, or ask for a change, in English or Roman Urdu. The server writes every
+ * answer. A change is only prepared; it is carried out when its "Confirm Action" button is pressed, never by a message, the
+ * Enter key in the question box, or loading the page. ?chat=<id> is the open conversation, so it survives a refresh.
  */
 const NEW = 'new';
+const isRunning = (data) => data?.messages.some((m) => m.blocks.some((b) => b.confirmation?.status === 'executing'));
 
 function History({ sessions, openId, onOpen }) {
   if (sessions.isPending) return <p className="assist-history__empty">Loading…</p>;
@@ -56,8 +58,10 @@ function AdminAssistant() {
 
   const info = useQuery({ queryKey: ['admin', 'assistant', 'info'], queryFn: getAssistantInfo, staleTime: 5 * 60 * 1000 });
   const sessions = useQuery({ queryKey: ['admin', 'assistant', 'sessions'], queryFn: getAssistantSessions });
-  const session = useQuery({ queryKey: ['admin', 'assistant', 'session', chat], queryFn: () => getAssistantSession(chat), enabled: Boolean(chat) });
+  const session = useQuery({ queryKey: ['admin', 'assistant', 'session', chat], queryFn: () => getAssistantSession(chat), enabled: Boolean(chat), refetchInterval: (q) => (isRunning(q.state.data) ? 3000 : false) });
   const ask = useAskAssistantMutation();
+  const button = useAssistantButtonMutation();
+  const [buttonProblem, setButtonProblem] = useState(null); // { id, text }: the last press whose result did not arrive
 
   const here = chat || NEW;
   const messages = (chat && session.data?.messages) || [];
@@ -110,6 +114,18 @@ function AdminAssistant() {
     );
   };
 
+  const actions = {
+    running: button.isPending ? button.variables : null,
+    problem: buttonProblem,
+    press: (operation, id) => {
+      setButtonProblem(null);
+      button.mutate(
+        { operation, id, sessionId: chat },
+        { onError: (err) => setButtonProblem({ id, text: `${getErrorMessage(err, 'The server could not finish this request.')} The state shown here is the one saved on the server; nothing is carried out twice.` }) }
+      );
+    },
+  };
+
   const onSubmit = (e) => {
     e.preventDefault();
     send(draft);
@@ -127,7 +143,7 @@ function AdminAssistant() {
         <div>
           <p className="admin-page-head__eyebrow">Ask your shop</p>
           <h1 className="admin-page-head__title">Assistant</h1>
-          <p className="admin-page-head__lead">Orders, stock, sales and customers, looked up live. It can only read, never change anything.</p>
+          <p className="admin-page-head__lead">Orders, stock, sales and customers, looked up live. It can also prepare a change, which only happens when you confirm it.</p>
         </div>
         <div className="assist-head__actions">
           <button type="button" className="btn btn--ghost btn--sm assist-head__history" aria-expanded={historyOpen} aria-controls="assist-history" onClick={() => setHistoryOpen((v) => !v)}>
@@ -152,7 +168,7 @@ function AdminAssistant() {
             {empty && (
               <div className="assist-empty">
                 <h2>What would you like to know?</h2>
-                <p>Ask in English or Roman Urdu, or start with one of these.</p>
+                <p>Ask in English or Roman Urdu, or start with one of these. To change something, write it with the order number, for example “mark order STL-… as Confirmed”.</p>
                 <div className="assist-suggestions">
                   {(info.data?.suggestions || []).map((s) => (
                     <button key={s} type="button" onClick={() => send(s)} disabled={!ready}>
@@ -179,8 +195,8 @@ function AdminAssistant() {
               </div>
             )}
             <ol className="assist-messages" aria-live="polite" aria-busy={Boolean(waiting)}>
-              {messages.map((m) => (
-                <AssistantMessage key={m.id} message={m} />
+              {messages.map((m, i) => (
+                <AssistantMessage key={m.id} message={m} actions={actions} onPick={i === messages.length - 1 && ready ? send : undefined} />
               ))}
               {waiting && <AssistantMessage key="asking" message={{ role: 'user', text: waiting }} />}
               {waiting && (
@@ -206,7 +222,7 @@ function AdminAssistant() {
           )}
           <form className="assist-composer" onSubmit={onSubmit}>
             <label htmlFor="assist-input" className="assist-composer__label">
-              Your question
+              Your question or request
             </label>
             <textarea id="assist-input" ref={input} rows={2} value={draft} maxLength={maxLength} placeholder="Kitne orders pending hain?" onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown} />
             <button type="submit" className="btn btn--primary btn--sm" disabled={!draft.trim() || !ready}>

@@ -17,6 +17,7 @@ import {
   updateProduct,
   updateProductStock,
   askAssistant,
+  pressAssistantButton,
   closeOrderExceptionRequest,
   rerunOrderVerificationRequest,
   updateAutomationSettingsRequest,
@@ -324,7 +325,7 @@ export function useVerifyPendingMutation() {
 
 // ---------- Admin Assistant ----------
 /**
- * One question to the read-only assistant: { message, sessionId? } → { session, messages: [question, answer] }.
+ * One message to the assistant: { message, sessionId? } → { session, messages: [question, answer] }.
  * The two messages are added to the cached conversation, whichever one is on screen by then.
  */
 export const useAskAssistantMutation = () =>
@@ -334,4 +335,23 @@ export const useAskAssistantMutation = () =>
       queryClient.setQueryData(['admin', 'assistant', 'session', session.id], (old) => ({ session, messages: [...(old?.messages || []), ...messages] }));
       queryClient.setQueryData(['admin', 'assistant', 'sessions'], (old) => [session, ...(old || []).filter((s) => s.id !== session.id)]);
     },
+  });
+
+/**
+ * A button on a change the assistant prepared: { operation: confirm | cancel | renew, id, sessionId }. Its new state goes
+ * into the conversation, and a new preview (the record had changed) to the end of it. When the result never arrived, the
+ * conversation is loaded again: the server knows whether it was carried out.
+ */
+export const useAssistantButtonMutation = () =>
+  useSingleMutation({
+    mutationFn: pressAssistantButton,
+    onSuccess: ({ session, confirmation, messages }, { operation }) => {
+      const state = (b) => (confirmation && b.confirmationId === confirmation.id ? { ...b, confirmation } : b);
+      queryClient.setQueryData(['admin', 'assistant', 'session', session.id], (old) => old && { session, messages: [...old.messages.map((m) => ({ ...m, blocks: m.blocks.map(state) })), ...messages] });
+      if (messages.length) queryClient.setQueryData(['admin', 'assistant', 'sessions'], (old) => [session, ...(old || []).filter((s) => s.id !== session.id)]);
+      if (operation !== 'confirm') return;
+      invalidateAdmin(['orders', 'order', 'order-stats', 'customers', 'customer', 'customer-stats', 'dashboard-stats', 'reviews', 'products', 'product', 'automation']);
+      markStoreStale(); // ratings and order states the shop shows
+    },
+    onError: (_err, { sessionId }) => queryClient.invalidateQueries({ queryKey: ['admin', 'assistant', 'session', sessionId] }),
   });

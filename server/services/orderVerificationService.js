@@ -166,9 +166,10 @@ export const runOrderChecks = async (order, settings, { others } = {}) => {
  * Verifies one order and, when everything passes and automatic confirmation is on, confirms it.
  * @param trigger  order_created | admin_rerun | admin_backlog
  * @param admin    the admin who asked for a re-run (audit only; the confirmation itself is by the system)
+ * @param unchangedSince  (optional) the order's updatedAt the re-run was based on; any later change skips it
  * @returns { outcome: confirmed | passed | failed | skipped, reason?, failures?, blockedBy?, order? }
  */
-export const verifyOrder = async (orderId, { trigger = 'order_created', admin = null } = {}) => {
+export const verifyOrder = async (orderId, { trigger = 'order_created', admin = null, unchangedSince = null } = {}) => {
   const settings = await getAutomationSettings();
   const runId = crypto.randomBytes(8).toString('hex');
   const now = new Date();
@@ -176,13 +177,13 @@ export const verifyOrder = async (orderId, { trigger = 'order_created', admin = 
   if (trigger !== 'order_created') claimable.push({ 'verification.status': { $in: ['passed', 'failed'] } });
 
   const claimed = await Order.findOneAndUpdate(
-    { _id: orderId, orderStatus: 'Pending', $or: claimable },
+    { _id: orderId, orderStatus: 'Pending', ...(unchangedSince ? { updatedAt: unchangedSince } : {}), $or: claimable },
     { $set: { 'verification.status': 'running', 'verification.runId': runId, 'verification.trigger': trigger, 'verification.startedAt': now }, $inc: { 'verification.attempts': 1 } },
     { returnDocument: 'after' }
   ).lean();
   if (!claimed) {
     const current = await Order.findById(orderId).select('orderStatus verification.status').lean();
-    const reason = !current ? 'not_found' : current.orderStatus !== 'Pending' ? 'not_pending' : current.verification?.status === 'running' ? 'in_progress' : 'already_verified';
+    const reason = !current ? 'not_found' : current.orderStatus !== 'Pending' ? 'not_pending' : current.verification?.status === 'running' ? 'in_progress' : unchangedSince ? 'changed' : 'already_verified';
     return { outcome: 'skipped', reason };
   }
 
@@ -347,6 +348,40 @@ export const assertPendingForRerun = async (orderId) => {
   const order = await Order.findById(orderId).select('orderStatus').lean();
   if (!order) throw new ApiError(404, 'Order not found');
   if (order.orderStatus !== 'Pending') throw new ApiError(409, `Only Pending orders can be verified (this order is ${order.orderStatus}).`, { code: 'NOT_PENDING' });
+};
+
+const RERUN_MESSAGES = {
+  confirmed: (n) => `Order ${n} passed every check and was confirmed automatically.`,
+  passed: (n, blockedBy) => (blockedBy === 'auto_confirm_disabled' ? 'All checks passed. Automatic confirmation is off — confirm the order manually.' : 'All checks passed, but a high-priority alert needs your review first.'),
+  failed: () => 'Some checks did not pass — see the details below.',
+};
+
+/** An admin re-runs the checks of one Pending order (it is confirmed only if automatic confirmation is on). */
+export const rerunOrderVerification = async (orderId, admin, { unchangedSince } = {}) => {
+  await assertPendingForRerun(orderId);
+  const result = await verifyOrder(orderId, { trigger: 'admin_rerun', admin, unchangedSince });
+  if (result.outcome === 'skipped') {
+    if (result.reason === 'changed') throw new ApiError(409, 'This order was changed in the meantime.', { code: 'CHANGED' });
+    throw new ApiError(409, result.reason === 'in_progress' ? 'This order is being verified right now. Try again in a moment.' : 'This order can no longer be verified.', { code: 'VERIFY_SKIPPED', reason: result.reason });
+  }
+  const order = await Order.findById(orderId).select('orderNumber orderStatus verification').lean();
+  return { outcome: result.outcome, message: RERUN_MESSAGES[result.outcome](order.orderNumber, result.blockedBy), orderStatus: order.orderStatus, verification: toVerificationView(order.verification) };
+};
+
+/** What decides whether, and with what effect, an order can be checked again; null when it does not exist. */
+export const getRerunState = async (orderId) => {
+  const [order, settings] = await Promise.all([Order.findById(orderId).select('orderNumber orderStatus updatedAt verification').lean(), getAutomationSettings()]);
+  if (!order) return null;
+  const v = order.verification;
+  return {
+    _id: order._id,
+    orderNumber: order.orderNumber,
+    orderStatus: order.orderStatus,
+    updatedAt: order.updatedAt,
+    verification: toVerificationView(v),
+    running: v?.status === 'running' && Date.now() - new Date(v.startedAt || 0).getTime() < RUN_TIMEOUT_MS, // a crashed run can be repeated
+    autoConfirm: settings.autoConfirm.enabled,
+  };
 };
 
 /** The stored verification result of one order with its alerts (read-only; nothing is checked again). */

@@ -83,13 +83,24 @@ const entryFor = (action, admin, review) => ({
   targetLabel: review.product?.name || '',
 });
 
-/** Approves (shows) or hides a review and refreshes the product's public rating. */
-export const setReviewStatus = async (id, admin, isApproved) => {
+/** One review with its product (for moderation); null when it does not exist. */
+export const findReview = (id) => Review.findById(id).populate('product', 'name').lean();
+
+/** Reviews whose id ends with these characters (the short number shown to the admin). */
+export const findReviewsByShortId = (ending) =>
+  /^[a-f\d]{6,23}$/i.test(ending) ? Review.find({ $expr: { $regexMatch: { input: { $toString: '$_id' }, regex: `${ending.toLowerCase()}$` } } }).limit(5).populate('product', 'name').lean() : Promise.resolve([]);
+
+/**
+ * Approves (shows) or hides a review and refreshes the product's public rating.
+ * unchangedSince (optional): the review's updatedAt the admin decided on; refused (409 CHANGED) if it was edited since.
+ */
+export const setReviewStatus = async (id, admin, isApproved, { unchangedSince } = {}) => {
   if (typeof isApproved !== 'boolean') {
     throw new ApiError(400, 'isApproved must be true or false', { isApproved: 'isApproved must be true or false' });
   }
   return auditFailures(entryFor('review.status_changed', admin, { _id: id }), async () => {
-    const before = await Review.findByIdAndUpdate(id, { isApproved }, { returnDocument: 'before' }).select('isApproved').lean();
+    const before = await Review.findOneAndUpdate({ _id: id, ...(unchangedSince ? { updatedAt: unchangedSince } : {}) }, { isApproved }, { returnDocument: 'before' }).select('isApproved').lean();
+    if (!before && unchangedSince && (await Review.exists({ _id: id }))) throw new ApiError(409, 'This review was changed in the meantime.', { code: 'CHANGED' });
     const review = before && (await Review.findById(id).populate('customer', 'name email').populate('product', 'name images isActive'));
     if (!review) throw new ApiError(404, 'Review not found');
 

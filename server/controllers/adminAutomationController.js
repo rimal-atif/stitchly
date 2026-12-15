@@ -4,7 +4,7 @@ import OrderAlert, { ALERT_PRIORITIES } from '../models/OrderAlert.js';
 import AuditLog from '../models/AuditLog.js';
 import ApiError from '../utils/ApiError.js';
 import { getAutomationSettings, updateAutomationSettings } from '../services/automationSettingsService.js';
-import { assertPendingForRerun, getVerificationReport, toVerificationView, verificationQueueCounts, verifyBacklog, verifyOrder } from '../services/orderVerificationService.js';
+import { getVerificationReport, rerunOrderVerification, verificationQueueCounts, verifyBacklog } from '../services/orderVerificationService.js';
 import { closeAlert, explainAlert, listAlerts, refreshAllAlerts } from '../services/orderRiskService.js';
 import { getInventoryInsights, VIEWS } from '../services/inventoryInsightsService.js';
 import { toAuditView } from '../services/auditService.js';
@@ -120,18 +120,7 @@ export const explainException = async (req, res) => {
 export const getOrderVerification = async (req, res) => res.json({ success: true, ...(await getVerificationReport(req.params.id)) });
 
 // POST /api/admin/automation/orders/:id/verify — re-run the checks (confirms only if automatic confirmation is on)
-export const rerunVerification = async (req, res) => {
-  await assertPendingForRerun(req.params.id);
-  const result = await verifyOrder(req.params.id, { trigger: 'admin_rerun', admin: req.user });
-  if (result.outcome === 'skipped') throw new ApiError(409, result.reason === 'in_progress' ? 'This order is being verified right now. Try again in a moment.' : 'This order can no longer be verified.', { code: 'VERIFY_SKIPPED', reason: result.reason });
-  const order = await Order.findById(req.params.id).select('orderNumber orderStatus verification').lean();
-  const messages = {
-    confirmed: `Order ${order.orderNumber} passed every check and was confirmed automatically.`,
-    passed: result.blockedBy === 'auto_confirm_disabled' ? 'All checks passed. Automatic confirmation is off — confirm the order manually.' : 'All checks passed, but a high-priority alert needs your review first.',
-    failed: 'Some checks did not pass — see the details below.',
-  };
-  res.json({ success: true, outcome: result.outcome, message: messages[result.outcome], orderStatus: order.orderStatus, verification: toVerificationView(order.verification) });
-};
+export const rerunVerification = async (req, res) => res.json({ success: true, ...(await rerunOrderVerification(req.params.id, req.user)) });
 
 // POST /api/admin/automation/verify-pending — verify Pending orders that were never verified (max 25 per call)
 export const verifyPendingBacklog = async (req, res) => {

@@ -148,13 +148,14 @@ const entryFor = (action, admin, order) => ({
 
 /**
  * Moves an order to a new status. input: { status, note?, cancelReason?, shipping? }
+ * unchangedSince (optional): the order's updatedAt the admin decided on; refused (409 CHANGED) if it was changed since.
  * @returns { order, message }
  */
-export const updateStatus = async (id, admin, input) => {
+export const updateStatus = async (id, admin, input, { unchangedSince } = {}) => {
   const { errors, data } = validateOrderStatusInput(input, ORDER_STATUSES);
   if (Object.keys(errors).length) throw new ApiError(400, Object.values(errors)[0], errors);
 
-  await changeOrderStatus(id, admin, data);
+  await changeOrderStatus(id, admin, { ...data, unchangedSince });
   const order = await reload(id);
 
   // Email automation: one event for the change that was just saved (order.cancelled for cancellations,
@@ -174,8 +175,8 @@ export const updateStatus = async (id, admin, input) => {
   return { message, order: toAdminOrder(order) };
 };
 
-/** Adds or changes the courier details. input: { courier, trackingNumber, notes } */
-export const updateShipping = async (id, admin, input) => {
+/** Adds or changes the courier details. input: { courier, trackingNumber, notes }; unchangedSince as in updateStatus. */
+export const updateShipping = async (id, admin, input, { unchangedSince } = {}) => {
   const { errors, data } = validateShippingInput(input);
   if (Object.keys(errors).length) throw new ApiError(400, Object.values(errors)[0], errors);
   if (!data.courier && !data.trackingNumber && !data.notes) throw new ApiError(400, 'Enter at least a courier, tracking number or note');
@@ -183,7 +184,7 @@ export const updateShipping = async (id, admin, input) => {
   const target = await Order.findById(id).select('orderNumber customer').lean();
   if (!target) throw new ApiError(404, 'Order not found');
   const previous = await auditFailures(entryFor('order.shipping_updated', admin, target), async () => {
-    const result = await saveShipping(id, data);
+    const result = await saveShipping(id, data, { unchangedSince });
     if (!result.saved) throw new ApiError(409, 'This order was cancelled — shipping details cannot be added');
     return result.previous;
   });

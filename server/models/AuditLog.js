@@ -8,7 +8,9 @@ import mongoose from 'mongoose';
  * addresses, phone numbers or e-mail addresses — only ids, order numbers and short summaries.
  */
 export const AUDIT_ACTOR_TYPES = ['system', 'admin'];
-export const AUDIT_OUTCOMES = ['success', 'failed'];
+// started: written before a confirmed assistant action runs and completed afterwards. One that stays "started" means the
+// server stopped in between, so the record shows that the result has to be checked.
+export const AUDIT_OUTCOMES = ['success', 'failed', 'started'];
 
 const auditLogSchema = new mongoose.Schema(
   {

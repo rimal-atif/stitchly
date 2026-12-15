@@ -1,0 +1,41 @@
+/*
+ * Admin AI Assistant (Admin → Assistant). It only reads data; see services/adminAssistant/registry.js.
+ * The limits below are read when needed, so a restarted server and the tests always see the current .env.
+ */
+const int = (value, fallback, min = 1, max = 1e6) => {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+};
+
+export const ADMIN_CHAT_LIMITS = {
+  message: 500, // characters in one question
+  contextTurns: 4, // earlier questions given to the AI so it understands a follow-up
+  toolCalls: 3, // lookups in one answer
+  listItems: 20, // rows in one list
+  sessions: 30, // conversations in the history list
+  messages: 200, // newest messages loaded for one conversation
+  title: 70,
+};
+
+export const adminAssistantSettings = () => ({
+  rateLimit: int(process.env.ADMIN_ASSISTANT_RATE_LIMIT, 40), // questions per admin per window
+  rateWindowMs: int(process.env.ADMIN_ASSISTANT_RATE_WINDOW_MINUTES, 10, 1, 1440) * 60 * 1000,
+  retentionDays: int(process.env.ADMIN_ASSISTANT_RETENTION_DAYS, 90, 1, 365), // a conversation is removed this long after its last message
+});
+
+/*
+ * Suggested questions. Clicking one needs no AI: the lookup is already known, so it works without a Gemini key and does not
+ * use the free quota that the shop's own assistant shares.
+ */
+export const SUGGESTIONS = [
+  { text: 'How many orders are pending?', tool: 'orders_overview', args: { status: 'Pending' } },
+  { text: "Show today's orders", tool: 'list_orders', args: { period: 'today' } },
+  { text: 'Which products have low stock?', tool: 'stock_list', args: { level: 'low' } },
+  { text: "What are this month's sales?", tool: 'sales_report', args: { period: 'this_month' } },
+  { text: 'What are our best-selling products?', tool: 'best_sellers', args: { period: 'last_30_days' } },
+  { text: 'Summarize recent business activity', tool: 'business_summary', args: {} },
+  { text: 'Which customers have placed the most orders?', tool: 'top_customers', args: { by: 'orders' } },
+  { text: 'Which categories have the fewest products?', tool: 'categories_overview', args: { sort: 'fewest' } },
+  { text: 'Show unresolved order alerts', tool: 'open_alerts', args: {} },
+  { text: 'Aaj ki sales kitni hain?', tool: 'sales_report', args: { period: 'today' } },
+];

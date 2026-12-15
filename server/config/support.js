@@ -1,6 +1,6 @@
 /*
  * AI customer support + Chatwoot human handover — settings.
- * Secrets (CHATWOOT_BOT_TOKEN, CHATWOOT_WEBHOOK_SECRET, CHATWOOT_HMAC_TOKEN) are read only on the server and never sent to the
+ * Secrets (CHATWOOT_BOT_TOKEN, CHATWOOT_WEBHOOK_SECRET, CHATWOOT_HMAC_TOKEN, CHATWOOT_CHAT_INBOX_IDENTIFIER) are read only on the server and never sent to the
  * browser or logged. CHATWOOT_WEBSITE_TOKEN identifies the website inbox and is public by design.
  */
 
@@ -11,6 +11,7 @@ const int = (value, fallback) => {
 const str = (value) => String(value || '').trim();
 
 export const SUPPORT_STATES = ['ai_active', 'handover_requested', 'human_active', 'resolved'];
+export const HUMAN_STATES = ['handover_requested', 'human_active']; // a person handles the chat: the AI is silent
 export const MESSAGE_ROLES = ['customer', 'ai', 'agent', 'system'];
 // none → collecting (choices / delivery details) → confirming (summary shown) → placing → placed; or cancelled
 export const CHECKOUT_STATUSES = ['none', 'collecting', 'confirming', 'placing', 'placed', 'cancelled'];
@@ -31,7 +32,6 @@ export const SUPPORT_LIMITS = {
   text: 1000, // characters in one customer message
   name: 80,
   pageSize: 60, // messages returned at once
-  transcript: 20, // recent messages copied into the Chatwoot note at handover
   retentionDays: 90, // sessions and messages are deleted after this many days without activity
 };
 
@@ -42,7 +42,9 @@ export const supportSettings = () => {
     chatwoot: {
       baseUrl,
       accountId: int(process.env.CHATWOOT_ACCOUNT_ID, 1),
-      inboxId: int(process.env.CHATWOOT_INBOX_ID, 1),
+      // The website chatbot's own inbox (API type). Its identifier opens the inbox's client API, so it stays on the server
+      chatInboxId: int(process.env.CHATWOOT_CHAT_INBOX_ID, 0),
+      chatInboxIdentifier: str(process.env.CHATWOOT_CHAT_INBOX_IDENTIFIER),
       websiteToken: str(process.env.CHATWOOT_WEBSITE_TOKEN),
       botToken: str(process.env.CHATWOOT_BOT_TOKEN),
       webhookSecret: str(process.env.CHATWOOT_WEBHOOK_SECRET),
@@ -67,8 +69,14 @@ export const supportSettings = () => {
   };
 };
 
-// Handover works only when every Chatwoot value is configured
+// The chatbot's copy in Chatwoot and the handover to the team: both, or neither
 export const isHandoverConfigured = () => {
+  const c = supportSettings().chatwoot;
+  return Boolean(c.baseUrl && c.botToken && c.webhookSecret && c.chatInboxId && c.chatInboxIdentifier);
+};
+
+// The Contact Us form and chat use the website inbox
+export const isContactConfigured = () => {
   const c = supportSettings().chatwoot;
   return Boolean(c.baseUrl && c.websiteToken && c.botToken && c.webhookSecret);
 };

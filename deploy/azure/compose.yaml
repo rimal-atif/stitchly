@@ -77,7 +77,8 @@ services:
       # Chatwoot, so it uses Chatwoot's public address; Chatwoot calls back on /api/support/chatwoot/webhook.
       CHATWOOT_BASE_URL: https://${SITE_ADDRESS}:8443
       CHATWOOT_ACCOUNT_ID: ${CHATWOOT_ACCOUNT_ID:-1}
-      CHATWOOT_INBOX_ID: ${CHATWOOT_INBOX_ID:-1}
+      CHATWOOT_CHAT_INBOX_ID: ${CHATWOOT_CHAT_INBOX_ID:-} # inbox "Stitchly AI Chatbot" (scripts/setup-chatbot-inbox.sh)
+      CHATWOOT_CHAT_INBOX_IDENTIFIER: ${CHATWOOT_CHAT_INBOX_IDENTIFIER:-} # secret: opens that inbox's client API
       CHATWOOT_TEAM_ID: ${CHATWOOT_TEAM_ID:-1}
       CHATWOOT_ASSIGNEE_ID: ${CHATWOOT_ASSIGNEE_ID:-}
       CHATWOOT_WEBSITE_TOKEN: ${CHATWOOT_WEBSITE_TOKEN:-} # public website-inbox id (also in the storefront build)

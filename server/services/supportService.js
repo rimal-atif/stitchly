@@ -3,19 +3,19 @@ import mongoose from 'mongoose';
 import SupportSession from '../models/SupportSession.js';
 import SupportMessage from '../models/SupportMessage.js';
 import SupportWebhookDelivery from '../models/SupportWebhookDelivery.js';
-import User from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
 import { isValidEmail } from '../utils/validators.js';
-import { SUPPORT_LIMITS, isHandoverConfigured, supportSettings } from '../config/support.js';
+import { HUMAN_STATES, SUPPORT_LIMITS, isHandoverConfigured, supportSettings } from '../config/support.js';
 import { answerQuestion } from './assistantService.js';
-import { answerOrderQuestion, isOrderQuestion, isPolicyQuestion, orderContextForAgent, wantsHuman } from './supportOrderService.js';
+import { answerOrderQuestion, isOrderQuestion, isPolicyQuestion, wantsHuman } from './supportOrderService.js';
 import * as chatwoot from './chatwootService.js';
+import { privateAnswer, syncChat } from './supportSyncService.js';
 import { checkoutReminder, endDraftForHandover, handleCheckoutTurn, hasActiveCheckout, isPlaceOrderRequest } from './supportCheckoutService.js';
 import { endCartActionForHandover, handleCartTurn, hasOpenCartAction } from './supportCartService.js';
 import { detectOrderIntent, endOrderActionForHandover, handleOrderTurn, hasOpenOrderAction } from './supportOrderActionService.js';
 import { detectLanguage, normalize, replyLanguage, say } from './supportLanguage.js';
 import { CART_ACTIONS, CHECKOUT_ACTIONS, ORDER_ACTIONS, REORDER_ACTIONS } from '../config/support.js';
-import { endReorderActionForHandover, handleReorderTurn, hasOpenReorderAction, reorderNote } from './supportReorderService.js';
+import { endReorderActionForHandover, handleReorderTurn, hasOpenReorderAction } from './supportReorderService.js';
 import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD } from '../config/orders.js';
 
 /*
@@ -25,13 +25,14 @@ import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD } from '../config/orders.js';
  *        ▲                                                                                  │
  *        └──────────── customer's next message ◄── resolved ◄──(agent resolves in Chatwoot)─┘
  *
+ * - Every chat is copied to Chatwoot from its first message (supportSyncService.js), so the team can read along.
  * - The AI answers ONLY in ai_active (and from the first new message after "resolved"). While a person handles the
- *   conversation, customer messages are forwarded to Chatwoot and the AI stays silent: it can never answer over
- *   an agent.
+ *   conversation it stays silent: it can never answer over an agent.
+ * - An agent may also join an ai_active chat by simply replying in Chatwoot: it then goes straight to human_active.
  * - The state changes to human_active/resolved only through signed Chatwoot webhooks (applyWebhook).
- * - Every Chatwoot call is made here (via chatwootService) — the browser only talks to /api/support.
+ * - The browser only talks to /api/support, never to Chatwoot.
  * - If Chatwoot cannot be reached, nothing is lost: the handover and the customer's messages are kept and
- *   re-sent by retryPendingSupport (every minute, see server.js).
+ *   re-sent by retryPendingSupport (every minute, see supportSyncService.js).
  * - No message text, e-mail address or token is ever logged.
  */
 
@@ -116,7 +117,7 @@ export const findSession = async (token, user) => {
   if (!session) throw new ApiError(403, 'This chat is no longer available. A new chat has been started.', { session: 'invalid' });
   if (session.user && (!user?._id || !session.user.equals(user._id))) throw mismatch();
   // A guest who logs in before talking to a person: the chat continues under their account
-  if (!session.user && user?._id && !session.chatwoot.conversationId && session.state === 'ai_active') {
+  if (!session.user && user?._id && !session.handover.count && !session.agentName && session.state === 'ai_active') {
     session.user = user._id;
     await session.save();
   }
@@ -129,7 +130,10 @@ const createSession = async (user) => {
   return { token, session };
 };
 
-const touch = (session) => SupportSession.updateOne({ _id: session._id }, { $set: { lastActivityAt: new Date(), expiresAt: expiry() } });
+const touch = (session) => SupportSession.updateOne({ _id: session._id }, { $set: { lastActivityAt: new Date(), expiresAt: expiry(), ...(isHandoverConfigured() ? { 'chatwoot.syncPending': true } : {}) } });
+
+// Customer and AI messages are copied to Chatwoot (`team`: the customer is writing to a person)
+const toCopy = (extra = {}) => (isHandoverConfigured() ? { forward: { status: 'pending', attempts: 0, ...extra } } : {});
 
 /** Adds a message with the next sequence number of its session. */
 const addMessage = async (session, fields) => {
@@ -151,7 +155,7 @@ const toView = (m) => ({
   ...(m.loginRequired ? { loginRequired: true } : {}),
   ...(m.agentName ? { agentName: m.agentName } : {}),
   ...(m.attachments?.length ? { attachments: m.attachments } : {}),
-  ...(m.forward?.status === 'pending' ? { pending: true } : {}),
+  ...(m.forward?.status === 'pending' && m.forward.team ? { pending: true } : {}),
   ...(m.checkout ? { checkout: m.checkout } : {}),
   ...(m.cart ? { cart: m.cart } : {}),
   ...(m.cartChanged ? { cartChanged: true } : {}),
@@ -190,10 +194,10 @@ const markRepliesSeen = async (sessionId) => {
     { _id: sessionId, 'chatwoot.seenSeq': { $not: { $gte: last.seq } } },
     { $set: { 'chatwoot.seenSeq': last.seq } },
     { returnDocument: 'before' },
-  ).select('+chatwoot.contactToken').lean();
-  if (!before?.chatwoot?.contactToken) return;
+  ).select('+chatwoot.sourceId').lean();
+  if (!before?.chatwoot?.conversationId) return;
   try {
-    await chatwoot.markConversationSeen(before.chatwoot.contactToken);
+    await chatwoot.markChatSeen(before.chatwoot.sourceId, before.chatwoot.conversationId);
   } catch (err) {
     await SupportSession.updateOne({ _id: sessionId, 'chatwoot.seenSeq': last.seq }, { $set: { 'chatwoot.seenSeq': before.chatwoot.seenSeq || 0 } });
     log(`read receipt not sent: ${err?.message || err}`);
@@ -370,144 +374,11 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
   };
 };
 
-// ---------- forwarding to Chatwoot ----------
-
-const acquireLock = (session) =>
-  SupportSession.findOneAndUpdate(
-    { _id: session._id, $or: [{ 'handover.lockUntil': null }, { 'handover.lockUntil': { $lt: new Date() } }] },
-    { $set: { 'handover.lockUntil': new Date(Date.now() + 60 * 1000) } },
-    { returnDocument: 'after' },
-  ).select('+chatwoot.contactToken');
-const releaseLock = (id) => SupportSession.updateOne({ _id: id }, { $set: { 'handover.lockUntil': null } });
-
-const contactFor = async (session) => {
-  if (session.user) {
-    const u = await User.findById(session.user).select('name email role').lean();
-    return { name: u?.name || '', email: u?.email || '', user: u, label: u ? `${u.name} (logged-in customer, ${u.email})` : 'Logged-in customer' };
-  }
-  const v = session.visitor || {};
-  return { name: v.name || 'Website visitor', email: v.email || '', user: null, label: `${v.name || 'Website visitor'}${v.email ? ` (${v.email})` : ''} — guest, not logged in` };
-};
-
-// An order cancellation/change the customer was asked to confirm when they asked for a person (never applied)
-const orderRequest = (session) => {
-  const a = session.orderAction;
-  if (!a || a.endedReason !== 'handover') return '';
-  return a.kind === 'cancel'
-    ? `Unfinished request in the chat (NOT applied): cancel order ${a.orderNumber}.`
-    : `Unfinished request in the chat (NOT applied): change order ${a.orderNumber || ''}${a.change?.type ? ` — ${a.change.type}` : ''}${a.preview?.totalAfter !== undefined && a.preview.difference ? `, new total would be Rs ${a.preview.totalAfter}` : ''}.`;
-};
-
-const transcriptNote = async (session, contact) => {
-  const msgs = await SupportMessage.find({ session: session._id, role: { $in: ['customer', 'ai'] } }).sort({ seq: -1 }).limit(SUPPORT_LIMITS.transcript).lean();
-  const lines = msgs.reverse().map((m) => {
-    const who = m.role === 'customer' ? 'Customer' : 'AI assistant';
-    const extra = [
-      m.products?.length ? `products shown: ${m.products.map((p) => p.name).join(', ')}` : '',
-      m.orders?.length ? `orders shown: ${m.orders.map((o) => `${o.orderNumber} (${o.status})`).join(', ')}` : '',
-    ].filter(Boolean).join('; ');
-    return `${who}: ${short(m.text || '', 500)}${extra ? `\n   [${extra}]` : ''}`;
-  });
-  const orders = await orderContextForAgent(contact.user ? { _id: session.user } : null);
-  const c = session.checkout;
-  const draft = c?.status === 'cancelled' && c.endedReason === 'handover'
-    ? `Unfinished order in the chat (NOT placed): ${c.productName}${c.size ? `, size ${c.size}` : ''}${c.color ? `, ${c.color}` : ''}${c.quantity ? `, qty ${c.quantity}` : ''}${c.quote?.total ? `, last quoted total Rs ${c.quote.total}` : ''}`
-    : '';
-  return short([
-    'AI assistant handover — the customer asked to talk to the Stitchly team on the website.',
-    `Customer: ${contact.label}`,
-    session.handover?.reason ? `Reason given: ${session.handover.reason}` : '',
-    orders ? `Recent orders on this account:\n${orders}` : '',
-    draft,
-    orderRequest(session),
-    session.reorderAction?.endedReason === 'handover' ? reorderNote(session.reorderAction) : '',
-    '',
-    `Conversation with the AI assistant (oldest first${msgs.length === SUPPORT_LIMITS.transcript ? `, last ${SUPPORT_LIMITS.transcript} messages` : ''}):`,
-    ...lines,
-    '',
-    'Reply in this conversation: your reply appears in the customer\'s chat on the website. Resolve the conversation when done — the AI assistant then helps the customer again.',
-  ].filter((x) => x !== '').join('\n'), 9000);
-};
-
-// The customer's messages written while a person handles the conversation, in order
-const flushForwards = async (session) => {
-  if (!session.chatwoot?.conversationId || !session.chatwoot.contactToken) return;
-  const queued = await SupportMessage.find({ session: session._id, 'forward.status': 'pending' }).sort({ seq: 1 }).limit(20);
-  for (const m of queued) {
-    try {
-      const sent = await chatwoot.sendCustomerMessage(session.chatwoot.contactToken, m.text, `stitchly-${m.clientId || m.seq}`);
-      m.forward = { status: 'sent', attempts: (m.forward?.attempts || 0) + 1 };
-      if (sent.conversationId && sent.conversationId !== session.chatwoot.conversationId) {
-        await SupportSession.updateOne({ _id: session._id }, { $set: { 'chatwoot.conversationId': sent.conversationId } });
-      }
-      await m.save();
-    } catch (err) {
-      m.forward = { status: 'pending', attempts: (m.forward?.attempts || 0) + 1 };
-      await m.save();
-      throw err;
-    }
-  }
-};
-
-/**
- * Makes sure the Chatwoot side of a handover exists: contact, conversation (created once, then reused),
- * the customer's request, a private transcript note, team + agent assignment and labels, then any queued
- * customer messages. Each step is recorded, so a retry after an outage continues where it stopped.
- */
-export const performHandover = async (sessionId) => {
-  const session = await acquireLock({ _id: sessionId });
-  if (!session) return { busy: true };
-  const settings = supportSettings().chatwoot;
-  try {
-    const contact = await contactFor(session);
-    if (!session.chatwoot.contactToken) {
-      session.chatwoot.contactToken = await chatwoot.createContact();
-      await session.save();
-    }
-    if (!session.handover.messageSent) {
-      const lastCustomer = await SupportMessage.findOne({ session: session._id, role: 'customer' }).sort({ seq: -1 }).lean();
-      const request = session.handover.reason || (lastCustomer?.text ? `Requested a person after asking: ${short(lastCustomer.text, 600)}` : 'I would like to talk to the Stitchly team.');
-      if (!session.chatwoot.conversationId) {
-        session.chatwoot.conversationId = await chatwoot.createConversation(session.chatwoot.contactToken, {
-          name: contact.name,
-          email: contact.email,
-          message: request,
-          customAttributes: { source: 'stitchly_ai_assistant' },
-        });
-      } else {
-        const sent = await chatwoot.sendCustomerMessage(session.chatwoot.contactToken, request, `stitchly-handover-${session.handover.count}`);
-        if (sent.conversationId) session.chatwoot.conversationId = sent.conversationId; // reopened (or a new one after a long gap)
-      }
-      session.handover.messageSent = true;
-      await session.save();
-    }
-    if (!session.chatwoot.setupDone) {
-      const conversationId = session.chatwoot.conversationId;
-      await chatwoot.addPrivateNote(conversationId, await transcriptNote(session, contact));
-      await chatwoot.assignConversation(conversationId, { teamId: settings.teamId, assigneeId: settings.assigneeId });
-      const lastAi = await SupportMessage.findOne({ session: session._id, role: 'ai' }).sort({ seq: -1 }).lean();
-      await chatwoot.addLabels(conversationId, ['ai-handover', ...(lastAi?.orders?.length ? ['order'] : [])]);
-      session.chatwoot.setupDone = true;
-      await session.save();
-    }
-    await flushForwards(session);
-    await SupportSession.updateOne({ _id: session._id }, { $set: { 'handover.pending': false } });
-    log(`handover ready (conversation ${session.chatwoot.conversationId})`);
-    return { ok: true };
-  } catch (err) {
-    await SupportSession.updateOne({ _id: session._id }, { $set: { 'handover.pending': true, 'handover.lastErrorAt': new Date() }, $inc: { 'handover.attempts': 1 } });
-    log(`handover step failed, will retry: ${err?.message || err}`);
-    return { ok: false, error: err };
-  } finally {
-    await releaseLock(session._id);
-  }
-};
-
 // ---------- customer actions ----------
 
 /**
  * A customer message. Creates the session on the first message (the new token is returned once).
- * Answered by the AI in ai_active; forwarded to Chatwoot while a person handles the conversation.
+ * Answered by the AI in ai_active; only delivered to the team while a person handles the conversation.
  */
 // `provider` is only passed by the tests (a stand-in for Gemini); the API never sets it
 export const handleCustomerMessage = async ({ token, user, body, beforeProvider, provider, placer, outfitProvider }) => {
@@ -520,14 +391,14 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
   let customerMsg = await SupportMessage.findOne({ session: session._id, clientId: input.clientId });
   if (customerMsg) {
     const answered = await SupportMessage.exists({ session: session._id, seq: { $gt: customerMsg.seq } });
-    if (answered || customerMsg.forward?.status) return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
+    if (answered || customerMsg.forward?.team) return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
   }
 
   if (session.state === 'resolved') {
     // The agent resolved the conversation: the AI takes over again from this message
-    session = await SupportSession.findOneAndUpdate({ _id: session._id, state: 'resolved' }, { $set: { state: 'ai_active' } }, { returnDocument: 'after' }) || await SupportSession.findById(session._id);
+    session = await SupportSession.findOneAndUpdate({ _id: session._id, state: 'resolved' }, { $set: { state: 'ai_active', 'chatwoot.release': true } }, { returnDocument: 'after' }) || await SupportSession.findById(session._id);
   }
-  const humanMode = ['handover_requested', 'human_active'].includes(session.state);
+  const humanMode = HUMAN_STATES.includes(session.state);
 
   if (!customerMsg) {
     try {
@@ -535,7 +406,7 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
         role: 'customer',
         text: input.text,
         clientId: input.clientId,
-        ...(humanMode ? { forward: { status: 'pending', attempts: 0 } } : {}),
+        ...toCopy(humanMode ? { team: true } : { mask: input.action ? undefined : privateAnswer(session) }),
       });
     } catch (err) {
       if (err?.code !== 11000) throw err;
@@ -546,23 +417,12 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
   await touch(session);
 
   if (humanMode) {
-    // A person is handling this conversation: the AI stays silent. Deliver now, or keep it queued for the retry.
-    const fresh = await SupportSession.findById(session._id).select('+chatwoot.contactToken');
-    if (!fresh.handover.pending && fresh.chatwoot.conversationId) {
-      const locked = await acquireLock(fresh);
-      if (locked) {
-        try {
-          await flushForwards(locked);
-        } catch (err) {
-          await SupportSession.updateOne({ _id: session._id }, { $set: { 'handover.pending': true, 'handover.lastErrorAt': new Date() } });
-          log(`could not forward a customer message, queued for retry: ${err?.message || err}`);
-        } finally {
-          await releaseLock(session._id);
-        }
-      }
-    }
+    // A person is handling this conversation: the AI stays silent. Delivered now, or by the retry
+    await syncChat(session._id);
     return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
   }
+
+  syncChat(session._id); // the team sees the question at once; the customer does not wait for it
 
   // One answer per customer message: a repeated request for the same message (double send, retry while the
   // first is still being answered) does not run the cart or order steps a second time
@@ -600,7 +460,10 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
       ...(reply.orderList ? { orderList: reply.orderList } : {}),
       ...(reply.orderChanged ? { orderChanged: true } : {}),
       ...(reply.reorder ? { reorder: reply.reorder } : {}),
+      ...toCopy(),
     });
+    await touch(session);
+    syncChat(session._id);
   }
   return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
 };
@@ -624,7 +487,10 @@ export const requestHandover = async ({ token, user, body }) => {
         'handover.reason': details.reason,
         'handover.messageSent': false,
         'handover.pending': false,
+        'handover.fromSeq': session.nextSeq,
         'chatwoot.setupDone': false,
+        'chatwoot.release': false,
+        'chatwoot.joinedBy': null,
         ...(details.name ? { 'visitor.name': details.name } : {}),
         ...(details.email ? { 'visitor.email': details.email } : {}),
       },
@@ -640,7 +506,7 @@ export const requestHandover = async ({ token, user, body }) => {
 
   await addMessage(session, { role: 'system', text: 'Connecting you with the Stitchly team. A person will reply here — you can keep typing your question.' });
   await touch(session);
-  const result = await performHandover(session._id);
+  const result = await syncChat(session._id);
   if (!result.ok && !result.busy) {
     await addMessage(session, {
       role: 'system',
@@ -655,6 +521,13 @@ export const requestHandover = async ({ token, user, body }) => {
 /** Processes one verified webhook payload. Returns a short status for the response/log. */
 export const applyWebhook = async (payload, deliveryId) => {
   const settings = supportSettings().chatwoot;
+  const event = payload?.event;
+  const conversationId = Number(event === 'message_created' ? payload?.conversation?.id : payload?.id);
+  const inboxId = Number(event === 'message_created' ? payload?.inbox?.id : payload?.inbox_id ?? payload?.inbox?.id);
+  if (!Number.isInteger(conversationId) || conversationId <= 0) return 'ignored (no conversation)';
+  if (Number.isInteger(inboxId) && inboxId > 0 && inboxId !== settings.chatInboxId) return 'ignored (other inbox)';
+  if (Number(payload?.account?.id ?? settings.accountId) !== settings.accountId) return 'ignored (other account)';
+
   if (deliveryId) {
     try {
       await SupportWebhookDelivery.create({ deliveryId: String(deliveryId).slice(0, 100), expiresAt: new Date(Date.now() + DAY) });
@@ -663,13 +536,6 @@ export const applyWebhook = async (payload, deliveryId) => {
       throw err;
     }
   }
-  const event = payload?.event;
-  const conversationId = Number(event === 'message_created' ? payload?.conversation?.id : payload?.id);
-  const inboxId = Number(event === 'message_created' ? payload?.inbox?.id : payload?.inbox_id ?? payload?.inbox?.id);
-  if (!Number.isInteger(conversationId) || conversationId <= 0) return 'ignored (no conversation)';
-  if (Number.isInteger(inboxId) && inboxId > 0 && inboxId !== settings.inboxId) return 'ignored (other inbox)';
-  if (Number(payload?.account?.id ?? settings.accountId) !== settings.accountId) return 'ignored (other account)';
-
   const session = await SupportSession.findOne({ 'chatwoot.conversationId': conversationId });
   if (!session) return 'ignored (not an assistant conversation)';
 
@@ -684,6 +550,21 @@ export const applyWebhook = async (payload, deliveryId) => {
       .map((a) => ({ name: a.file_type === 'image' ? 'Image' : 'Attachment', url: a.data_url }));
     if (!text && !attachments.length) return 'ignored (empty)';
     const agentName = clean(payload.sender?.available_name || payload.sender?.name || 'Stitchly team').slice(0, 40); // the agent's display name
+    if (await SupportMessage.exists({ chatwootMessageId: Number(payload.id) })) return 'duplicate message';
+    // An agent joined without being asked: the AI goes silent, and whatever it was collecting is dropped, not done later
+    const joined = await SupportSession.updateOne({ _id: session._id, state: { $in: ['ai_active', 'resolved'] } }, {
+      $set: {
+        state: 'human_active', agentName, 'handover.messageSent': true, 'chatwoot.setupDone': true, 'chatwoot.release': false,
+        'chatwoot.joinedBy': Number(payload.sender?.id) || null, 'chatwoot.syncPending': true,
+      },
+    });
+    if (joined.modifiedCount) {
+      await endDraftForHandover(session);
+      await endCartActionForHandover(session);
+      await endOrderActionForHandover(session);
+      await endReorderActionForHandover(session);
+      await addMessage(session, { role: 'system', text: `${agentName} from the Stitchly team has joined this chat.` });
+    }
     try {
       await addMessage(session, { role: 'agent', text, agentName, chatwootMessageId: Number(payload.id), ...(attachments.length ? { attachments } : {}) });
     } catch (err) {
@@ -692,12 +573,14 @@ export const applyWebhook = async (payload, deliveryId) => {
     }
     // A person is now handling it: the AI stays silent from here on
     await SupportSession.updateOne({ _id: session._id }, { $set: { state: 'human_active', agentName, lastActivityAt: new Date(), expiresAt: expiry() } });
+    if (joined.modifiedCount) syncChat(session._id);
     return 'agent reply delivered';
   }
 
   if (event === 'conversation_status_changed') {
-    if (payload.status === 'resolved' && session.state !== 'resolved') {
-      const changed = await SupportSession.updateOne({ _id: session._id, state: { $ne: 'resolved' } }, { $set: { state: 'resolved', resolvedAt: new Date() } });
+    // Closing a chat that only the AI answered changes nothing for the customer
+    if (payload.status === 'resolved' && HUMAN_STATES.includes(session.state)) {
+      const changed = await SupportSession.updateOne({ _id: session._id, state: { $in: HUMAN_STATES } }, { $set: { state: 'resolved', resolvedAt: new Date() } });
       if (changed.modifiedCount) {
         await addMessage(session, { role: 'system', text: 'The Stitchly team marked this conversation as resolved. If you need anything else, just type — the assistant is here again, and you can ask for a person at any time.' });
       }
@@ -711,26 +594,4 @@ export const applyWebhook = async (payload, deliveryId) => {
     return 'status noted';
   }
   return 'ignored (event)';
-};
-
-// ---------- background retry (Chatwoot outages) ----------
-
-let retryRunning = false;
-export const retryPendingSupport = async () => {
-  if (retryRunning || !isHandoverConfigured() || mongoose.connection.readyState !== 1) return;
-  retryRunning = true;
-  try {
-    const sessions = await SupportSession.find({ 'handover.pending': true, 'handover.attempts': { $lt: 500 } }).select('_id').limit(20).lean();
-    for (const s of sessions) await performHandover(s._id);
-  } catch (err) {
-    log(`retry pass failed: ${err?.message || err}`);
-  } finally {
-    retryRunning = false;
-  }
-};
-
-export const startSupportRetry = () => {
-  const timer = setInterval(retryPendingSupport, supportSettings().retryIntervalMs);
-  timer.unref();
-  return timer;
 };

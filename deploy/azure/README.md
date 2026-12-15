@@ -223,6 +223,31 @@ in Brevo (SMTP & API → SMTP), add to `/opt/stitchly/.env`: `SMTP_ADDRESS=smtp-
 
 **WhatsApp:** see "WhatsApp inbox" above.
 
+### All customer channels in one Chatwoot workspace (2026-12-16)
+
+| Inbox | Channel | Who answers |
+|---|---|---|
+| Stitchly AI Chatbot | Website "Ask Stitchly" chat, from the first message | AI; a person after a handover or when an agent replies |
+| Stitchly Website | Contact Us page: live chat and contact form | Agents |
+| Stitchly WhatsApp | WhatsApp through WAHA (phone not linked yet) | Agents |
+| Stitchly Email | Dedicated support Gmail account (not connected yet) | Agents |
+
+**Why a separate chatbot inbox:** the website inbox sends a greeting, asks guests for an e-mail address and assigns (and
+e-mails) an agent for every new conversation. That is right for people who want a person, wrong for every AI chat. An API
+inbox also accepts both directions and keeps one conversation per chat.
+
+**Working with it:** *Conversations → All* shows everything; the inbox name is on every conversation. AI chats are
+unassigned, handed-over ones are under *Mine*. The first agent reply silences the AI; **Resolve** gives the chat back to it
+(it answers the customer's next message). Private notes never reach the customer.
+
+**Connecting the support Gmail account (owner only):** create the account, turn on 2-Step Verification, create an app
+password, then run `scripts/connect-support-email.ps1`. Gmail is read by IMAP and answered through Gmail's SMTP; the
+Brevo settings are not touched. Undo: delete the app password in the Google account.
+
+Chatwoot's *e-mail continuity for API inboxes* is on, so an agent's reply the customer has not read on the website is
+e-mailed to them (as in the website inbox). AI answers are marked as read and are not e-mailed. It is an account-wide
+setting: a WhatsApp contact who also has an e-mail address in Chatwoot can get an unread agent reply by e-mail too.
+
 ### AI customer support + Chatwoot handover (Phase 4, 2026-12-13)
 
 The storefront's existing **"Ask Stitchly"** panel is now the support chat (the only
@@ -232,11 +257,12 @@ floating chat; direct human support is on the Contact Us page). Details and desi
 |---|---|
 | AI | Existing Boutique Assistant (Gemini free tier via `STYLIST_MODEL`, no paid fallback). Products are retrieved from MongoDB first (only matching in-stock items go to Gemini); every price in an answer is checked against the database |
 | Orders | Answered by the API itself, **never sent to Gemini**: logged-in customer only, `Order.find({ customer: <login> })`, read-only (no cancel/edit/refund), no address/phone/ids |
-| Handover | Customer taps "Talk to our team" → the API (server side) creates a contact + conversation in the **website inbox (1)** via Chatwoot's widget API, adds a private transcript note, assigns team "stitchly support" + agent 1, label `ai-handover` (as agent bot **"Stitchly AI"**, not connected to any inbox) |
-| Agent replies | Chatwoot **account webhook** (id 1, `message_created`, `conversation_status_changed`) → `https://stitchly…/api/support/chatwoot/webhook`, HMAC-SHA256 signed (`X-Chatwoot-Signature`, timestamp ≤ 5 min, delivery + message ids de-duplicated). The browser polls every 5 s only while a person is involved |
+| Chatbot inbox | Every chat is copied into the Chatwoot inbox **"Stitchly AI Chatbot"** (API type) from its first message: customer messages as incoming, AI answers as outgoing from the bot "Stitchly AI", label `ai-chat`, nobody assigned. Set up by `scripts/setup-chatbot-inbox.sh` |
+| Handover | Customer taps "Talk to our team" → in the **same** conversation: private note, team "stitchly support" + agent 1, label `ai-handover`. An agent can also join by simply replying |
+| Agent replies | Chatwoot **account webhook** (id 1, `message_created`, `conversation_status_changed`) → `https://<SITE_ADDRESS>/api/support/chatwoot/webhook`, HMAC-SHA256 signed (`X-Chatwoot-Signature`, timestamp ≤ 5 min, delivery + message ids de-duplicated). Other inboxes are ignored before anything is stored. The browser polls every 5 s while a person is involved, every 15 s while an AI chat is open |
 | States | `ai_active` → `handover_requested` → `human_active` → `resolved` (Chatwoot "Resolve") → AI answers again from the customer's next message |
 | Outage | Customer messages are stored first; Chatwoot calls that fail are retried every minute until delivered |
-| Secrets | `.env` only: `CHATWOOT_BOT_TOKEN`, `CHATWOOT_WEBHOOK_SECRET`, `CHATWOOT_HMAC_TOKEN` (by `setup-contact-support.sh`) (+ public `CHATWOOT_WEBSITE_TOKEN`, `CHATWOOT_TEAM_ID`, `CHATWOOT_ASSIGNEE_ID`); written by `scripts/setup-support-handover.sh` without being displayed |
+| Secrets | `.env` only: `CHATWOOT_BOT_TOKEN`, `CHATWOOT_WEBHOOK_SECRET`, `CHATWOOT_HMAC_TOKEN` (by `setup-contact-support.sh`), `CHATWOOT_CHAT_INBOX_IDENTIFIER` (by `setup-chatbot-inbox.sh`) (+ public `CHATWOOT_WEBSITE_TOKEN`, `CHATWOOT_CHAT_INBOX_ID`, `CHATWOOT_TEAM_ID`, `CHATWOOT_ASSIGNEE_ID`); written by `scripts/setup-support-handover.sh` without being displayed |
 | Data | MongoDB `supportsessions`, `supportmessages` (deleted 90 days after the last activity), `supportwebhookdeliveries` (1 day) |
 | n8n / email | Unchanged. Agents are notified by Chatwoot itself (in-app; e-mail per their Chatwoot notification settings) |
 
@@ -272,6 +298,8 @@ shown to the customer.
 | `scripts/n8n-tunnel.ps1` | Open the n8n editor over SSH |
 | `scripts/waha-tunnel.ps1` | Open WAHA's private dashboard over SSH |
 | `scripts/waha-firewall.sh` | On the VM: limit WAHA's outbound traffic (`install`, `check`, `remove`) |
+| `scripts/setup-chatbot-inbox.sh` | On the VM: the inbox for the website chatbot, its label and `.env` values |
+| `scripts/connect-support-email.ps1` | Owner only: connect the support Gmail account (runs `setup-email-inbox.sh` on the VM) |
 | `scripts/setup-whatsapp-inbox.sh` | On the VM: Chatwoot inbox, WAHA session and app, without starting the session |
 | `scripts/enable-chatwoot-smtp.sh` | Turn on Chatwoot email once a Brevo SMTP key exists |
 | `scripts/setup-support-handover.sh` | On the VM: create/reuse the Chatwoot agent bot + signed webhook for the AI support handover, write their values into `.env` |

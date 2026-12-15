@@ -25,25 +25,35 @@
 One assistant, one panel: the existing "Ask Stitchly" panel becomes the support chat. It is the only
 floating chat: direct human chat is on the Contact Us page (since 2026-12-15; before that, a Chatwoot bubble).
 
+> Since 2026-12-16 every chat is copied to Chatwoot from its first message, into its own inbox "Stitchly AI Chatbot".
+> The widget API is now used only by the Contact Us form.
+
 ```
-browser ──/api/support/*──► Express ──► assistantService (products, Gemini)      [ai_active]
-                                  ├──► supportOrderService (orders, no Gemini)     [ai_active, logged in]
-                                  └──► chatwootService ──widget API──► Chatwoot   [handover_requested / human_active]
+browser ──/api/support/*──► Express ──► assistantService / orders / cart          [ai_active]
+                                  └──► supportSyncService ──► Chatwoot conversation  [always, in the background]
 Chatwoot ──signed webhook──► /api/support/chatwoot/webhook ──► SupportMessage (agent reply) ──► browser polls
 ```
 
 - `models/SupportSession.js`, `models/SupportMessage.js` — server-side conversation + state
   (`ai_active → handover_requested → human_active → resolved → ai_active`), 90-day TTL.
 - `services/supportOrderService.js` — order intent + read-only answers for `req.user` only; never Gemini.
-- `services/chatwootService.js` — all Chatwoot HTTP calls (widget API for the customer side, bot token for the
-  private transcript note, team/agent assignment and labels) + webhook signature check.
-- `services/supportService.js` — session token, routing by state, handover, webhook handling, outage queue.
+- `services/supportSyncService.js` — the copy in Chatwoot: order, retries, no duplicates, handover, return to the AI.
+- `services/chatwootService.js` — all Chatwoot HTTP calls (chat inbox client API for contacts and conversations, bot token for
+  messages, notes, assignment and labels, widget API for the Contact Us form) + webhook signature check.
+- `services/supportService.js` — session token, routing by state, handover, webhook handling.
 - `controllers/supportController.js`, `routes/supportRoutes.js` — `GET /session`, `POST /messages`,
   `POST /handover`, `POST /chatwoot/webhook`.
 - Client: `BoutiqueAssistant.jsx` reads the conversation from the server, polls only while a human is involved.
 
 ## Rules enforced in code
-- AI replies only in `ai_active`; in `handover_requested`/`human_active` customer messages go to Chatwoot only.
+- One chat = one Chatwoot conversation, before, during and after a handover. Each message carries a reference
+  (`stitchly_ref`); after an unclear failure Chatwoot is asked whether it already has it before it is sent again.
+- The customer never waits for Chatwoot while the AI answers. Failed copies are retried every minute.
+- Not copied: status notices, answers to the address and phone questions, card-like numbers, passwords; phone numbers
+  and saved addresses are hidden while the AI answers. What is written to a person arrives unchanged.
+- Guests appear as "Website visitor XXXX", without an e-mail address. Logged-in customers are matched to their account.
+- AI replies only in `ai_active`; in `handover_requested`/`human_active` it is silent. An agent who replies in an
+  `ai_active` chat takes it over: the AI stops and anything it was collecting (order, cart question) is dropped.
 - Agent replies are accepted only from signed webhooks, only `outgoing`, non-private, from a human user, for a
   conversation linked to a session; deduplicated by Chatwoot message id and delivery id (no loops, no repeats).
 - Resolution in Chatwoot → `resolved`; the AI resumes only on the customer's next message after that.

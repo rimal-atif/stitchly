@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import ApiError from '../utils/ApiError.js';
 import { isValidEmail } from '../utils/validators.js';
-import { isHandoverConfigured, supportSettings } from '../config/support.js';
+import { isContactConfigured, supportSettings } from '../config/support.js';
 import * as chatwoot from './chatwootService.js';
 
 /*
@@ -107,7 +107,7 @@ const deliver = async (data, { user, chatToken }) => {
 const recent = new Map(); // key -> { at, result: Promise }
 
 export const sendContactMessage = async (data, { user, visitor, chatToken, beforeSend }) => {
-  if (!isHandoverConfigured()) throw new ApiError(503, UNAVAILABLE);
+  if (!isContactConfigured()) throw new ApiError(503, UNAVAILABLE);
   const now = Date.now();
   for (const [k, v] of recent) if (now - v.at > DUPLICATE_WINDOW_MS) recent.delete(k);
   const key = crypto.createHash('sha256').update(JSON.stringify([visitor, data])).digest('hex');
@@ -123,7 +123,7 @@ export const sendContactMessage = async (data, { user, visitor, chatToken, befor
 export const getInboxStatus = async (chatToken) => {
   const none = { conversation: false, unread: 0 };
   const token = validToken(chatToken);
-  if (!token || !isHandoverConfigured()) return none;
+  if (!token || !isContactConfigured()) return none;
   try {
     const { messages, lastSeenAt } = await chatwoot.getConversation(token);
     const unread = messages.filter((m) => m.message_type === 1 && m.sender?.type === 'user' && m.created_at > lastSeenAt).length;

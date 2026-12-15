@@ -4,13 +4,15 @@ import { supportSettings } from '../config/support.js';
 /*
  * Every request to Chatwoot goes through this file (server side only).
  *
- * Two kinds of access, both never sent to the browser:
+ * Three kinds of access, never sent to the browser:
+ *   - The chatbot inbox's client API (/public/api/v1/inboxes/<identifier>/*): the contacts and conversations of
+ *     website chats. The identifier stays on this server.
  *   - The website inbox's WIDGET API (/api/v1/widget/*): the public website token + a per-contact token
- *     (X-Auth-Token). Used for the customer's side: creating the contact, the conversation and the customer's
+ *     (X-Auth-Token). Used for the Contact Us form: creating the contact, the conversation and the customer's
  *     messages — Chatwoot only accepts customer ("incoming") messages in a website inbox through this API.
  *   - The Stitchly AI agent bot's access token (CHATWOOT_BOT_TOKEN) on the account API, limited by Chatwoot to
- *     conversation messages, assignments and labels. Used for the private transcript note for the agent, the
- *     team/agent assignment and the labels.
+ *     conversation messages, assignments and labels. Used for the messages of website chats, private notes for
+ *     the agent, the team/agent assignment and the labels.
  * Webhooks from Chatwoot are checked with verifyWebhookSignature (HMAC-SHA256 with CHATWOOT_WEBHOOK_SECRET).
  * Tokens, secrets and message contents are never logged.
  */
@@ -51,7 +53,7 @@ const request = async (path, { method = 'GET', body, headers = {}, fetchImpl } =
   }
   if (!res.ok) {
     // 5xx / 429: try again later. 4xx: our request is wrong (or the token was revoked): do not hammer Chatwoot.
-    throw new ChatwootError(`Chatwoot answered HTTP ${res.status} for ${method} ${path.split('?')[0]}`, {
+    throw new ChatwootError(`Chatwoot answered HTTP ${res.status} for ${method} ${path.startsWith('/public/') ? 'chat inbox' : path.split('?')[0]}`, {
       status: res.status,
       retryable: res.status >= 500 || res.status === 429,
     });
@@ -144,12 +146,63 @@ export const assignConversation = async (conversationId, { teamId, assigneeId })
   if (assigneeId) await call(accountPath(`conversations/${conversationId}/assignments`), { method: 'POST', headers: botHeaders(), body: { assignee_id: assigneeId } });
 };
 
-/** Sets the conversation's labels (Chatwoot replaces the list, so the current labels are merged in first). */
-export const addLabels = async (conversationId, labels) => {
-  const current = await call(accountPath(`conversations/${conversationId}/labels`), { headers: botHeaders() });
-  const merged = [...new Set([...(Array.isArray(current?.payload) ? current.payload : []), ...labels])];
-  return call(accountPath(`conversations/${conversationId}/labels`), { method: 'POST', headers: botHeaders(), body: { labels: merged } });
+/** Nobody's conversation any more (the AI answers again). */
+export const unassignConversation = async (conversationId) => {
+  await call(accountPath(`conversations/${conversationId}/assignments`), { method: 'POST', headers: botHeaders(), body: { assignee_id: 0 } });
+  await call(accountPath(`conversations/${conversationId}/assignments`), { method: 'POST', headers: botHeaders(), body: { team_id: 0 } });
 };
+
+/** Adds and removes labels (Chatwoot replaces the whole list, so the agents' own labels are read first and kept). */
+export const changeLabels = async (conversationId, { add = [], remove = [] }) => {
+  const current = await call(accountPath(`conversations/${conversationId}/labels`), { headers: botHeaders() });
+  const kept = (Array.isArray(current?.payload) ? current.payload : []).filter((l) => !remove.includes(l));
+  return call(accountPath(`conversations/${conversationId}/labels`), { method: 'POST', headers: botHeaders(), body: { labels: [...new Set([...kept, ...add])] } });
+};
+
+// ---------- website chats (the chatbot inbox) ----------
+
+const chatPath = (path) => `/public/api/v1/inboxes/${encodeURIComponent(supportSettings().chatwoot.chatInboxIdentifier)}/${path}`;
+
+/** The contact of one website chat. Asking again with the same source id never creates a second one. */
+export const createChatContact = (sourceId, { name, email, identifier }) =>
+  call(chatPath('contacts'), { method: 'POST', body: { source_id: sourceId, name, ...(email ? { email } : {}), ...(identifier ? { identifier } : {}) } });
+
+export const updateChatContact = (sourceId, fields) => call(chatPath(`contacts/${sourceId}`), { method: 'PATCH', body: fields });
+
+/** The contact's only conversation: the inbox keeps one per contact, so asking again returns the same one. */
+export const openChatConversation = async (sourceId, customAttributes) => {
+  const data = await call(chatPath(`contacts/${sourceId}/conversations`), { method: 'POST', body: { custom_attributes: customAttributes } });
+  const id = Number(data?.id);
+  if (!Number.isInteger(id) || id <= 0) throw new ChatwootError('Chatwoot did not return a conversation id', { retryable: false });
+  return id;
+};
+
+export const setConversationAttributes = (conversationId, attributes) =>
+  call(accountPath(`conversations/${conversationId}/custom_attributes`), { method: 'POST', headers: botHeaders(), body: { custom_attributes: attributes } });
+
+/** One chat message: from the customer (incoming) or the AI assistant (outgoing, as the bot). */
+export const sendChatMessage = async (conversationId, { from, content, ref }) => {
+  try {
+    return await call(accountPath(`conversations/${conversationId}/messages`), {
+      method: 'POST',
+      headers: botHeaders(),
+      body: { content, message_type: from === 'ai' ? 'outgoing' : 'incoming', content_attributes: { stitchly_ref: ref } },
+    });
+  } catch (err) {
+    if (err.status === 404) err.conversationGone = true; // deleted in Chatwoot
+    throw err;
+  }
+};
+
+/** Does the conversation already have this message (sent before, but the answer was lost)? */
+export const hasChatMessage = async (sourceId, conversationId, ref) => {
+  const list = await call(chatPath(`contacts/${sourceId}/conversations/${conversationId}/messages`));
+  return (Array.isArray(list) ? list : []).some((m) => m.content_attributes?.stitchly_ref === ref);
+};
+
+/** Tells Chatwoot that the customer has read the chat, so it does not e-mail them the same messages. */
+export const markChatSeen = (sourceId, conversationId) =>
+  call(chatPath(`contacts/${sourceId}/conversations/${conversationId}/update_last_seen`), { method: 'POST' });
 
 /**
  * Checks a webhook from Chatwoot: X-Chatwoot-Signature = "sha256=" + hex HMAC-SHA256(secret, "<timestamp>.<raw body>"),

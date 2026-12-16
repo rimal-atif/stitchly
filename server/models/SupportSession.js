@@ -20,6 +20,16 @@ const supportSessionSchema = new mongoose.Schema(
   {
     tokenHash: { type: String, required: true, unique: true },
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    // whatsapp: one session per WhatsApp conversation in Chatwoot (whatsappService.js). Its tokenHash is
+    // "whatsapp:<conversation id>", which no browser token can produce, so it can never be opened on the website.
+    channel: { type: String, enum: ['website', 'whatsapp'], default: 'website' },
+    whatsapp: {
+      checked: { type: Boolean, default: false }, // looked whether an agent was already talking to this customer
+      greeted: { type: Boolean, default: false }, // told that an automatic assistant answers (again after a person did)
+      linkedUntil: { type: Date, default: null }, // the connection to `user` ends then
+      reply: { type: mongoose.Schema.Types.Mixed, default: null }, // what "1", "YES" and "NO" mean for the last answer (server only)
+      noticeAt: { type: Date, default: null }, // last "please slow down" / "text only" notice
+    },
     state: { type: String, enum: SUPPORT_STATES, default: 'ai_active' },
     nextSeq: { type: Number, default: 1 },
     visitor: {

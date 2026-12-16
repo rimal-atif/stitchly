@@ -37,13 +37,13 @@ import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD } from '../config/orders.js';
  */
 
 const DAY = 24 * 60 * 60 * 1000;
-const expiry = () => new Date(Date.now() + SUPPORT_LIMITS.retentionDays * DAY);
+export const expiry = () => new Date(Date.now() + SUPPORT_LIMITS.retentionDays * DAY);
 const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const TOKEN_RE = /^[A-Za-z0-9_-]{40,60}$/;
 const CLIENT_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 // eslint-disable-next-line no-control-regex
-const clean = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, ' ').replace(/[ \t]+/g, ' ').trim();
+export const clean = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, ' ').replace(/[ \t]+/g, ' ').trim();
 const short = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const log = (msg) => console.log(`[support] ${msg}`);
 
@@ -136,7 +136,7 @@ const touch = (session) => SupportSession.updateOne({ _id: session._id }, { $set
 const toCopy = (extra = {}) => (isHandoverConfigured() ? { forward: { status: 'pending', attempts: 0, ...extra } } : {});
 
 /** Adds a message with the next sequence number of its session. */
-const addMessage = async (session, fields) => {
+export const addMessage = async (session, fields) => {
   const before = await SupportSession.findOneAndUpdate({ _id: session._id }, { $inc: { nextSeq: 1 } }, { projection: { nextSeq: 1 } });
   return SupportMessage.create({ ...fields, session: session._id, seq: before.nextSeq, expiresAt: expiry() });
 };
@@ -251,7 +251,8 @@ const endDraftQuietly = (session) =>
 
 const HANDOVER_OFF_TEXT = 'Chat with our team is not available right now — I can still help you find products here.';
 
-const aiReply = async ({ session, customerMsg, input, user, beforeProvider, provider, placer, outfitProvider }) => {
+// `strictConfirm` (WhatsApp): an order is placed only by the explicit confirm action, never by a longer sentence
+export const aiReply = async ({ session, customerMsg, input, user, beforeProvider, provider, placer, outfitProvider, strictConfirm = false }) => {
   const text = input.text;
   const canHandover = isHandoverConfigured();
 
@@ -321,7 +322,7 @@ const aiReply = async ({ session, customerMsg, input, user, beforeProvider, prov
   const awaiting = session.checkout?.awaiting || '';
   const freeForm = ['fullName', 'phone', 'street', 'city'].includes(awaiting);
   const checkoutText = lang === 'roman_ur' && !freeForm ? norm : text;
-  const checkout = await handleCheckoutTurn({ session, user, text: checkoutText, action: type.startsWith('cart_') ? null : input.action, pageProductId: input.productId, placer });
+  const checkout = await handleCheckoutTurn({ session, user, text: checkoutText, action: type.startsWith('cart_') ? null : input.action, pageProductId: input.productId, placer, strictConfirm });
   if (checkout) {
     await SupportSession.updateOne({ _id: session._id }, { $set: { focus: 'checkout' } });
     return lang === 'roman_ur' ? romanCheckout(checkout) : checkout;
@@ -468,6 +469,14 @@ export const handleCustomerMessage = async ({ token, user, body, beforeProvider,
   return { ...(newToken ? { sessionToken: newToken } : {}), ...(await sessionView(session, customerMsg.seq - 1)) };
 };
 
+/** A person takes over: nothing the AI was still collecting is ever applied later. */
+export const endUnfinished = async (session) => {
+  await endDraftForHandover(session); // a chat order
+  await endCartActionForHandover(session); // an unanswered cart confirmation
+  await endOrderActionForHandover(session); // an order cancellation / change
+  await endReorderActionForHandover(session); // a reorder into the cart
+};
+
 /** The customer accepted the handover. Never creates a second conversation for an ongoing one. */
 export const requestHandover = async ({ token, user, body }) => {
   if (!isHandoverConfigured()) throw Object.assign(new ApiError(503, 'Chat with our team is not available right now. Please try again later.'), { expose: true });
@@ -499,10 +508,7 @@ export const requestHandover = async ({ token, user, body }) => {
     { returnDocument: 'after' },
   );
   if (!moved) return withToken(); // already with the team: nothing new is created
-  await endDraftForHandover(session); // an unfinished chat order is never placed later by itself
-  await endCartActionForHandover(session); // nor is an unanswered cart confirmation applied later
-  await endOrderActionForHandover(session); // nor an order cancellation / change
-  await endReorderActionForHandover(session); // nor a reorder into the cart
+  await endUnfinished(session);
 
   await addMessage(session, { role: 'system', text: 'Connecting you with the Stitchly team. A person will reply here — you can keep typing your question.' });
   await touch(session);
@@ -518,6 +524,18 @@ export const requestHandover = async ({ token, user, body }) => {
 
 // ---------- Chatwoot webhooks ----------
 
+/** True the first time a delivery is seen. Chatwoot may send the same webhook again. */
+export const claimDelivery = async (deliveryId) => {
+  if (!deliveryId) return true;
+  try {
+    await SupportWebhookDelivery.create({ deliveryId: String(deliveryId).slice(0, 100), expiresAt: new Date(Date.now() + DAY) });
+    return true;
+  } catch (err) {
+    if (err?.code === 11000) return false;
+    throw err;
+  }
+};
+
 /** Processes one verified webhook payload. Returns a short status for the response/log. */
 export const applyWebhook = async (payload, deliveryId) => {
   const settings = supportSettings().chatwoot;
@@ -528,14 +546,7 @@ export const applyWebhook = async (payload, deliveryId) => {
   if (Number.isInteger(inboxId) && inboxId > 0 && inboxId !== settings.chatInboxId) return 'ignored (other inbox)';
   if (Number(payload?.account?.id ?? settings.accountId) !== settings.accountId) return 'ignored (other account)';
 
-  if (deliveryId) {
-    try {
-      await SupportWebhookDelivery.create({ deliveryId: String(deliveryId).slice(0, 100), expiresAt: new Date(Date.now() + DAY) });
-    } catch (err) {
-      if (err?.code === 11000) return 'duplicate delivery';
-      throw err;
-    }
-  }
+  if (!(await claimDelivery(deliveryId))) return 'duplicate delivery';
   const session = await SupportSession.findOne({ 'chatwoot.conversationId': conversationId });
   if (!session) return 'ignored (not an assistant conversation)';
 
@@ -559,10 +570,7 @@ export const applyWebhook = async (payload, deliveryId) => {
       },
     });
     if (joined.modifiedCount) {
-      await endDraftForHandover(session);
-      await endCartActionForHandover(session);
-      await endOrderActionForHandover(session);
-      await endReorderActionForHandover(session);
+      await endUnfinished(session);
       await addMessage(session, { role: 'system', text: `${agentName} from the Stitchly team has joined this chat.` });
     }
     try {

@@ -194,6 +194,13 @@ export const sendChatMessage = async (conversationId, { from, content, ref }) =>
   }
 };
 
+/** The newest public messages of a WhatsApp conversation (Chatwoot answers with the last 20, without private notes). */
+export const listWhatsAppMessages = async (sourceId, conversationId) => {
+  const { whatsappInboxIdentifier } = supportSettings().chatwoot;
+  const list = await call(`/public/api/v1/inboxes/${encodeURIComponent(whatsappInboxIdentifier)}/contacts/${encodeURIComponent(sourceId)}/conversations/${conversationId}/messages`);
+  return Array.isArray(list) ? list : [];
+};
+
 /** Does the conversation already have this message (sent before, but the answer was lost)? */
 export const hasChatMessage = async (sourceId, conversationId, ref) => {
   const list = await call(chatPath(`contacts/${sourceId}/conversations/${conversationId}/messages`));

@@ -60,3 +60,19 @@ Chatwoot ──signed webhook──► /api/support/chatwoot/webhook ──► S
 - Order answers: logged-in customer only, `Order.find({ customer: req.user._id })`, order numbers matched only
   inside that list (an unknown or foreign number gets the same "not found on your account" answer).
 - Chatwoot down: the customer's messages are stored and re-sent automatically every minute.
+
+## The same assistant on WhatsApp (2026-12-16)
+- `services/whatsappService.js` takes signed Chatwoot events of the WhatsApp inbox, asks `supportService.aiReply` (the website's
+  engine) and posts the answer into the same conversation; WAHA delivers it. Stitchly never calls WAHA.
+- `services/whatsappText.js` writes cards and buttons as text. "1", YES and NO stand for the action the website's button
+  sends (kept on the session), so every version, stock and price check is the same.
+- `services/whatsappAccountService.js` connects a chat to an account with a one-time code (10 minutes, stored hashed, ends
+  after 30 days). Account phone numbers are not verified, so nothing is ever matched by number.
+- One session per Chatwoot conversation (`tokenHash` "whatsapp:<id>", which no browser token can match). A message is stored
+  once (unique Chatwoot id) and answered at most once; one worker per chat.
+- Right before sending: still `ai_active`? not sent before? no newer agent reply? Otherwise the answer is dropped. Only the
+  result of something already done (order placed, order or cart changed) is always delivered.
+- An order needs a plain "yes", not a sentence containing one, and one written after the summary was sent.
+- A message that WAHA would run as a command (`wa/…`) can never be sent.
+- Delivery details are in the WhatsApp conversation itself, so agents can see them there (unlike in the copied website chats).
+- Tests: `tests/api/phaseT-whatsapp-ai.test.mjs`.

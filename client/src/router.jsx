@@ -20,6 +20,7 @@ import Wishlist from './pages/Wishlist.jsx';
 import Cart from './pages/Cart.jsx';
 import Checkout from './pages/Checkout.jsx';
 import OrderSuccess from './pages/OrderSuccess.jsx';
+import WhatsAppConnect from './pages/WhatsAppConnect.jsx';
 import MyOrders, { MyOrderDetails } from './pages/MyOrders.jsx';
 // Admin
 import AdminLogin from './pages/admin/AdminLogin.jsx';
@@ -92,6 +93,7 @@ const routeTree = rootRoute.addChildren([
     page('/register', Register),
     customerArea.addChildren([
       customerPage('/account', Account),
+      customerPage('/whatsapp', WhatsAppConnect), // the link the WhatsApp assistant sends
       customerPage('/wishlist', Wishlist),
       customerPage('/cart', Cart),
       customerPage('/checkout', Checkout),

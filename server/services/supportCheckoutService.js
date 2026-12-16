@@ -509,9 +509,10 @@ const confirm = async ({ session, draft, user, version, placer }) => {
  * Handles a message (or button) that belongs to ordering. Returns a reply, or null when the message is not
  * about ordering (the normal assistant then answers; an active draft is shown again as a reminder).
  * @param action  { type, value } from a chat button (validated by the caller)
+ * @param strictConfirm  only the confirm action places the order, not a sentence that contains "yes"
  * @param placer  tests only: stand-in for placeDirectOrder
  */
-export const handleCheckoutTurn = async ({ session, user: viewer, text, action, pageProductId, placer }) => {
+export const handleCheckoutTurn = async ({ session, user: viewer, text, action, pageProductId, placer, strictConfirm = false }) => {
   // Only a customer login can order (an admin browsing the shop is treated like a guest)
   const user = viewer?._id && viewer.role === 'customer' ? viewer : null;
   let draft = draftOf(session);
@@ -575,7 +576,7 @@ export const handleCheckoutTurn = async ({ session, user: viewer, text, action, 
   }
 
   // ----- confirming -----
-  const confirmWanted = type === 'confirm' || (!type && draft.awaiting === 'confirm' && CONFIRM_RE.test(text) && !CHANGE_RE.test(text));
+  const confirmWanted = type === 'confirm' || (!type && !strictConfirm && draft.awaiting === 'confirm' && CONFIRM_RE.test(text) && !CHANGE_RE.test(text));
   if (confirmWanted) {
     if (!user?._id) return advance({ session, draft, user, product });
     return confirm({ session, draft, user, version: type === 'confirm' ? action.value : undefined, placer });

@@ -6,6 +6,7 @@ import { UPLOADS_ROOT, UPLOADS_URL, UPLOAD_STORAGE } from './config/uploads.js';
 import { serveGridfsUploads } from './utils/gridfsStorage.js';
 import apiRoutes from './routes/index.js';
 import { startSupportRetry } from './services/supportSyncService.js';
+import { startWhatsAppRetry } from './services/whatsappService.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 import { ensureAutomationIndexes } from './services/automationReadiness.js';
 
@@ -102,6 +103,8 @@ const start = async () => {
   ensureAutomationIndexes();
   // Copies to Chatwoot whatever could not reach it before (outage, restart), every minute
   startSupportRetry();
+  // WhatsApp questions and answers that an outage or a restart left behind
+  startWhatsAppRetry();
   app.listen(PORT, () => {
     console.log(`✔ Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT} (images: ${UPLOAD_STORAGE})`);
   });

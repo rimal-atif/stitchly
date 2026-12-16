@@ -149,6 +149,7 @@ export const sendContactForm = async (form, chatToken) =>
   (await api.post('/support/contact', form, { headers: chatHeaders(chatToken), timeout: 60000 })).data;
 export const getSupportInbox = async (chatToken) =>
   (await api.get('/support/inbox', { headers: chatHeaders(chatToken), timeout: 15000 })).data; // { conversation, unread }
+export const createWhatsAppCode = async () => (await api.post('/support/whatsapp-code', {}, { timeout: 15000 })).data; // { code, expiresAt }
 export const getChatIdentity = async () => (await api.get('/support/chat-identity', { timeout: 15000 })).data.identity;
 
 // ---- Wishlist (customers only) ----

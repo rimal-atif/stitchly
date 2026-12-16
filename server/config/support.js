@@ -1,6 +1,7 @@
 /*
  * AI customer support + Chatwoot human handover — settings.
- * Secrets (CHATWOOT_BOT_TOKEN, CHATWOOT_WEBHOOK_SECRET, CHATWOOT_HMAC_TOKEN, CHATWOOT_CHAT_INBOX_IDENTIFIER) are read only on the server and never sent to the
+ * Secrets (CHATWOOT_BOT_TOKEN, CHATWOOT_WEBHOOK_SECRET, CHATWOOT_HMAC_TOKEN, CHATWOOT_CHAT_INBOX_IDENTIFIER,
+ * CHATWOOT_WHATSAPP_INBOX_IDENTIFIER) are read only on the server and never sent to the
  * browser or logged. CHATWOOT_WEBSITE_TOKEN identifies the website inbox and is public by design.
  */
 
@@ -45,6 +46,9 @@ export const supportSettings = () => {
       // The website chatbot's own inbox (API type). Its identifier opens the inbox's client API, so it stays on the server
       chatInboxId: int(process.env.CHATWOOT_CHAT_INBOX_ID, 0),
       chatInboxIdentifier: str(process.env.CHATWOOT_CHAT_INBOX_IDENTIFIER),
+      // The WhatsApp inbox (API type, fed by WAHA). Used only to read back its conversations; replies go through the bot
+      whatsappInboxId: int(process.env.CHATWOOT_WHATSAPP_INBOX_ID, 0),
+      whatsappInboxIdentifier: str(process.env.CHATWOOT_WHATSAPP_INBOX_IDENTIFIER),
       websiteToken: str(process.env.CHATWOOT_WEBSITE_TOKEN),
       botToken: str(process.env.CHATWOOT_BOT_TOKEN),
       webhookSecret: str(process.env.CHATWOOT_WEBHOOK_SECRET),
@@ -62,6 +66,18 @@ export const supportSettings = () => {
     contactRateLimit: int(process.env.SUPPORT_CONTACT_RATE_LIMIT, 5), // Contact Us form, per visitor per hour
     inboxRateLimit: int(process.env.SUPPORT_INBOX_RATE_LIMIT, 200), // "any new replies?" checks, per visitor per 10 minutes
     retryIntervalMs: int(process.env.SUPPORT_RETRY_INTERVAL_SECONDS, 60) * 1000,
+    // The AI assistant on WhatsApp (whatsappService.js)
+    whatsapp: {
+      enabled: /^(?:1|true|on|yes)$/i.test(str(process.env.WHATSAPP_AI_ENABLED)),
+      storeUrl: str(process.env.CLIENT_URL).split(',')[0].trim().replace(/\/+$/, '') || 'http://localhost:5173',
+      messageLimit: int(process.env.WHATSAPP_AI_MESSAGE_LIMIT, 20), // answers per chat per 10 minutes
+      dailyLimit: int(process.env.WHATSAPP_AI_DAILY_LIMIT, 100), // answers per chat per day
+      hourlyLimit: int(process.env.WHATSAPP_AI_HOURLY_LIMIT, 300), // answers in all chats together per hour
+      maxAgeMs: 10 * 60 * 1000, // an older question is left to the team, an older answer is not sent any more
+      readMs: int(process.env.WHATSAPP_AI_READ_MS, 3000), // a "yes" this soon after a question was not an answer to it
+      linkDays: 30, // how long a WhatsApp chat stays connected to a Stitchly account
+      codeMs: 10 * 60 * 1000,
+    },
     // Orders placed through the chat, per customer per window (the website checkout is not limited by this)
     orderRateLimit: int(process.env.SUPPORT_ORDER_RATE_LIMIT, 5),
     orderRateWindowMs: int(process.env.SUPPORT_ORDER_RATE_WINDOW_MINUTES, 60) * 60 * 1000,
@@ -73,6 +89,12 @@ export const supportSettings = () => {
 export const isHandoverConfigured = () => {
   const c = supportSettings().chatwoot;
   return Boolean(c.baseUrl && c.botToken && c.webhookSecret && c.chatInboxId && c.chatInboxIdentifier);
+};
+
+// The AI answers WhatsApp customers only when it is switched on and can read the conversation before it replies
+export const isWhatsAppAiOn = () => {
+  const { chatwoot: c, whatsapp } = supportSettings();
+  return Boolean(whatsapp.enabled && c.baseUrl && c.botToken && c.webhookSecret && c.whatsappInboxId && c.whatsappInboxIdentifier);
 };
 
 // The Contact Us form and chat use the website inbox

@@ -95,15 +95,15 @@ Known limits: the sender retries client errors (4xx) too (3 tries, harmless); WA
 WhatsApp session (measure after linking); a real WAHA-signed delivery was observed reaching n8n once (retried on 404
 before the workflow existed) but end-to-end message events can only be verified after a number is linked.
 
-### WhatsApp inbox (WAHA + Chatwoot, prepared 2026-12-16) — no phone linked, session never started
+### WhatsApp inbox (WAHA + Chatwoot) — phone linked 2026-12-16
 
 | Part | How it works |
 |---|---|
 | Outbound | Only `waha` joins `waha-egress` (bridge `br-waha-out`). `scripts/waha-firewall.sh` allows Azure DNS and TCP 443 to public addresses; other ports, this server, private ranges and Azure's metadata service are dropped. Applied at boot by `stitchly-waha-firewall.service` before Docker; `health.sh` checks it |
 | WAHA → Chatwoot | `https://<SITE_ADDRESS>:8443`, resolved on `waha-gateway` to `caddy-chat` (valid certificate, traffic stays on the server) |
 | Chatwoot → WAHA | Inbox callback `https://<SITE_ADDRESS>:8443/waha-callback/default/<app id>`. `Caddyfile.chat` accepts POST on that exact path from `SERVER_PUBLIC_IP` only; `waha-callback` then checks Chatwoot's HMAC signature, age (5 min) and repeats, because WAHA does not check it. Chatwoot's protection against private addresses stays on |
-| Inbox | "Stitchly WhatsApp" (API, id 2), one conversation per contact, no greeting or auto-reply. WAHA uses the existing administrator's access token, stored in WAHA's volume |
-| Session | `default`, STOPPED. Groups, status, channels and broadcasts ignored; WAHA keeps no chat or message copies |
+| Inbox | "Stitchly WhatsApp" (API, id 2), one conversation per contact, no greeting. The AI assistant answers, see below. WAHA uses the existing administrator's access token, stored in WAHA's volume |
+| Session | `default`, WORKING. Groups, status, channels and broadcasts ignored; WAHA keeps no chat or message copies |
 | Privacy | n8n gets no messages. Queue jobs (they contain text) are kept 1 h, failed ones 24 h. WAHA logs the text of undeliverable messages, so its log is limited to 2 × 2 MB |
 
 Set up again on a new server: `setup-whatsapp-inbox.sh inbox`, `waha-firewall.sh install`,
@@ -223,13 +223,37 @@ in Brevo (SMTP & API → SMTP), add to `/opt/stitchly/.env`: `SMTP_ADDRESS=smtp-
 
 **WhatsApp:** see "WhatsApp inbox" above.
 
+### AI assistant on WhatsApp (2026-12-16)
+
+WhatsApp customers talk to the same assistant as on the website; only the wording is different (numbers and YES/NO instead
+of buttons). Code: `server/services/whatsappService.js`, design: `server/docs/PHASE4-AI-SUPPORT.md`.
+
+```
+customer -> WAHA -> Chatwoot "Stitchly WhatsApp" -> signed account webhook -> api
+customer <- WAHA <- waha-callback <- the same conversation <- reply posted by the bot "Stitchly AI"
+```
+
+| Topic | Rule |
+|---|---|
+| Switch | `sudo scripts/setup-whatsapp-ai.sh on` or `off`, then `sudo docker compose up -d --no-deps api`. Off: agents answer by themselves |
+| Pausing the AI | Reply in Chatwoot, or from the phone itself; or the customer types "agent" / asks for a person |
+| Giving it back | **Resolve** the conversation. The AI answers the customer's next message |
+| Answered | Text messages in private chats. Not answered: groups, calls, reactions, messages older than 10 minutes |
+| Cart and orders | Only after the customer sends a one-time code from `<shop>/whatsapp` (behind their login). Never by phone number |
+| Orders and changes | Only after a plain YES to the current summary |
+| Limits | `WHATSAPP_AI_MESSAGE_LIMIT` (20 per chat in 10 minutes), `_DAILY_LIMIT` (100 per chat), `_HOURLY_LIMIT` (300 in all chats) |
+| Assignment | Automatic assignment is off for this inbox; a handover still assigns and e-mails the agent |
+
+Messages that reach Chatwoot while the API is down are not sent to it again: answer them in Chatwoot. WAHA is an unofficial
+WhatsApp client, so WhatsApp can restrict the number; the assistant only ever replies, it never writes first.
+
 ### All customer channels in one Chatwoot workspace (2026-12-16)
 
 | Inbox | Channel | Who answers |
 |---|---|---|
 | Stitchly AI Chatbot | Website "Ask Stitchly" chat, from the first message | AI; a person after a handover or when an agent replies |
 | Stitchly Website | Contact Us page: live chat and contact form | Agents |
-| Stitchly WhatsApp | WhatsApp through WAHA (phone not linked yet) | Agents |
+| Stitchly WhatsApp | WhatsApp through WAHA | AI; a person after a handover or when an agent replies |
 | Stitchly Email | Dedicated support Gmail account (not connected yet) | Agents |
 
 **Why a separate chatbot inbox:** the website inbox sends a greeting, asks guests for an e-mail address and assigns (and

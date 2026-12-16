@@ -35,8 +35,14 @@ const supportMessageSchema = new mongoose.Schema(
     attachments: { type: [{ _id: false, name: String, url: String }], default: undefined },
     clientId: { type: String, default: undefined },
     chatwootMessageId: { type: Number, default: undefined },
+    // WhatsApp only: is the AI's answer to this customer message still due, and the text that was sent for an answer
+    answer: { type: String, enum: ['pending', 'done'], default: undefined },
+    out: { type: String, default: undefined, select: false },
+    replyTo: { type: Number, default: undefined }, // Chatwoot id of the customer message this answers
     forward: {
-      status: { type: String, enum: ['pending', 'sent'], default: undefined },
+      status: { type: String, enum: ['pending', 'sent', 'dropped'], default: undefined },
+      sentAt: { type: Date, default: undefined },
+      must: { type: Boolean, default: undefined }, // an order was placed or changed: always told, however late
       attempts: { type: Number, default: undefined },
       team: { type: Boolean, default: undefined },
       mask: { type: String, default: undefined },
@@ -50,6 +56,7 @@ supportMessageSchema.index({ session: 1, seq: 1 }, { unique: true });
 supportMessageSchema.index({ session: 1, clientId: 1 }, { unique: true, partialFilterExpression: { clientId: { $type: 'string' } } });
 supportMessageSchema.index({ chatwootMessageId: 1 }, { unique: true, partialFilterExpression: { chatwootMessageId: { $type: 'number' } } });
 supportMessageSchema.index({ 'forward.status': 1 }, { partialFilterExpression: { 'forward.status': 'pending' } });
+supportMessageSchema.index({ answer: 1 }, { partialFilterExpression: { answer: 'pending' } });
 supportMessageSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const SupportMessage = mongoose.model('SupportMessage', supportMessageSchema);

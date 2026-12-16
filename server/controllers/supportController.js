@@ -1,9 +1,11 @@
 import ApiError from '../utils/ApiError.js';
 import { createRateLimiter, minutesText } from '../utils/rateLimit.js';
-import { supportSettings } from '../config/support.js';
+import { isWhatsAppAiOn, supportSettings } from '../config/support.js';
 import { chatLimiter } from './assistantController.js';
 import { verifyWebhookSignature } from '../services/chatwootService.js';
 import { chatIdentity, getInboxStatus, sendContactMessage, validateContactInput } from '../services/contactFormService.js';
+import { applyWhatsAppWebhook, isWhatsAppEvent } from '../services/whatsappService.js';
+import { createLinkCode } from '../services/whatsappAccountService.js';
 import { applyWebhook, getSessionForBrowser, handleCustomerMessage, requestHandover } from '../services/supportService.js';
 
 /*
@@ -88,6 +90,14 @@ export const getChatIdentity = async (req, res) => {
   res.json({ success: true, identity: chatIdentity(req.user) });
 };
 
+// POST /api/support/whatsapp-code — customers only: a one-time code that connects their WhatsApp chat to their account
+export const postWhatsAppCode = async (req, res) => {
+  if (!isWhatsAppAiOn()) throw Object.assign(new ApiError(503, 'The WhatsApp assistant is not available right now.'), { expose: true });
+  const result = await createLinkCode(req.user);
+  res.set('Cache-Control', 'no-store');
+  res.status(201).json({ success: true, ...result });
+};
+
 // POST /api/support/chatwoot/webhook — from Chatwoot only, signed with CHATWOOT_WEBHOOK_SECRET
 export const chatwootWebhook = async (req, res) => {
   const { webhookSecret, webhookMaxAgeSeconds } = supportSettings().chatwoot;
@@ -103,6 +113,6 @@ export const chatwootWebhook = async (req, res) => {
     console.warn('[support] rejected a Chatwoot webhook with a missing or invalid signature');
     throw new ApiError(401, 'Invalid signature');
   }
-  const status = await applyWebhook(req.body, req.get('X-Chatwoot-Delivery'));
+  const status = await (isWhatsAppEvent(req.body) ? applyWhatsAppWebhook : applyWebhook)(req.body, req.get('X-Chatwoot-Delivery'));
   res.json({ success: true, status });
 };

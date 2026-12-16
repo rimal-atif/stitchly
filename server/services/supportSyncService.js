@@ -64,6 +64,7 @@ export const contentForChatwoot = (m, session) => {
 // ---------- who it is ----------
 
 const contactFor = async (session) => {
+  const onWhatsApp = session.channel === 'whatsapp';
   if (session.user) {
     const u = await User.findById(session.user).select('name email role').lean();
     return {
@@ -72,9 +73,10 @@ const contactFor = async (session) => {
       email: u?.email || '',
       identifier: u?.role === 'customer' ? `stitchly-${u._id}` : '', // the same contact as on the Contact Us page
       user: u,
-      label: u ? `${u.name} (logged-in customer, ${u.email})` : CUSTOMER,
+      label: u ? `${u.name} (${onWhatsApp ? 'connected their Stitchly account' : 'logged-in customer'}, ${u.email})` : CUSTOMER,
     };
   }
+  if (onWhatsApp) return { kind: GUEST, name: '', email: '', user: null, label: 'WhatsApp customer, no Stitchly account connected' };
   const v = session.visitor || {};
   return {
     kind: GUEST,
@@ -172,21 +174,23 @@ const orderRequest = (session) => {
     : `Unfinished request in the chat (NOT applied): change order ${a.orderNumber || ''}${a.change?.type ? ` — ${a.change.type}` : ''}${a.preview?.totalAfter !== undefined && a.preview.difference ? `, new total would be Rs ${a.preview.totalAfter}` : ''}.`;
 };
 
-const handoverNote = async (session, contact) => {
+export const handoverNote = async (session, contact) => {
+  const onWhatsApp = session.channel === 'whatsapp';
+  contact ??= await contactFor(session);
   const orders = await orderContextForAgent(contact.user ? { _id: session.user } : null);
   const c = session.checkout;
   const draft = c?.status === 'cancelled' && c.endedReason === 'handover'
     ? `Unfinished order in the chat (NOT placed): ${c.productName}${c.size ? `, size ${c.size}` : ''}${c.color ? `, ${c.color}` : ''}${c.quantity ? `, qty ${c.quantity}` : ''}${c.quote?.total ? `, last quoted total Rs ${c.quote.total}` : ''}`
     : '';
   return short([
-    'AI assistant handover — the customer asked to talk to the Stitchly team on the website.',
+    'AI assistant handover — the customer asked to talk to the Stitchly team ' + (onWhatsApp ? 'on WhatsApp.' : 'on the website.'),
     `Customer: ${contact.label}`,
     session.handover?.reason ? `Reason given: ${session.handover.reason}` : '',
     orders ? `Recent orders on this account:\n${orders}` : '',
     draft,
     orderRequest(session),
     session.reorderAction?.endedReason === 'handover' ? reorderNote(session.reorderAction) : '',
-    'The chat with the AI assistant is in this conversation, above. The assistant is silent now: your reply appears in the customer\'s chat on the website. Resolve the conversation when done; the assistant then helps the customer again.',
+    'The chat with the AI assistant is in this conversation, above. The assistant is silent now: your reply ' + (onWhatsApp ? 'is sent to the customer on WhatsApp' : 'appears in the customer\'s chat on the website') + '. Resolve the conversation when done; the assistant then helps the customer again.',
   ].filter(Boolean).join('\n'), 9000);
 };
 

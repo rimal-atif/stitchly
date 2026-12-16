@@ -1809,6 +1809,31 @@ a.pill:hover {
   word-break: break-word;
 }
 
+/* /whatsapp: the code that connects a WhatsApp chat */
+.whatsapp-connect {
+  max-width: 34rem;
+}
+
+.whatsapp-connect__code {
+  margin: 1.25rem 0;
+  font-size: clamp(1.4rem, 6vw, 2rem);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.whatsapp-connect .account-actions {
+  justify-content: flex-start;
+  margin-bottom: 1rem;
+}
+
+.whatsapp-connect__warn {
+  margin-top: 1.25rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .account-actions {
   display: flex;
   justify-content: flex-end;

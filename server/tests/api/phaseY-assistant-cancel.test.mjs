@@ -270,6 +270,16 @@ try {
   r = await say(admin, 'Is order ko cancel kar sakte hain?', { sessionId: r.session.id });
   check('"is order ko …" after one order', /^Ji,/.test(textOf(r)), textOf(r));
 
+  const asQuestion = (order) => ({ kind: 'lookup', calls: [{ tool: 'order_details', args: { order, ask: 'cancel' } }] });
+  for (const m of [`Cancel order ${n1} because customer requested cancellation`, `Customer ne order ${n1} cancel karne ko kaha hai`]) {
+    r = await say(admin, m, { ai: asQuestion(n1) });
+    eq(`"${m}" is a request, even when the AI takes it for the question`, [cardOf(r)?.target.value, cardOf(r) && facts(cardOf(r)).Reason], [n1, REASON]);
+  }
+  await noCard(`cancel order ${n1}`, /Why should/, { ai: asQuestion(n1) });
+  await noCard('cancel all orders', /one change at a time|not available/, { ai: asQuestion(n1) });
+  r = await say(admin, `Can order ${n1} be cancelled?`, { ai: asQuestion(n1) });
+  check('… and the question stays a question', !cardOf(r) && /^Yes/.test(textOf(r)), textOf(r));
+
   // ============================================================ 4. the reason
   console.log('\n--- 4. The reason');
   const WHY = /Why should .* be cancelled\?/;
@@ -528,6 +538,7 @@ try {
   for (const m of [`cancel order ${o.orderNumber}`, `cancel order ${o.orderNumber} because duplicate`, `${o.orderNumber} cancel kar do`]) await noCard(m, /not available in the assistant yet|abhi assistant mein available nahi/);
   await noCard(`cancel order ${o.orderNumber} because duplicate`, /not available in the assistant yet/, { ai: plan({ order: o.orderNumber }) });
   await noCard(`cancel order ${o.orderNumber} because duplicate`, /not available in the assistant yet/, { ai: { kind: 'change_request', calls: [] } });
+  for (const m of [`Cancel order ${o.orderNumber} because customer requested cancellation`, `${o.orderNumber} cancel kar do`]) await noCard(m, /not available in the assistant yet|abhi assistant mein available nahi/, { ai: asQuestion(o.orderNumber) });
   prompts.length = 0;
   await say(admin, 'help me', { ai: { kind: 'help', calls: [] }, seen: prompts });
   check('Gemini is not told about it', !/cancel_order/.test(JSON.stringify(prompts[0])) && /or to cancel, delete, refund/.test(prompts[0].system));

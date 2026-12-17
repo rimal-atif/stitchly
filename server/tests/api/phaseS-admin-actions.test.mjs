@@ -156,12 +156,17 @@ try {
 
   // ============================================================ 1. the list of actions
   console.log('\n--- 1. Only the approved actions exist');
-  eq('the approved actions', [...ACTION_NAMES], ['update_order_status', 'update_shipping', 'retry_order_verification', 'approve_review', 'hide_review', 'close_alert', 'change_stock', 'activate_product', 'deactivate_product', 'activate_category', 'deactivate_category', 'change_price']);
+  eq('the approved actions', [...ACTION_NAMES], ['update_order_status', 'update_shipping', 'retry_order_verification', 'approve_review', 'hide_review', 'close_alert', 'change_stock', 'activate_product', 'deactivate_product', 'activate_category', 'deactivate_category', 'change_price', 'cancel_order']);
   check('no action is a lookup and no lookup is an action', !ACTION_NAMES.some((a) => TOOL_NAMES.includes(a)));
-  for (const name of ['cancel_order', 'delete_review', 'set_price', 'constructor', '__proto__', 'toString', '', null, { $ne: 1 }]) {
+  for (const name of ['delete_order', 'delete_review', 'set_price', 'constructor', '__proto__', 'toString', '', null, { $ne: 1 }]) {
     let err = null;
     try { actionOf(name); } catch (e) { err = e; }
     check(`"${typeof name === 'object' ? JSON.stringify(name) : name}" is not an action`, err?.constructor.name === 'ActionNotAllowedError');
+  }
+  for (const name of ['change_price', 'cancel_order']) {
+    let err = null;
+    try { actionOf(name); } catch (e) { err = e; }
+    check(`"${name}" is refused while its switch is off`, err?.constructor.name === 'ActionDisabledError');
   }
   for (const [what, name, args] of [['cancelling as a status', 'update_order_status', { status: 'Cancelled' }], ['an unknown argument', 'update_order_status', { order: 'STL-1', filter: {} }], ['an operator object', 'update_shipping', { courier: { $ne: '' } }], ['a list', 'close_alert', []], ['another way to close', 'close_alert', { how: 'delete' }], ['an overlong tracking number', 'update_shipping', { tracking_number: 'x'.repeat(81) }]]) {
     let err = null;
@@ -521,7 +526,7 @@ try {
   eq('the order number of an open request stays on the server side of the plan', cardOf(r)?.target.value, ship.orderNumber);
   const req = buildRequest({ question: 'x', draft: { tool: 'update_shipping', args: { order: String(ship._id) }, missing: 'values' } });
   check('the AI is told which detail is missing, not the record id', /update_shipping/.test(req.prompt) && !req.prompt.includes(String(ship._id)));
-  check('the AI knows the actions (not the price one, which is off unless switched on) and is told it carries out nothing', ACTION_NAMES.every((a) => req.system.includes(a) === (a !== 'change_price')) && /never carry anything out/.test(req.system));
+  check('the AI knows the actions (not the price and cancel ones, which are off unless switched on) and is told it carries out nothing', ACTION_NAMES.every((a) => req.system.includes(a) === !['change_price', 'cancel_order'].includes(a)) && /never carry anything out/.test(req.system));
   // Choosing from a list
   const many1 = await alert(ship, { rule: 'a1', title: 'First alert' });
   const many2 = await alert(ship, { rule: 'a2', title: 'Second alert' });

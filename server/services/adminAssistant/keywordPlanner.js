@@ -2,6 +2,7 @@ import { ORDER_STATUSES } from '../../models/Order.js';
 import { dateKey } from '../../utils/pakistanTime.js';
 import { detectLanguage } from '../supportLanguage.js';
 import { actionInWords, itemNumberIn } from './actionWords.js';
+import { cancelQuestionIn } from './cancelWords.js';
 import { priceQuestionIn } from './priceWords.js';
 import { statusQuestionIn } from './statusWords.js';
 
@@ -73,6 +74,8 @@ export const planWithKeywords = (message, { now = Date.now(), listed = {} } = {}
   const name = quoted(text);
   const number = /\b(?=[a-z0-9-]*\d)[a-z]{2,5}-[a-z0-9-]{3,24}\b/i.exec(text)?.[0];
 
+  const possible = cancelQuestionIn(text, itemIn(t));
+  if (possible) return lookup('order_details', possible);
   const action = actionInWords(text, { itemIn });
   if (action) return { kind: 'action', calls: [], action };
   const asked = statusQuestionIn(text);
@@ -84,7 +87,7 @@ export const planWithKeywords = (message, { now = Date.now(), listed = {} } = {}
 
   const why = has(/\b(?:why|kyun|kyu|kiun|reason|waja)\b/);
   const confirming = has(/\b(?:auto[\s-]?confirm\w*|confirm\w*|verif\w*)\b/);
-  if (number) return lookup(why || confirming ? 'order_verification' : 'order_details', { order: number });
+  if (number) return lookup((why && !has(/\bcancel/)) || confirming ? 'order_verification' : 'order_details', { order: number });
   const item = itemIn(t);
   if (item) {
     const kinds = ['order', 'customer', 'product'].filter((k) => listed[k]);

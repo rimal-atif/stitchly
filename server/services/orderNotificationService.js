@@ -28,6 +28,7 @@
  */
 import Order from '../models/Order.js';
 import AutomationEvent from '../models/AutomationEvent.js';
+import { orderStatusEvent } from './automationEvents.js';
 import { getAutomationSettings } from './automationSettingsService.js';
 import { getEventStoreConfig } from '../config/automation.js';
 
@@ -117,6 +118,23 @@ export const resolveGatedEvents = async ({ limit = 100, now = new Date() } = {})
     }
   }
   return totals;
+};
+
+/**
+ * What is known about the cancellation e-mail of an order (loaded with its customer), from its stored order.cancelled event:
+ *   none     not cancelled, or no customer account to write to
+ *   missing  the event could not be stored; the catch-up rebuilds it from the order's status history
+ *   queued   stored, and no delivery reported yet
+ *   sent | failed  as reported by n8n (failed also: given up after the last attempt)
+ */
+export const cancellationNotice = async (order) => {
+  const change = order.orderStatus === 'Cancelled' && [...(order.statusHistory || [])].reverse().find((h) => h.to === 'Cancelled');
+  if (!change || !order.customer?._id) return 'none';
+  const event = await AutomationEvent.findOne({ eventId: orderStatusEvent(order, order.customer, change).id }).select('status deliveries').lean();
+  if (!event) return 'missing';
+  const email = event.deliveries?.email?.status;
+  if (['sent', 'delivered', 'read'].includes(email)) return 'sent';
+  return event.status === 'failed' || ['failed', 'skipped'].includes(email) ? 'failed' : 'queued';
 };
 
 /**

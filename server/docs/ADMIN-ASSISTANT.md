@@ -28,8 +28,9 @@ Gemini never receives a record or a figure, and no text it writes is shown. Ther
 | `activate_product`, `deactivate_product` | switches one product on or off | `productAdminService.setProductStatus` | it already is; the effect cannot be read |
 | `activate_category`, `deactivate_category` | switches one category on or off | `categoryAdminService.setCategoryStatus` | it already is; the effect cannot be read; a parent is missing or the parents form a loop |
 | `change_price` (only while switched on, see Phase 3D) | regular or sale price of one product: set, increase, decrease, or end the sale | `productAdminService.setProductPrice` | the result is not a valid price, not whole rupees, the sale price would not be below the regular one, or it is the same |
+| `cancel_order` (only while switched on, see Phase 3E) | cancels one order, with a reason | `orderAdminService.updateStatus` | it is Shipped, Delivered or Cancelled, its payment is not Pending, or it is being checked right now |
 
-**Not available on purpose:** cancelling orders, refunds, prices of several products, deleting
+**Not available on purpose:** cancelling several orders, refunds, prices of several products, deleting
 anything, customer and admin accounts, automation settings, sending messages. The assistant says that these need a separate
 controlled workflow.
 
@@ -71,7 +72,8 @@ the result. This is in addition to the record the existing service writes.
 
 The record is written **before** the change with outcome `started`; if that fails, nothing is changed. It is completed afterwards
 with `success` or `failed`. If completing it fails, the action is shown as "please check this record" instead of done, and the
-`started` record remains. A confirmation refused because the record changed is logged as `assistant.action_rejected`. Names,
+`started` record remains. A confirmation refused because the record changed is logged as `assistant.action_rejected`, with the
+reason. A preview itself is logged only for `cancel_order` (`assistant.preview_created`). Names,
 addresses, phone numbers, e-mail addresses, shipping notes and review text are never recorded.
 
 ## API
@@ -106,6 +108,7 @@ counts in "all time" only.
 `ADMIN_ASSISTANT_RATE_LIMIT` (questions and requests), `ADMIN_ASSISTANT_ACTION_RATE_LIMIT` (button presses),
 `ADMIN_ASSISTANT_RATE_WINDOW_MINUTES` and `ADMIN_ASSISTANT_RETENTION_DAYS` (see `.env.example`)
 are optional. `ADMIN_ASSISTANT_PRICE_ACTIONS_ENABLED` and `ADMIN_ASSISTANT_LARGE_PRICE_CHANGE_PERCENT`: see Phase 3D.
+`ADMIN_ASSISTANT_CANCEL_ACTIONS_ENABLED`: see Phase 3E.
 Conversations belong to one admin and are removed automatically after the retention time.
 
 ## Adding a lookup
@@ -193,6 +196,38 @@ The files are `actions/prices.js` and `priceWords.js`.
 - **Undoing one:** set the old price again; it is in the activity log. A rollback of the code does not change any price.
 
 Tests: `tests/api/phaseX-assistant-price.test.mjs` (236 checks).
+
+## Cancelling an order (Phase 3E)
+
+"Cancel order STL-261215-AB12C because the customer requested it", "Order STL-… cancel kar do kyunke …", "Cancel the order of Ayesha Khan".
+The files are `actions/cancel.js` and `cancelWords.js`.
+
+- **Switch:** `ADMIN_ASSISTANT_CANCEL_ACTIONS_ENABLED`, **off** unless it is `true`; it works like the price switch. While off, requests
+  are answered as "not available" and an open preview is refused. Local: `server/.env`, then restart. On the VM:
+  `sudo /opt/stitchly/scripts/set-assistant-cancellations.sh on|off`.
+- **One implementation:** it calls `orderAdminService.updateStatus` with `Cancelled`, exactly like the button on the order page.
+- **Which order:** only a full order number, an id, or a choice from a list selects one. A customer's name, e-mail address or phone
+  number, or a part of an order number, gives a list to choose from, even when only one order matches.
+- **Which orders:** Pending, Confirmed and Preparing. Shipped, Delivered and Cancelled are refused by the existing rules. The assistant
+  also refuses an order whose payment is not Pending (nothing is refunded, and the e-mail says no payment was taken) and one whose
+  automatic check is running. The order page is unchanged.
+- **Reason:** required, at most 300 characters, read by the server from the admin's own words; Gemini is not asked for it. Links, code,
+  phone numbers and e-mail addresses are refused, because the **customer sees the reason** in the e-mail and on their order page.
+- **"Can this order be cancelled?"** is only answered (`order_details` with `ask: cancel`), also while the switch is off.
+- **Conflict:** status, payment, total, item changes and `updatedAt` must be those of the preview. They are compared when the button is
+  pressed, and status, item changes and `updatedAt` again inside the write.
+- **Stock:** `restoreStock` claims each product line before returning it, so it is returned once. **Payment:** not touched. Cash on
+  Delivery is the only method and is collected on delivery, so a cancelled order has nothing to refund.
+- **E-mail:** the one `order.cancelled` event, stored after the order was changed. n8n collects it and sends the existing e-mail. Its id
+  follows from the order and the moment, so it cannot exist twice. The answer says "queued" until n8n reports a delivery.
+- **Order of steps:** activity record `started` → order cancelled (one atomic write) → stock → event → activity record completed. If a step
+  after the write fails, the card says "Please check this record" and names what is open; pressing again repeats nothing.
+  Stock: "Retry restock" on the order page. Event: `automationCatchUp.js` rebuilds it from the order's history (48 hours).
+- **Records:** `assistant.preview_created`, `assistant.cancel_order` (reason, status, stock and notification before and after) or
+  `assistant.action_rejected`, and the order's own `order.status_changed`.
+- **Undoing one:** not possible; a cancelled order is final. The order has to be placed again. A rollback of the code changes no order.
+
+Tests: `tests/api/phaseY-assistant-cancel.test.mjs` (285 checks).
 
 ## Groundwork for sensitive changes (Phase 3A)
 

@@ -322,11 +322,12 @@ try {
   check('delete → gone', (await call('DELETE', `/admin/products/${id}`, { token: T })).status === 200 && (await call('GET', `/admin/products/${id}`, { token: T })).status === 404);
   check('customers are refused', (await call('PUT', `/admin/products/${q._id}`, { token: C, form: formOf(editorForm(doc)) })).status === 403);
   check('there is no price-only address yet', (await call('PATCH', `/admin/products/${q._id}/price`, { token: T, json: { price: 1 } })).status === 404);
-  check('the assistant has no action for prices or cancelling', same([...ACTION_NAMES], ['update_order_status', 'update_shipping', 'retry_order_verification', 'approve_review', 'hide_review', 'close_alert', 'change_stock', 'activate_product', 'deactivate_product', 'activate_category', 'deactivate_category']));
+  check('the assistant has no action for cancelling', same([...ACTION_NAMES], ['update_order_status', 'update_shipping', 'retry_order_verification', 'approve_review', 'hide_review', 'close_alert', 'change_stock', 'activate_product', 'deactivate_product', 'activate_category', 'deactivate_category', 'change_price']));
   const dir = `${SERVER}services/adminAssistant/`;
   const code = readdirSync(dir, { recursive: true }).map(String).filter((x) => x.endsWith('.js')).map((x) => [x, readFileSync(dir + x, 'utf8')]);
-  check('no assistant file uses a price change, a form or a deletion', !code.some(([, s]) => /setProductPrice|updateProduct\b|updateCategory\b|deleteProduct|deleteCategory/.test(s)));
+  check('no assistant file uses a form or a deletion', !code.some(([, s]) => /updateProduct\b|updateCategory\b|deleteProduct|deleteCategory/.test(s)));
   check('only the status actions set a status', same(code.filter(([, s]) => /setProductStatus|setCategoryStatus/.test(s)).map(([x]) => x.replaceAll('\\', '/')), ['actions/status.js']));
+  check('only the price action sets a price', same(code.filter(([, s]) => /setProductPrice/.test(s)).map(([x]) => x.replaceAll('\\', '/')), ['actions/prices.js']));
   check('only the stock action sets stock', same(code.filter(([, s]) => /setProductStock/.test(s)).map(([x]) => x.replaceAll('\\', '/')), ['actions/stock.js']));
 } catch (error) {
   check('ran to the end without crashing', false, error.stack);

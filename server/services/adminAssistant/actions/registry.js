@@ -1,6 +1,7 @@
 import orderActions from './orders.js';
 import reviewActions from './reviews.js';
 import alertActions from './alerts.js';
+import priceActions from './prices.js';
 import stockActions from './stock.js';
 import statusActions from './status.js';
 import ApiError from '../../../utils/ApiError.js';
@@ -17,18 +18,24 @@ import { pick } from '../format.js';
  * (the result in words). run() also gets `expected`, the version of the preview: a change to one field hands it to the
  * service, which compares that field inside its write (services/fieldVersions.js), so a sale does not refuse a price change. done() and
  * success() get what run() returned as their last argument. Optional: meant (a question when the admin did not write what this
- * action does), stale (what to say when something changed after the preview), affected (figures for the audit record).
+ * action does), stale (what to say when something changed after the preview), affected (figures for the audit record),
+ * request (what was asked for, for the audit record), enabled (false: the action does not exist right now).
  */
 export class ActionNotAllowedError extends Error {}
+/** Switched off in the configuration; also refuses a preview made before that */
+export class ActionDisabledError extends ActionNotAllowedError {}
 
-const ALL = [...orderActions, ...reviewActions, ...alertActions, ...stockActions, ...statusActions];
+const ALL = [...orderActions, ...reviewActions, ...alertActions, ...stockActions, ...statusActions, ...priceActions];
 // No prototype, so names such as "constructor" are not found either
 const ACTIONS = Object.freeze(ALL.reduce((map, a) => Object.assign(map, { [a.name]: Object.freeze({ ...a, args: Object.freeze({ ...a.args }) }) }), Object.create(null)));
 
 export const ACTION_NAMES = Object.freeze(Object.keys(ACTIONS));
 
+const isEnabled = (name) => ACTIONS[name].enabled?.() ?? true;
+
 export const actionOf = (name) => {
   if (typeof name !== 'string' || !(name in ACTIONS)) throw new ActionNotAllowedError('This action is not available to the assistant');
+  if (!isEnabled(name)) throw new ActionDisabledError('This action is switched off');
   return ACTIONS[name];
 };
 /** Throws unless the action exists and the arguments fit its declaration; returns the checked arguments. */
@@ -78,14 +85,15 @@ export const proposeAction = async (name, rawArgs, ctx) => {
 };
 
 // ---------- what Gemini is told ----------
-export const describeActions = () => ACTION_NAMES.map((name) => `- ${name}: ${ACTIONS[name].about}\n    ${Object.entries(ACTIONS[name].args).map(([key, spec]) => `${key}: ${spec.describe}`).join('\n    ')}`).join('\n');
+const told = (name) => Object.entries(ACTIONS[name].args).filter(([, spec]) => !spec.internal);
+export const describeActions = () => ACTION_NAMES.filter(isEnabled).map((name) => `- ${name}: ${ACTIONS[name].about}\n    ${told(name).map(([key, spec]) => `${key}: ${spec.describe}`).join('\n    ')}`).join('\n');
 
 // One flat set of arguments for all actions (which argument belongs to which action is checked by checkAction)
 export const actionSchema = () => ({
   type: 'object',
   properties: {
-    tool: { type: 'string', enum: [...ACTION_NAMES] },
-    args: { type: 'object', properties: Object.assign({}, ...ACTION_NAMES.map((n) => Object.fromEntries(Object.entries(ACTIONS[n].args).map(([key, { schema }]) => [key, schema])))) },
+    tool: { type: 'string', enum: ACTION_NAMES.filter(isEnabled) },
+    args: { type: 'object', properties: Object.assign({}, ...ACTION_NAMES.filter(isEnabled).map((n) => Object.fromEntries(told(n).map(([key, { schema }]) => [key, schema])))) },
   },
   required: ['tool'],
 });

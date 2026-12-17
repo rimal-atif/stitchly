@@ -190,7 +190,7 @@ try {
 
   // ============================================================ 1. products
   console.log('\n--- 1. Products: preview, off and on again');
-  eq('the new actions', ACTION_NAMES.slice(7), ['activate_product', 'deactivate_product', 'activate_category', 'deactivate_category']);
+  eq('the new actions', ACTION_NAMES.slice(7, 11), ['activate_product', 'deactivate_product', 'activate_category', 'deactivate_category']);
   eq('what customers see at the start', await shop(), { products: ['Beige Tote', 'Black Lawn Suit', 'Formal Gown', 'Silk Suit', 'Sky Print Kurta'], categories: ['Bags', 'Eastern Wear', 'Kurtas', 'Lawn', 'Prints', 'Silk'] });
   const pending = await order([black, tote]);
   await order([black], 'Delivered');

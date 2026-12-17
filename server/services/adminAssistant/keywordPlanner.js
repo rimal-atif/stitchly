@@ -2,6 +2,7 @@ import { ORDER_STATUSES } from '../../models/Order.js';
 import { dateKey } from '../../utils/pakistanTime.js';
 import { detectLanguage } from '../supportLanguage.js';
 import { actionInWords, itemNumberIn } from './actionWords.js';
+import { priceQuestionIn } from './priceWords.js';
 import { statusQuestionIn } from './statusWords.js';
 
 /*
@@ -76,6 +77,8 @@ export const planWithKeywords = (message, { now = Date.now(), listed = {} } = {}
   if (action) return { kind: 'action', calls: [], action };
   const asked = statusQuestionIn(text);
   if (asked) return lookup(asked.type === 'category' ? 'category_status' : 'product_details', { [asked.type]: asked.name });
+  const priced = priceQuestionIn(text);
+  if (priced) return lookup('product_details', { product: priced });
   if (CHANGE_EN.test(t) || CHANGE_UR.test(t)) return { kind: 'change_request', calls: [] };
   if (has(/^(?:hi|hello|hey|salam|salaam|assalam\w*(?: o? ?alaikum)?|aoa)\b.{0,12}$/) || has(/\b(?:what can you do|help|madad|kya kar sakt[ei])\b/)) return { kind: 'help', calls: [] };
 

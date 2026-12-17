@@ -1,3 +1,5 @@
+import { adminAssistantSettings } from '../../config/adminAssistant.js';
+import { answersPrice, priceChangeIn } from './priceWords.js';
 import { statusChangeIn } from './statusWords.js';
 import { stockAnswerIn, stockChangeIn } from './stockWords.js';
 
@@ -28,7 +30,7 @@ export const statusSaid = (text) => STATUS_WORDS.filter(([, re]) => re.test(Stri
 
 /** Why a request is not turned into a preview: 'negated' | 'bulk' | 'unavailable' | '' */
 export const objection = (message) => {
-  const t = String(message).toLowerCase();
+  const t = String(message).toLowerCase().replace(/\b(?:delet\w*|cancel\w*)(?=\s+(?:the\s+)?sale price\b)/, 'remove');
   if (/\b(?:don'?t|dont|do not|never|mat|na\s+(?:kar\w*|kr\w*))\b/.test(t)) return 'negated';
   if (orderNumbers(message).length > 1 || /\b(?:all|every|each|both|sab|saa?r[aeiy]|tamam|dono|(?:orders|reviews|alerts)\s+ko)\b/.test(t)) return 'bulk';
   // Planned for later, with its own controlled workflow
@@ -66,6 +68,8 @@ export const actionInWords = (message, { itemIn }) => {
   const pointed = n ? `item:${n}` : itemIn(t);
   const stock = stockChangeIn(text, pointed);
   if (stock) return stock;
+  const price = adminAssistantSettings().priceActions && priceChangeIn(text, pointed);
+  if (price) return price;
   const status = statusChangeIn(text, pointed);
   if (status) return status;
   if (!has(VERBS)) return null;
@@ -109,6 +113,7 @@ export const completedInWords = (message, draft) => {
     const given = stockAnswerIn(message, draft);
     return given && done(given);
   }
+  if (draft.tool === 'change_price') return adminAssistantSettings().priceActions && answersPrice(message) ? done({}) : null;
   if (draft.tool === 'update_shipping') {
     const given = shippingIn(message, { bare: true });
     return Object.keys(given).length ? done(given) : null;

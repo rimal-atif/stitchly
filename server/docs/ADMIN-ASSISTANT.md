@@ -227,7 +227,7 @@ The files are `actions/cancel.js` and `cancelWords.js`.
   `assistant.action_rejected`, and the order's own `order.status_changed`.
 - **Undoing one:** not possible; a cancelled order is final. The order has to be placed again. A rollback of the code changes no order.
 
-Tests: `tests/api/phaseY-assistant-cancel.test.mjs` (285 checks).
+Tests: `tests/api/phaseY-assistant-cancel.test.mjs` (292 checks).
 
 ## Groundwork for sensitive changes (Phase 3A)
 

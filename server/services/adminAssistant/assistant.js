@@ -6,7 +6,7 @@ import { runTool, ToolNotAllowedError } from './registry.js';
 import { ActionNotAllowedError, actionOf, proposeAction } from './actions/registry.js';
 import { wasSaid } from './actions/target.js';
 import { completedInWords, isBareAnswer, objection } from './actionWords.js';
-import { asksIfCancellable, cancelObjection } from './cancelWords.js';
+import { asksIfCancellable, cancelObjection, isCancelRequest } from './cancelWords.js';
 import { planWithAi } from './planner.js';
 import { answerLanguage, planWithKeywords } from './keywordPlanner.js';
 import { maskBlock, maskPersonal, redact } from './privacy.js';
@@ -98,6 +98,8 @@ const makePlan = async (message, { safe, restore, turns, listed, draft, pending,
       // "Can this order be cancelled?" is a question, whatever the AI made of it
       const asked = plan.action?.tool === 'cancel_order' && asksIfCancellable(message) && planWithKeywords(message, { now, listed });
       if (asked) return asked;
+      // … and "cancel order X because …" is a request, also when the AI made that question of it
+      if (plan.calls?.some((c) => c.args?.ask === 'cancel') && isCancelRequest(message) && !asksIfCancellable(message)) return planWithKeywords(message, { now, listed }) || { kind: 'change_request', calls: [] };
       if (plan.kind !== 'unclear') return plan;
     } catch (err) {
       if (err instanceof ToolNotAllowedError || err instanceof ActionNotAllowedError) throw err;

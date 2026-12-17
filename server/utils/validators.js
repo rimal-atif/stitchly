@@ -213,6 +213,7 @@ export const validateCategoryInput = (body = {}) => {
 };
 
 // ---------- Product ----------
+export const MAX_PRICE = 10000000;
 /** Regular and sale price (PKR, whole rupees). Empty sale price = no sale. Returns { errors, data: { price, salePrice } }. */
 export const validatePriceInput = (body = {}) => {
   const errors = {};
@@ -222,7 +223,7 @@ export const validatePriceInput = (body = {}) => {
 
   if (priceText === '' || !Number.isFinite(data.price)) errors.price = 'Price must be a valid number';
   else if (data.price <= 0) errors.price = 'Price must be greater than 0';
-  else if (data.price > 10000000) errors.price = 'Price is unrealistically high';
+  else if (data.price > MAX_PRICE) errors.price = 'Price is unrealistically high';
   else data.price = Math.round(data.price); // PKR prices are whole rupees
 
   // Optional sale price: empty = no sale. Must be a whole number below the regular price.

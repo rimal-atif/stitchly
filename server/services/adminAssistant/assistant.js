@@ -1,4 +1,4 @@
-import { ADMIN_CHAT_LIMITS, SUGGESTIONS } from '../../config/adminAssistant.js';
+import { ADMIN_CHAT_LIMITS, adminAssistantSettings, SUGGESTIONS } from '../../config/adminAssistant.js';
 import { isStylistConfigured } from '../stylistAI.js';
 import ApiError from '../../utils/ApiError.js';
 import { ToolArgumentError } from './args.js';
@@ -24,8 +24,8 @@ import { pick, refsIn } from './format.js';
  */
 const TEXT = {
   change_request: [
-    'That is not available in the assistant yet, because it needs its own controlled workflow. Please do it on its admin page; nothing was changed. I can prepare: the next status of an order, its courier and tracking number, checking an order again, approving or hiding a review, closing an alert, setting, increasing or decreasing the stock of one product, and activating or deactivating one product or category.',
-    'Ye kaam abhi assistant mein available nahi, is ke liye alag controlled workflow chahiye. Us ke admin page par karein; kuch change nahi hua. Main ye tayyar kar sakta hoon: order ka agla status, courier aur tracking number, order dobara check, review approve ya hide, alert close, ek product ka stock set, zyada ya kam, aur ek product ya category activate ya deactivate.',
+    'That is not available in the assistant yet, because it needs its own controlled workflow. Please do it on its admin page; nothing was changed. I can prepare: the next status of an order, its courier and tracking number, checking an order again, approving or hiding a review, closing an alert, setting, increasing or decreasing the stock of one product, {price}and activating or deactivating one product or category.',
+    'Ye kaam abhi assistant mein available nahi, is ke liye alag controlled workflow chahiye. Us ke admin page par karein; kuch change nahi hua. Main ye tayyar kar sakta hoon: order ka agla status, courier aur tracking number, order dobara check, review approve ya hide, alert close, ek product ka stock set, zyada ya kam, {price}aur ek product ya category activate ya deactivate.',
   ],
   bulk: [
     'I can prepare one change at a time, so that you can check each one. Please name one record. Nothing was changed.',
@@ -44,8 +44,8 @@ const TEXT = {
     'Is waqt koi tayyar action aap ke intezar mein nahi. Jo chahiye wo likhein, order ke liye order number ke sath.',
   ],
   help: [
-    'I can look up orders, products and stock, sales, customers, categories, reviews, alerts, automations and support chats. I can also prepare a change for you to confirm: the next order status, courier and tracking number, checking an order again, approving or hiding a review, closing an alert, changing the stock of a product, activating or deactivating a product or category. Ask in English or Roman Urdu, for example "How many orders are pending?" or "Is mahine ki sales kitni hain?".',
-    'Main orders, products aur stock, sales, customers, categories, reviews, alerts, automations aur support chats ki maloomat de sakta hoon. Ye changes bhi aap ke confirm ke liye tayyar kar sakta hoon: order ka agla status, courier aur tracking number, order dobara check, review approve ya hide, alert close, product ka stock change, product ya category activate ya deactivate. Jaise "Kitne orders pending hain?" ya "Is mahine ki sales kitni hain?".',
+    'I can look up orders, products and stock, sales, customers, categories, reviews, alerts, automations and support chats. I can also prepare a change for you to confirm: the next order status, courier and tracking number, checking an order again, approving or hiding a review, closing an alert, changing the stock of a product, {price}activating or deactivating a product or category. Ask in English or Roman Urdu, for example "How many orders are pending?" or "Is mahine ki sales kitni hain?".',
+    'Main orders, products aur stock, sales, customers, categories, reviews, alerts, automations aur support chats ki maloomat de sakta hoon. Ye changes bhi aap ke confirm ke liye tayyar kar sakta hoon: order ka agla status, courier aur tracking number, order dobara check, review approve ya hide, alert close, product ka stock change, {price}product ya category activate ya deactivate. Jaise "Kitne orders pending hain?" ya "Is mahine ki sales kitni hain?".',
   ],
   unrelated: [
     'I can only answer questions about this shop: orders, products, stock, sales, customers, reviews and automations.',
@@ -60,6 +60,9 @@ const TEXT = {
     'AI abhi available nahi, aur is ke baghair ye sawal samajh nahi aaya. Aam sawal phir bhi chalte hain, jaise "pending orders", "aaj ki sales" ya "low stock products".',
   ],
 };
+
+// What is possible depends on a switch
+const textOf = (kind, lang) => pick(lang, ...TEXT[kind]).replace('{price}', adminAssistantSettings().priceActions ? pick(lang, 'changing the regular or sale price of one product, ', 'ek product ki regular ya sale price change, ') : '');
 
 const sameText = (a, b) => a.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim() === b.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
 
@@ -88,7 +91,7 @@ const makePlan = async (message, { safe, restore, turns, listed, draft, pending,
       if (plan.kind === 'change_request') {
         // A complete request the AI mistook for an unavailable one; it still only becomes a preview
         const action = planWithKeywords(message, { now, listed })?.action;
-        const needs = { change_stock: ['product', 'operation', 'quantity'], activate_product: ['product'], deactivate_product: ['product'], activate_category: ['category'], deactivate_category: ['category'] }[action?.tool];
+        const needs = { change_stock: ['product', 'operation', 'quantity'], activate_product: ['product'], deactivate_product: ['product'], activate_category: ['category'], deactivate_category: ['category'], change_price: [] }[action?.tool];
         if (needs?.every((k) => action.args[k] !== undefined)) return { kind: 'action', calls: [], action };
       }
       if (plan.kind !== 'unclear') return plan;
@@ -114,7 +117,7 @@ export const answerAdmin = async ({ admin, message, context = {}, now = Date.now
   const lang = answerLanguage(message, previous);
   const listed = refs.reduce((n, r) => ({ ...n, [r.type]: (n[r.type] || 0) + 1 }), {});
   const { text: safe, restore } = redact(message);
-  const reply = (kind, extra = {}) => ({ text: pick(lang, ...TEXT[kind]), blocks: [], calls: [], refs: [], lang, notice: '', ...extra });
+  const reply = (kind, extra = {}) => ({ text: textOf(kind, lang), blocks: [], calls: [], refs: [], lang, notice: '', ...extra });
 
   let plan;
   try {

@@ -3,6 +3,7 @@
  * is prepared and then carried out only when the admin confirms it (services/adminAssistant/confirmations.js).
  * The limits below are read when needed, so a restarted server and the tests always see the current .env.
  */
+const on = (value) => /^(?:1|true|on|yes)$/i.test(String(value || '').trim());
 const int = (value, fallback, min = 1, max = 1e6) => {
   const n = Number(value);
   return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
@@ -23,6 +24,9 @@ export const adminAssistantSettings = () => ({
   rateWindowMs: int(process.env.ADMIN_ASSISTANT_RATE_WINDOW_MINUTES, 10, 1, 1440) * 60 * 1000,
   actionRateLimit: int(process.env.ADMIN_ASSISTANT_ACTION_RATE_LIMIT, 60), // presses of Confirm, Cancel and New preview per admin per window
   confirmationMs: 5 * 60 * 1000, // how long a prepared change can be confirmed
+  // Price changes (Phase 3D) exist only while this is on; everything else works the same either way
+  priceActions: on(process.env.ADMIN_ASSISTANT_PRICE_ACTIONS_ENABLED),
+  largePriceChangePercent: int(process.env.ADMIN_ASSISTANT_LARGE_PRICE_CHANGE_PERCENT, 30, 1, 1000), // the preview warns from this difference on
   retentionDays: int(process.env.ADMIN_ASSISTANT_RETENTION_DAYS, 90, 1, 365), // a conversation is removed this long after its last message
 });
 

@@ -67,7 +67,7 @@ const searchProducts = {
 
 const productDetails = {
   name: 'product_details',
-  about: 'One product: whether it is active and shown in the shop, price, available stock, sizes, colours, category and rating.',
+  about: 'One product: whether it is active and shown in the shop, regular price, sale price, available stock, sizes, colours, category and rating.',
   args: { product: PRODUCT_ARG },
   required: ['product'],
   run: async ({ product }, ctx) => {
@@ -88,6 +88,8 @@ const productDetails = {
         figures('Details', [
           ['Status', p.isActive ? 'Active' : 'Inactive', visible ? 'shown in the shop' : p.isActive ? 'hidden, because its category is not shown' : 'hidden from customers'],
           ['Price', formatRs(sellingPrice(p)), isOnSale(p) ? `Sale, regular ${formatRs(p.price)}` : ''],
+          ['Regular price', formatRs(p.price)],
+          ['Sale price', p.salePrice ? formatRs(p.salePrice) : 'None'],
           ['Stock', p.stock, 'shared by all sizes and colours'],
           ['Category', [p.category?.parentCategory?.name, p.category?.name].filter(Boolean).join(' › ') || '—'],
           ['Sizes', p.sizes.join(', ') || '—'],

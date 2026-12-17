@@ -27,8 +27,9 @@ Gemini never receives a record or a figure, and no text it writes is shown. Ther
 | `change_stock` | sets, increases or decreases the stock of one product | `inventoryService.setProductStock` | the product is inactive, or the result would be negative, above 100,000 or the same |
 | `activate_product`, `deactivate_product` | switches one product on or off | `productAdminService.setProductStatus` | it already is; the effect cannot be read |
 | `activate_category`, `deactivate_category` | switches one category on or off | `categoryAdminService.setCategoryStatus` | it already is; the effect cannot be read; a parent is missing or the parents form a loop |
+| `change_price` (only while switched on, see Phase 3D) | regular or sale price of one product: set, increase, decrease, or end the sale | `productAdminService.setProductPrice` | the result is not a valid price, not whole rupees, the sale price would not be below the regular one, or it is the same |
 
-**Not available on purpose:** cancelling orders, refunds, prices, deleting
+**Not available on purpose:** cancelling orders, refunds, prices of several products, deleting
 anything, customer and admin accounts, automation settings, sending messages. The assistant says that these need a separate
 controlled workflow.
 
@@ -104,7 +105,8 @@ counts in "all time" only.
 
 `ADMIN_ASSISTANT_RATE_LIMIT` (questions and requests), `ADMIN_ASSISTANT_ACTION_RATE_LIMIT` (button presses),
 `ADMIN_ASSISTANT_RATE_WINDOW_MINUTES` and `ADMIN_ASSISTANT_RETENTION_DAYS` (see `.env.example`)
-are optional. Conversations belong to one admin and are removed automatically after the retention time.
+are optional. `ADMIN_ASSISTANT_PRICE_ACTIONS_ENABLED` and `ADMIN_ASSISTANT_LARGE_PRICE_CHANGE_PERCENT`: see Phase 3D.
+Conversations belong to one admin and are removed automatically after the retention time.
 
 ## Adding a lookup
 
@@ -162,9 +164,39 @@ Tests: `tests/api/phaseV-assistant-stock.test.mjs` (164 checks).
 
 Tests: `tests/api/phaseW-assistant-status.test.mjs` (241 checks).
 
+## Prices (Phase 3D)
+
+"Change the price of black lawn suit to 5000", "X ki price 10% kam kar do", "Set sale price of X to 4500", "Remove the sale price from X".
+The files are `actions/prices.js` and `priceWords.js`.
+
+- **Switch:** `ADMIN_ASSISTANT_PRICE_ACTIONS_ENABLED`, **off** unless it is `true`. While off the action does not exist: Gemini is not
+  told about it, requests are answered as "not available", and a preview made before is refused. Everything else, the question
+  "what is the price of X?" included, works either way. Local: `server/.env`, then restart. On the VM:
+  `sudo /opt/stitchly/scripts/set-assistant-prices.sh on|off` (one line in `.env`, then only the api container is recreated).
+- **Price model** (`utils/pricing.js`): `price` is the regular price, `salePrice` an optional lower one, and `sellingPrice`, what
+  customers pay, follows from both. "The price" means the regular price; "sale price" must be said. Each request writes one of
+  them, and the other stays.
+- **Who reads the amount:** the server, from the admin's own words (`numbers.js`). Gemini only names the product and the kind of
+  request. Minus, decimal, foreign-currency, approximate or several numbers are asked about. "10% discount" asks for the sale price.
+- **Calculation:** from the price in the database. Nothing is rounded: if a percentage does not give whole rupees, the exact
+  price is asked for. Then the shop's own rules apply (`validatePriceInput`): above 0, at most Rs 10,000,000, sale below regular.
+- **Preview:** both prices and what customers pay, now and proposed, the difference in rupees and percent. A change of
+  `ADMIN_ASSISTANT_LARGE_PRICE_CHANGE_PERCENT` (default 30) or more gets a warning; it is not refused. A change of the sale price is
+  measured on what customers pay. It also says when a sale hides a new regular price, and how many Pending orders contain the product.
+- **Conflict:** both prices are compared when the button is pressed and inside the write. A different one refuses it and a fresh
+  preview follows; stock, texts and other products do not matter.
+- **Orders** hold their own copy of name, price and line total; nothing here writes one. New orders and bags use the new price. The
+  automatic check of a Pending order compares its price with the current one, so such an order waits for an admin, who can still
+  confirm it at the old price.
+- **Records:** `product.price_changed`, and `assistant.change_price` with the request and the prices before and after. A refused one
+  is `assistant.action_rejected`.
+- **Undoing one:** set the old price again; it is in the activity log. A rollback of the code does not change any price.
+
+Tests: `tests/api/phaseX-assistant-price.test.mjs` (236 checks).
+
 ## Groundwork for sensitive changes (Phase 3A)
 
-Used by the stock and status actions. The price part is ready but **not connected**.
+Used by the stock, status and price actions.
 
 - **Exact numbers** (`numbers.js`). `numberWasSaid(5000, message)` is true only when the message contains exactly that one
   number: `5000`, `5,000`, `5k`, `5 hazar`, `Rs 5,000/-`. Two numbers, `50,00`, `5.5`, `sarhe 5 hazar`, `10%` or `by 500` are not

@@ -178,7 +178,7 @@ const guardPrices = (product, data, body) => {
 };
 
 /**
- * Changes only the regular and sale price, in one atomic write (groundwork: no route and no assistant action uses it yet).
+ * Changes only the regular and sale price, in one atomic write (used by the Admin Assistant; the product form saves through updateProduct).
  * @param price, salePrice  whole rupees; leave one out to keep it, salePrice null ends the sale
  * @param expected          priceVersion() of what the admin saw; a different price now → 409 PRICE_CHANGED. Sales and other
  *                          edits do not matter.

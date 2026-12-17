@@ -3,7 +3,7 @@ import AdminActionConfirmation, { CONFIRMATION_ID } from '../../models/AdminActi
 import ApiError from '../../utils/ApiError.js';
 import { adminAssistantSettings } from '../../config/adminAssistant.js';
 import { actorOf, audit, finishAudit, startAudit } from '../auditService.js';
-import { actionOf, checkAction, proposeFor } from './actions/registry.js';
+import { ActionDisabledError, actionOf, checkAction, proposeFor } from './actions/registry.js';
 import { maskPersonal } from './privacy.js';
 import { pick } from './format.js';
 
@@ -30,6 +30,7 @@ const WORDS = {
   gone: ['This record no longer exists. Nothing was changed.', 'Ye record ab mojood nahi. Kuch change nahi hua.'],
   nothing: ['Nothing was changed.', 'Kuch change nahi hua.'],
   failed: ['This could not be carried out because of a server error. Nothing was changed.', 'Server error ki wajah se ye nahi ho saka. Kuch change nahi hua.'],
+  switched_off: ['This kind of change is switched off at the moment. Nothing was changed.', 'Is qisam ka change abhi band hai. Kuch change nahi hua.'],
   no_log: ['The activity log could not be written, so nothing was changed. Please try again.', 'Activity log save nahi ho saka, is liye kuch change nahi kiya gaya. Dobara koshish karein.'],
   lost: ['The connection was lost while this was being carried out. It will not be repeated. Please check the record before trying again.', 'Is kaam ke dauran connection toot gaya. Ye dobara nahi chalega. Phir koshish se pehle record check karein.'],
   unsure: ['This was carried out, but a step after it failed. Please check the record.', 'Ye ho gaya, lekin is ke baad ka ek step fail hua. Record check karein.'],
@@ -102,6 +103,7 @@ const execute = async (c, admin, lang) => {
     checkAction(c.action, c.values);
     record = await action.load(c.targetId);
   } catch (err) {
+    if (err instanceof ActionDisabledError) return rejected('failed', say('switched_off', lang));
     console.error(`[admin-assistant] ${c.action} could not be prepared: ${err?.name || 'Error'}`);
     return rejected('failed', say('failed', lang));
   }
@@ -114,7 +116,7 @@ const execute = async (c, admin, lang) => {
 
   // The audit record comes first: without it nothing is changed, and an interrupted change leaves a visible trace
   const before = action.snapshot(record);
-  const details = { confirmationId: c._id, before, ...(action.affected ? { affected: action.affected(record) } : {}) };
+  const details = { confirmationId: c._id, before, ...(action.affected ? { affected: action.affected(record) } : {}), ...(action.request ? { request: action.request(record, c.values) } : {}) };
   let log;
   try {
     log = await startAudit({ ...entry, action: `assistant.${c.action}`, targetLabel: label, summary: `${c.action} confirmed`, details });
@@ -186,6 +188,10 @@ export const cancelAction = async (admin, session, id) => {
 export const renewAction = async (admin, session, id) => {
   const own = await findOwn(admin, session, id);
   if (!toConfirmation(own, session.lang).canRenew) throw new ApiError(409, 'A new preview is only possible for an action that was not carried out');
-  checkAction(own.action, own.values);
+  try {
+    checkAction(own.action, own.values);
+  } catch (err) {
+    throw err instanceof ActionDisabledError ? new ApiError(409, say('switched_off', session.lang)) : err;
+  }
   return { fresh: await proposeFor(own.action, own.targetId, own.values, session.lang) };
 };

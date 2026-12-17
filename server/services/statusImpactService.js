@@ -20,6 +20,8 @@ const fingerprint = (...lists) => crypto.createHash('sha256').update(JSON.string
 const visibleIds = (categories) => new Set(idsOf(visibleCategories(categories)));
 const allCategories = () => Category.find().select('name parentCategory isActive').lean();
 const mapOf = (categories) => new Map(categories.map((c) => [String(c._id), c]));
+/** How many Pending orders contain this product */
+export const countPendingOrdersWith = (productId) => Order.countDocuments({ orderStatus: 'Pending', 'items.product': productId });
 const pendingOrdersWith = async (productIds) => (productIds.length ? idsOf(await Order.find({ orderStatus: 'Pending', 'items.product': { $in: productIds } }).select('_id').lean()) : []);
 
 /** The categories above one, nearest first; `broken`: a parent is missing or they form a loop, so nobody can say what is visible */

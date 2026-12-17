@@ -1,6 +1,7 @@
 import orderActions from './orders.js';
 import reviewActions from './reviews.js';
 import alertActions from './alerts.js';
+import stockActions from './stock.js';
 import ApiError from '../../../utils/ApiError.js';
 import { validateArgs } from '../args.js';
 import { pick } from '../format.js';
@@ -13,11 +14,12 @@ import { pick } from '../format.js';
  * An action: said (which of the new values the admin really wrote) → find (which record) → load → values (the checked new values) → blocked (why it is not possible) → version
  * (what must stay the same until it is confirmed) + card (the preview). Then run → done (is it really so now?) → success
  * (the result in words). run() also gets `expected`, the version of the preview: a change to one field hands it to the
- * service, which compares that field inside its write (services/fieldVersions.js), so a sale does not refuse a price change.
+ * service, which compares that field inside its write (services/fieldVersions.js), so a sale does not refuse a price change. done() and
+ * success() get what run() returned as their last argument.
  */
 export class ActionNotAllowedError extends Error {}
 
-const ALL = [...orderActions, ...reviewActions, ...alertActions];
+const ALL = [...orderActions, ...reviewActions, ...alertActions, ...stockActions];
 // No prototype, so names such as "constructor" are not found either
 const ACTIONS = Object.freeze(ALL.reduce((map, a) => Object.assign(map, { [a.name]: Object.freeze({ ...a, args: Object.freeze({ ...a.args }) }) }), Object.create(null)));
 
@@ -54,7 +56,8 @@ export const proposeFor = async (name, id, values, lang) => {
 export const proposeAction = async (name, rawArgs, ctx) => {
   if (ctx.admin?.role !== 'admin') throw new ApiError(403, 'Forbidden: you do not have permission to access this resource');
   const action = actionOf(name);
-  const args = checkAction(name, rawArgs);
+  let args = checkAction(name, rawArgs);
+  if (action.settle) args = action.settle(args, ctx); // a misreading the admin's own words clear up
   // A value the admin did not write is never assumed: it is dropped here and asked for below
   for (const [key, wasWritten] of Object.entries(action.said?.(args, ctx) || {})) if (!wasWritten) delete args[key];
   const found = await action.find(args, ctx);
@@ -66,7 +69,7 @@ export const proposeAction = async (name, rawArgs, ctx) => {
   const record = await action.load(found.id);
   if (!record) return proposeFor(name, found.id, {}, ctx.lang);
   const given = action.values(args, record, ctx);
-  if (given.ask) return { text: given.ask, blocks: [], draft: { tool: name, args: { [action.target]: found.id }, missing: 'values' } };
+  if (given.ask) return { text: given.ask, blocks: [], draft: { tool: name, args: { ...given.keep, [action.target]: found.id }, missing: 'values' } };
   return proposeFor(name, found.id, given.values, ctx.lang);
 };
 

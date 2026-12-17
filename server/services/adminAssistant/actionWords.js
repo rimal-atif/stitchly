@@ -1,3 +1,5 @@
+import { stockAnswerIn, stockChangeIn } from './stockWords.js';
+
 /*
  * Understanding a requested change without AI, in English and Roman Urdu, plus the checks that also apply to a plan made
  * by Gemini. It only says WHAT was asked for; preparing and confirming it happens elsewhere.
@@ -51,17 +53,20 @@ const shippingIn = (message, { bare = false } = {}) => {
 };
 
 const VERBS = /\b(?:add|update|change|set|save|enter|edit|mark|move|make|put|confirm|prepare|ship|deliver|dispatch|approve|publish|unhide|hide|close|resolve|dismiss|retry|re-?run|verify|check|kar|kr|karo|kro|kardo|krdo|kardein|krdein|karna|krna|karein|krein|daal|dal|likh|laga\w*|chupa\w*)\b/;
-const QUESTION = /^(?:how|why|when|which|what|who|where|is|are|was|were|did|does|do|has|have|show|list|kitn\w*|ktn\w*|kyun|kyu|kaun\w*|kons\w*)\b(?!\s+(?:order|review|alert)\s+(?:ko|ka|ki|ke)\b)|\b(?:kya|kyun|kyu|kitn\w*|kab|dikha\w*|batao?|btao)\b/;
+const QUESTION = /^(?:how|why|when|which|what|who|where|is|are|was|were|did|does|do|has|have|show|list|kitn\w*|ktn\w*|kyun|kyu|kaun\w*|kons\w*)\b(?!\s+(?:order|review|alert|product)\s+(?:ko|ka|ki|ke)\b)|\b(?:kya|kyun|kyu|kitn\w*|kab|dikha\w*|batao?|btao)\b/;
 
 /** { tool, args } for a change the assistant can prepare, or null */
 export const actionInWords = (message, { itemIn }) => {
   const text = String(message);
   const t = text.toLowerCase().replace(/[?!.,;:]+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
   const has = (re) => re.test(t);
-  if (!has(VERBS) || has(QUESTION)) return null;
-
+  if (has(QUESTION)) return null;
   const n = itemNumberIn(text);
   const pointed = n ? `item:${n}` : itemIn(t);
+  const stock = stockChangeIn(text, pointed);
+  if (stock) return stock;
+  if (!has(VERBS)) return null;
+
   const number = orderNumbers(text)[0] ? text.match(ORDER_NUMBER)[0] : /\border\s*(?:number|no\.?)?\s*#?((?=[a-z0-9-]*\d)[a-z0-9-]{3,30})\b/i.exec(text)?.[1] || '';
   const target = (key, value) => (value ? { [key]: value } : {});
 
@@ -97,6 +102,10 @@ export const completedInWords = (message, draft) => {
     return review ? done({ review: review[1] }) : null;
   }
   if (orderNumbers(message).length) return null; // about another order: understood as a new request
+  if (draft.tool === 'change_stock') {
+    const given = stockAnswerIn(message, draft);
+    return given && done(given);
+  }
   if (draft.tool === 'update_shipping') {
     const given = shippingIn(message, { bare: true });
     return Object.keys(given).length ? done(given) : null;

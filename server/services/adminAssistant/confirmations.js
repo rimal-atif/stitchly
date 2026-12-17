@@ -123,8 +123,9 @@ const execute = async (c, admin, lang) => {
   }
 
   let failure = null;
+  let written;
   try {
-    await action.run(record, c.values, { admin, unchangedSince: c.before.updatedAt, expected: c.before });
+    written = await action.run(record, c.values, { admin, unchangedSince: c.before.updatedAt, expected: c.before });
   } catch (err) {
     failure = err;
   }
@@ -136,7 +137,7 @@ const execute = async (c, admin, lang) => {
   const unchanged = after && isDeepStrictEqual(action.snapshot(after), before);
 
   let out;
-  if (!failure && after && action.done(after, c.values, record)) out = { status: 'succeeded', result: action.success(after, c.values, lang) };
+  if (!failure && after && action.done(after, c.values, record, written)) out = { status: 'succeeded', result: action.success(after, c.values, lang, written) };
   else if (failure instanceof ApiError && failure.statusCode < 500) {
     out = CHANGED_CODES.includes(failure.details?.code) ? { status: 'stale', result: say('stale', lang), changed: true } : { status: 'failed', result: `${failure.message.replace(/\.?$/, '.')} ${say('nothing', lang)}` };
   } else if (failure && unchanged) out = { status: 'failed', result: say('failed', lang) };

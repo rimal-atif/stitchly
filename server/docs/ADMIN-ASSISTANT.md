@@ -24,8 +24,9 @@ Gemini never receives a record or a figure, and no text it writes is shown. Ther
 | `retry_order_verification` | runs the automatic checks again | `orderVerificationService.rerunOrderVerification` | the order is not Pending, or is being checked right now |
 | `approve_review`, `hide_review` | shows or hides one review; its text is never changed | `reviewAdminService.setReviewStatus` | it already is |
 | `close_alert` | resolves (default) or dismisses one open alert | `orderRiskService.closeAlert` | it is closed, or stock of a cancelled order is still to be returned |
+| `change_stock` | sets, increases or decreases the stock of one product | `inventoryService.setProductStock` | the product is inactive, or the result would be negative, above 100,000 or the same |
 
-**Not available on purpose (Phase 3):** cancelling orders, refunds, prices, stock and restocking, activating or deleting
+**Not available on purpose:** cancelling orders, refunds, prices, activating or deleting
 anything, customer and admin accounts, automation settings, sending messages. The assistant says that these need a separate
 controlled workflow.
 
@@ -114,13 +115,30 @@ Add it to a file in `services/adminAssistant/actions/`, ending in a call to an e
 `actions/registry.js`. `tests/api/phaseS-admin-actions.test.mjs` covers previews that write nothing, confirmation, concurrency,
 stale records, audit, restart and failures, in its own database and without calling Gemini.
 
+## Stock changes (Phase 3B)
+
+"Increase the stock of Rose Suit by 10", "Rose Suit ka stock 20 kar do", "5 kam kar do". The files are `actions/stock.js` and
+`stockWords.js`.
+
+- **Product:** through `productTarget.js`, so a shared name is always a question, and the id is used from then on.
+- **Operation and quantity** must be in the administrator's own words; whatever Gemini returns is compared with them
+  (`stockWasSaid`) and asked for when it differs. "Increase **to** 50" sets 50, "increase **by** 50" adds 50. Whole numbers from 0
+  to 100,000 only.
+- **Preview:** category, price, product number, operation, difference, stock now and afterwards.
+- **Conflict:** only the stock is compared, inside the write itself. A sale of this product or an edit of its stock refuses the
+  preview (a fresh one follows); a new price, text or rating, or a sale of another product, does not.
+- **Records:** the usual `inventory.stock_changed` (source `assistant`) and low-stock alert, plus `assistant.change_stock`.
+- **Result:** what the database reported for this write. When its answer is lost, the card says "Please check this record".
+
+Tests: `tests/api/phaseV-assistant-stock.test.mjs` (164 checks).
+
 ## Groundwork for sensitive changes (Phase 3A)
 
-Ready, but **not connected**: the assistant still has the six actions above and cannot change stock, prices or visibility.
+Used by the stock action. The price and visibility parts are ready but **not connected**.
 
 - **Exact numbers** (`numbers.js`). `numberWasSaid(5000, message)` is true only when the message contains exactly that one
   number: `5000`, `5,000`, `5k`, `5 hazar`, `Rs 5,000/-`. Two numbers, `50,00`, `5.5`, `sarhe 5 hazar`, `10%` or `by 500` are not
-  clear, so the admin must be asked. Pass the product name as `ignore`, because names contain numbers too.
+  clear, so the admin must be asked (`by 500` is clear for an increase or decrease: option `relative`). Pass the product name as `ignore`, because names contain numbers too.
 - **Products with the same name** (`productTarget.js`). Never picks one of several: the admin chooses from name, category, price
   and stock, and the result is a product id. Inactive and deleted products are refused (inactive ones unless asked for).
 - **Field-level checks** (`services/fieldVersions.js`). An action's `version()` should return the version of the field it changes,

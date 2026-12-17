@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import ImageUploader from './ImageUploader.jsx';
 import TagInput from './TagInput.jsx';
@@ -92,10 +92,18 @@ function TagChoices({ id, label, hint, options, values, onChange, error }) {
 function ProductForm({ product, categories, onSubmit, submitLabel = 'Save product' }) {
   const [form, setForm] = useState(() => toFormState(product));
   const [openedStock] = useState(product?.stock); // stays the same even if the product is refreshed behind the form
+  const [openedPrices] = useState(() => product && { price: product.price, salePrice: product.salePrice ?? '' });
   const [images, setImages] = useState(() => (product?.images || []).map((path) => ({ kind: 'existing', path })));
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [refusal, setRefusal] = useState(null); // the server's last refusal
+  const alertRef = useRef(null);
+
+  // The message is at the top of a long form and the button at the end, so a refused save brings the message into view
+  useEffect(() => {
+    if (refusal) alertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [refusal]);
 
   const set = (name, value) => {
     setForm((f) => ({ ...f, [name]: value }));
@@ -127,6 +135,11 @@ function ProductForm({ product, categories, onSubmit, submitLabel = 'Save produc
     // The stock this form was opened with: the server only changes the stock if the admin changed it here, and refuses
     // when it moved meanwhile (a sale) — an old number never overwrites the real one
     if (openedStock !== undefined) data.append('expectedStock', String(openedStock));
+    // The same for the prices: an untouched price is not written, and a changed one is refused when it moved meanwhile
+    if (openedPrices) {
+      data.append('expectedPrice', String(openedPrices.price));
+      data.append('expectedSalePrice', String(openedPrices.salePrice));
+    }
     data.append('existingImages', JSON.stringify(images.filter((i) => i.kind === 'existing').map((i) => i.path)));
     images.filter((i) => i.kind === 'new').forEach((i) => data.append('images', i.file));
 
@@ -137,6 +150,7 @@ function ProductForm({ product, categories, onSubmit, submitLabel = 'Save produc
     } catch (err) {
       setErrors(getFieldErrors(err));
       setFormError(getErrorMessage(err, 'Could not save the product.'));
+      setRefusal(err);
       setSaving(false);
     }
   };
@@ -147,7 +161,7 @@ function ProductForm({ product, categories, onSubmit, submitLabel = 'Save produc
   return (
     <form className="product-form" onSubmit={handleSubmit} noValidate>
       {formError && (
-        <div className="form-alert" role="alert">
+        <div className="form-alert" role="alert" ref={alertRef}>
           {formError}
         </div>
       )}

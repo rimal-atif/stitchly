@@ -213,11 +213,33 @@ export const validateCategoryInput = (body = {}) => {
 };
 
 // ---------- Product ----------
-// attributeOptions = { occasions, seasons, styles } — allowed tag values (config/productAttributes.js)
-export const validateProductInput = (body = {}, productTypes = [], attributeOptions = {}) => {
+/** Regular and sale price (PKR, whole rupees). Empty sale price = no sale. Returns { errors, data: { price, salePrice } }. */
+export const validatePriceInput = (body = {}) => {
   const errors = {};
   const priceText = text(body.price);
   const salePriceText = text(body.salePrice);
+  const data = { price: Number(priceText), salePrice: Number(salePriceText) };
+
+  if (priceText === '' || !Number.isFinite(data.price)) errors.price = 'Price must be a valid number';
+  else if (data.price <= 0) errors.price = 'Price must be greater than 0';
+  else if (data.price > 10000000) errors.price = 'Price is unrealistically high';
+  else data.price = Math.round(data.price); // PKR prices are whole rupees
+
+  // Optional sale price: empty = no sale. Must be a whole number below the regular price.
+  if (salePriceText === '') data.salePrice = null;
+  else if (!Number.isFinite(data.salePrice)) errors.salePrice = 'Sale price must be a valid number';
+  else {
+    data.salePrice = Math.round(data.salePrice);
+    if (data.salePrice <= 0) errors.salePrice = 'Sale price must be greater than 0';
+    else if (!errors.price && data.salePrice >= data.price) errors.salePrice = 'Sale price must be lower than the regular price';
+  }
+  return { errors, data };
+};
+
+// attributeOptions = { occasions, seasons, styles } — allowed tag values (config/productAttributes.js)
+export const validateProductInput = (body = {}, productTypes = [], attributeOptions = {}) => {
+  const prices = validatePriceInput(body);
+  const errors = { ...prices.errors };
   const stockText = text(body.stock);
 
   const data = {
@@ -225,8 +247,7 @@ export const validateProductInput = (body = {}, productTypes = [], attributeOpti
     description: text(body.description),
     category: text(body.category),
     productType: text(body.productType) || 'Clothing',
-    price: Number(priceText),
-    salePrice: Number(salePriceText),
+    ...prices.data,
     sizes: toStringList(body.sizes),
     colors: toStringList(body.colors),
     fabric: text(body.fabric),
@@ -249,11 +270,6 @@ export const validateProductInput = (body = {}, productTypes = [], attributeOpti
     errors.productType = `Product type must be one of: ${productTypes.join(', ')}`;
   }
 
-  if (priceText === '' || !Number.isFinite(data.price)) errors.price = 'Price must be a valid number';
-  else if (data.price <= 0) errors.price = 'Price must be greater than 0';
-  else if (data.price > 10000000) errors.price = 'Price is unrealistically high';
-  else data.price = Math.round(data.price); // PKR prices are whole rupees
-
   if (!Number.isInteger(data.stock)) errors.stock = 'Stock must be a whole number';
   else if (data.stock < 0) errors.stock = 'Stock cannot be negative';
 
@@ -264,15 +280,6 @@ export const validateProductInput = (body = {}, productTypes = [], attributeOpti
   else if (data.colors.some((c) => c.length > 30)) errors.colors = 'Each colour must be 30 characters or fewer';
 
   if (data.fabric.length > 60) errors.fabric = 'Fabric cannot exceed 60 characters';
-
-  // Optional sale price: empty = no sale. Must be a whole number below the regular price.
-  if (salePriceText === '') data.salePrice = null;
-  else if (!Number.isFinite(data.salePrice)) errors.salePrice = 'Sale price must be a valid number';
-  else {
-    data.salePrice = Math.round(data.salePrice);
-    if (data.salePrice <= 0) errors.salePrice = 'Sale price must be greater than 0';
-    else if (!errors.price && data.salePrice >= data.price) errors.salePrice = 'Sale price must be lower than the regular price';
-  }
 
   // Optional tags: only known values, each once (case-insensitive input is matched to the official spelling)
   for (const [field, label] of [['occasions', 'occasion'], ['seasons', 'season'], ['styles', 'style']]) {

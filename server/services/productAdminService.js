@@ -7,7 +7,9 @@ import { PRODUCT_ATTRIBUTE_OPTIONS } from '../config/productAttributes.js';
 import { MAX_PRODUCT_IMAGES } from '../config/uploads.js';
 import ApiError from '../utils/ApiError.js';
 import { deleteUploadedFiles } from '../utils/fileStorage.js';
-import { escapeRegex, toStringList, validateProductInput } from '../utils/validators.js';
+import { escapeRegex, toStringList, validatePriceInput, validateProductInput } from '../utils/validators.js';
+import { sellingPrice } from '../utils/pricing.js';
+import { priceVersion, productStatusVersion, sameVersion } from './fieldVersions.js';
 import { LOW_STOCK_THRESHOLD } from './catalogService.js';
 import { saveProductWithStock, setProductStock } from './inventoryService.js';
 import { audit, actorOf, auditFailures, changesBetween, describeChanges } from './auditService.js';
@@ -125,9 +127,100 @@ export const createProduct = async (admin, body, images = []) => {
   }
 };
 
+// ---------- prices ----------
+const rs = (n) => `Rs ${n.toLocaleString('en-US')}`;
+const pricesText = ({ price, salePrice }) => (salePrice ? `${rs(price)}, on sale for ${rs(salePrice)}` : `${rs(price)}, no sale price`);
+const priceChanged = (product, code = 'PRICE_CHANGED') => {
+  const now = priceVersion(product);
+  return new ApiError(409, `The price of "${product.name}" is now ${pricesText(now)}. It was changed after you opened it, so nothing was saved. Please reload the product before changing its price.`, {
+    code,
+    price: `It is now ${pricesText(now)}`, // shown next to the price field
+    currentPrice: now.price,
+    currentSalePrice: now.salePrice,
+  });
+};
+
+/** The prices the admin was looking at ('' = no sale price); undefined when the request does not say. */
+const asExpectedPrices = ({ expectedPrice, expectedSalePrice }) => {
+  if (expectedPrice === undefined && expectedSalePrice === undefined) return undefined;
+  const price = Number(expectedPrice);
+  const salePrice = Number(expectedSalePrice ?? '');
+  if (expectedSalePrice === undefined || !(price > 0) || !Number.isFinite(price) || !(salePrice >= 0) || !Number.isFinite(salePrice)) {
+    throw new ApiError(400, 'expectedPrice and expectedSalePrice must be the prices the product was opened with');
+  }
+  return priceVersion({ price, salePrice });
+};
+
+/**
+ * The product editor sends the whole form, so its prices can be older than the product's:
+ *   prices as the form was opened with   → they are not part of the write, a newer price stays
+ *   prices the product already has       → nothing to write either (the same save sent twice)
+ *   prices changed by the admin          → saved only while the product still has the prices the form was opened with
+ *   no expectedPrice (an old page)       → only accepted when they equal the current prices, otherwise 409
+ * @returns the guard for saveProductWithStock, or null when the prices are not written
+ */
+const guardPrices = (product, data, body) => {
+  const wanted = priceVersion(data);
+  const current = priceVersion(product);
+  const expected = asExpectedPrices(body);
+  const rounded = ({ price, salePrice }) => ({ price: Math.round(price), salePrice: salePrice && Math.round(salePrice) });
+  if (sameVersion(wanted, current) || (expected && sameVersion(wanted, rounded(expected)))) {
+    delete data.price;
+    delete data.salePrice;
+    return null;
+  }
+  if (!expected) throw priceChanged(product, 'PRICE_NOT_CONFIRMED');
+  if (!sameVersion(expected, current)) throw priceChanged(product);
+  return {
+    where: { price: product.price, salePrice: product.salePrice ?? null },
+    conflict: (fresh) => (sameVersion(priceVersion(fresh), expected) ? null : priceChanged(fresh)),
+  };
+};
+
+/**
+ * Changes only the regular and sale price, in one atomic write (groundwork: no route and no assistant action uses it yet).
+ * @param price, salePrice  whole rupees; leave one out to keep it, salePrice null ends the sale
+ * @param expected          priceVersion() of what the admin saw; a different price now → 409 PRICE_CHANGED. Sales and other
+ *                          edits do not matter.
+ * @returns { before, after } as { price, salePrice }
+ */
+export const setProductPrice = async (id, admin, { price, salePrice } = {}, { expected } = {}) => {
+  if (!expected) throw new ApiError(400, 'The price this change is based on is missing');
+  if (price === undefined && salePrice === undefined) throw new ApiError(400, 'Enter a price or a sale price');
+  for (const [field, value] of [['price', price], ['salePrice', salePrice]]) {
+    if (value !== undefined && !(field === 'salePrice' && value === null) && !Number.isSafeInteger(value)) throw new ApiError(400, 'Prices must be whole numbers', { [field]: 'Must be a whole number' });
+  }
+  const seen = priceVersion(expected);
+  return auditFailures(entryFor('product.price_changed', admin, { _id: id }), async () => {
+    const current = await Product.findById(id).select('name price salePrice').lean();
+    if (!current) throw new ApiError(404, 'Product not found');
+    if (!sameVersion(priceVersion(current), seen)) throw priceChanged(current);
+
+    const wanted = { price: price ?? seen.price, salePrice: salePrice === undefined ? seen.salePrice : salePrice };
+    const { errors, data } = validatePriceInput({ price: wanted.price, salePrice: wanted.salePrice ?? '' });
+    if (Object.keys(errors).length) throw new ApiError(400, Object.values(errors)[0], errors);
+    if (sameVersion(priceVersion(data), seen)) return { before: seen, after: seen };
+
+    const saved = await Product.findOneAndUpdate(
+      { _id: id, price: current.price, salePrice: current.salePrice ?? null },
+      { $set: { ...data, sellingPrice: sellingPrice(data) } },
+      { returnDocument: 'before' }
+    ).select('name').lean();
+    if (!saved) {
+      const fresh = await Product.findById(id).select('name price salePrice').lean();
+      if (!fresh) throw new ApiError(404, 'Product not found');
+      throw priceChanged(fresh);
+    }
+    const changes = changesBetween(seen, data, ['price', 'salePrice']);
+    await audit({ ...entryFor('product.price_changed', admin, { _id: id, name: saved.name }), summary: describeChanges(changes), details: { changes } });
+    return { before: seen, after: priceVersion(data) };
+  });
+};
+
 /**
  * Edits a product. body.existingImages = JSON list of current image paths to keep (in display order); new files are
  * appended. body.stock / body.expectedStock: see saveProductWithStock — an untouched stock field never writes stock.
+ * body.expectedPrice / body.expectedSalePrice: the same for the prices, see guardPrices.
  */
 export const updateProduct = async (id, admin, body, uploaded = []) => {
   let saved = false;
@@ -147,9 +240,11 @@ export const updateProduct = async (id, admin, body, uploaded = []) => {
     }
 
     const before = product.toObject();
+    let guard = null;
+    await auditFailures(entryFor('product.updated', admin, before), async () => { guard = guardPrices(product, data, body); });
     const removed = before.images.filter((img) => !keep.includes(img));
     product.set({ ...data, images });
-    await auditFailures(entryFor('product.updated', admin, before), () => saveProductWithStock(product, admin, body));
+    await auditFailures(entryFor('product.updated', admin, before), () => saveProductWithStock(product, admin, body, guard));
     saved = true;
 
     const changes = changesBetween(before, product.toObject(), AUDITED_FIELDS, { opaque: ['description'] });
@@ -163,13 +258,18 @@ export const updateProduct = async (id, admin, body, uploaded = []) => {
   }
 };
 
-export const setProductStatus = async (id, admin, isActive) => {
+/** expected (optional): productStatusVersion() the decision was based on; refused (409) when the status is different now. */
+export const setProductStatus = async (id, admin, isActive, { expected } = {}) => {
   if (typeof isActive !== 'boolean') {
     throw new ApiError(400, 'isActive must be true or false', { isActive: 'isActive must be true or false' });
   }
   await auditFailures(entryFor('product.status_changed', admin, { _id: id }), async () => {
-    const before = await Product.findByIdAndUpdate(id, { isActive }, { returnDocument: 'before' }).select('name isActive').lean();
-    if (!before) throw new ApiError(404, 'Product not found');
+    const before = await Product.findOneAndUpdate({ _id: id, ...(expected ? productStatusVersion(expected) : {}) }, { isActive }, { returnDocument: 'before' }).select('name isActive').lean();
+    if (!before) {
+      const current = expected && (await Product.findById(id).select('name isActive').lean());
+      if (!current) throw new ApiError(404, 'Product not found');
+      throw new ApiError(409, `"${current.name}" is now ${current.isActive ? 'active' : 'inactive'}; it was changed meanwhile. Please check and try again.`, { code: 'PRODUCT_STATUS_CHANGED' });
+    }
     if (before.isActive !== isActive) {
       await audit({
         ...entryFor('product.status_changed', admin, before),

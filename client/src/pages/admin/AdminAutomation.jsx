@@ -467,6 +467,7 @@ const ACTION_TEXT = {
   'inventory.stock_changed': 'Stock changed',
   'product.created': 'Product added',
   'product.updated': 'Product edited',
+  'product.price_changed': 'Price changed',
   'product.status_changed': 'Product visibility changed',
   'product.deleted': 'Product deleted',
   'category.created': 'Category added',

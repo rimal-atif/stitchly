@@ -12,7 +12,8 @@ import { pick } from '../format.js';
  *
  * An action: said (which of the new values the admin really wrote) → find (which record) → load → values (the checked new values) → blocked (why it is not possible) → version
  * (what must stay the same until it is confirmed) + card (the preview). Then run → done (is it really so now?) → success
- * (the result in words).
+ * (the result in words). run() also gets `expected`, the version of the preview: a change to one field hands it to the
+ * service, which compares that field inside its write (services/fieldVersions.js), so a sale does not refuse a price change.
  */
 export class ActionNotAllowedError extends Error {}
 

@@ -121,7 +121,7 @@ check('checkout with deactivated product -> 409', (await call('POST', '/orders',
 await call('PATCH', `/admin/products/${P2._id}/status`, { token: T, json: { isActive: true } });
 
 // Price change: admin edits price 4000 → 4500
-const pf = formOf({ name: 'P6 Lawn Suit', description: 'P6 item', productType: 'Clothing', category: cat._id, price: 4500, stock: 2, sizes: ['S', 'M', 'L'], colors: ['Ivory', 'Rose'], isActive: true, existingImages: [] });
+const pf = formOf({ name: 'P6 Lawn Suit', description: 'P6 item', productType: 'Clothing', category: cat._id, price: 4500, expectedPrice: 4000, expectedSalePrice: '', stock: 2, sizes: ['S', 'M', 'L'], colors: ['Ivory', 'Rose'], isActive: true, existingImages: [] });
 await call('PUT', `/admin/products/${P1._id}`, { token: T, form: pf });
 cart = (await call('GET', '/cart', { token: C1 })).data;
 const priced = cart.items.find((i) => i.product.name === 'P6 Lawn Suit');

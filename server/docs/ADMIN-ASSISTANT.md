@@ -114,6 +114,33 @@ Add it to a file in `services/adminAssistant/actions/`, ending in a call to an e
 `actions/registry.js`. `tests/api/phaseS-admin-actions.test.mjs` covers previews that write nothing, confirmation, concurrency,
 stale records, audit, restart and failures, in its own database and without calling Gemini.
 
+## Groundwork for sensitive changes (Phase 3A)
+
+Ready, but **not connected**: the assistant still has the six actions above and cannot change stock, prices or visibility.
+
+- **Exact numbers** (`numbers.js`). `numberWasSaid(5000, message)` is true only when the message contains exactly that one
+  number: `5000`, `5,000`, `5k`, `5 hazar`, `Rs 5,000/-`. Two numbers, `50,00`, `5.5`, `sarhe 5 hazar`, `10%` or `by 500` are not
+  clear, so the admin must be asked. Pass the product name as `ignore`, because names contain numbers too.
+- **Products with the same name** (`productTarget.js`). Never picks one of several: the admin chooses from name, category, price
+  and stock, and the result is a product id. Inactive and deleted products are refused (inactive ones unless asked for).
+- **Field-level checks** (`services/fieldVersions.js`). An action's `version()` should return the version of the field it changes,
+  and its `run()` should pass `expected` to the service, which compares it inside the write:
+
+  | Change | Compared | Service | Conflict |
+  | --- | --- | --- | --- |
+  | Stock | `stock` | `setProductStock` (`expectedStock`) | `STOCK_CHANGED` |
+  | Price | `price`, `salePrice` | `setProductPrice` (`expected`) | `PRICE_CHANGED` |
+  | Product on/off | `isActive` | `setProductStatus` (`expected`) | `PRODUCT_STATUS_CHANGED` |
+  | Category on/off | own status and parent, categories above and below | `setCategoryStatus` (`expected`) | `CATEGORY_CHANGED` |
+
+  For a category, its own fields are compared inside the write and the others immediately before it (MongoDB runs without
+  transactions here).
+- **Old product forms.** The product form sends the prices it was opened with (`expectedPrice`, `expectedSalePrice`). An untouched
+  price is not written; a changed one is refused with a message when the price moved meanwhile. A page opened before this version
+  sends neither: it can save everything except a different price (`PRICE_NOT_CONFIRMED`).
+
+Tests: `tests/api/phaseU-assistant-safety.test.mjs` (180 checks). Full suite on 17 December 2026: 27 of 27 files, none failed.
+
 ## Test results (Phase 2, 15 December 2026)
 
 The full suite: 25 of 25 files, 2,407 checks, none failed. Phase 2 adds `phaseS` with 249 checks; `phaseR` (Phase 1) keeps its

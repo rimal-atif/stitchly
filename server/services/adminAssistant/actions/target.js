@@ -9,12 +9,17 @@ import { list, pick, plural } from '../format.js';
  */
 const ID = /^[a-f\d]{24}$/i;
 
+// Spaces and signs inside it do not matter ("TCS 123 456"), but a number must be complete: 500 is not in 5000 or 1,500.
+// (For a price or stock level see ../numbers.js, which is stricter still.)
+const wholePart = (w) => new RegExp(`${/^\d/.test(w) ? '(?<!\\d)(?<!\\d[.,])' : ''}${[...w].join('[^a-z0-9]*')}${/\d$/.test(w) ? '(?!\\d)(?![.,]\\d)' : ''}`);
+
 /** Did the admin write this (now, earlier in this conversation, or in the request this one completes)? */
 export const wasSaid = (value, { message = '', turns = [], draft = null } = {}) => {
   if (Object.values(draft?.args || {}).includes(value)) return true;
-  const said = [message, ...turns.map((t) => t.question)].join(' ').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const said = [message, ...turns.map((t) => t.question)].map((s) => String(s).toLowerCase());
   const parts = String(value).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return parts.length > 0 && parts.every((w) => said.includes(w));
+  const written = (w) => said.some((s) => wholePart(w).test(s));
+  return parts.length > 0 && (written(parts.join('')) || parts.every(written)); // "123.456" as one, or its parts apart
 };
 
 /**

@@ -3,6 +3,7 @@ import Product from '../models/Product.js';
 import ApiError from '../utils/ApiError.js';
 import { escapeRegex, toBoolean, validateCategoryInput } from '../utils/validators.js';
 import { deleteUploadedFiles } from '../utils/fileStorage.js';
+import { categoryStatusVersion, sameVersion } from './fieldVersions.js';
 import { audit, actorOf, auditFailures, changesBetween, describeChanges } from './auditService.js';
 
 /*
@@ -146,12 +147,26 @@ export const updateCategory = async (id, admin, body, uploaded = '') => {
   }
 };
 
-export const setCategoryStatus = async (id, admin, isActive) => {
+/** The status version of one category as it is now (services/fieldVersions.js), or null when it does not exist. */
+export const getCategoryStatusVersion = async (id) => categoryStatusVersion(id, await Category.find().select('parentCategory isActive').lean());
+
+/**
+ * expected (optional): the version the decision was based on. A different status, parent, or status or position of a category
+ * above or below it is refused (409). The category's own fields are compared inside the write; the others right before it.
+ */
+export const setCategoryStatus = async (id, admin, isActive, { expected } = {}) => {
   if (typeof isActive !== 'boolean') {
     throw new ApiError(400, 'isActive must be true or false', { isActive: 'isActive must be true or false' });
   }
   return auditFailures(entryFor('category.status_changed', admin, { _id: id }), async () => {
-    const before = await Category.findByIdAndUpdate(id, { isActive }, { returnDocument: 'before', runValidators: true }).select('name isActive').lean();
+    const changed = () => new ApiError(409, 'This category, or one above or below it, was changed meanwhile. Please check and try again.', { code: 'CATEGORY_CHANGED' });
+    if (expected) {
+      const current = await getCategoryStatusVersion(id);
+      if (!current) throw new ApiError(404, 'Category not found');
+      if (!sameVersion(current, expected)) throw changed();
+    }
+    const before = await Category.findOneAndUpdate({ _id: id, ...(expected ? { isActive: expected.isActive, parentCategory: expected.parent } : {}) }, { isActive }, { returnDocument: 'before', runValidators: true }).select('name isActive').lean();
+    if (!before && expected && (await Category.exists({ _id: id }))) throw changed();
     const category = before && (await Category.findById(id));
     if (!category) throw new ApiError(404, 'Category not found');
     if (before.isActive !== isActive) {

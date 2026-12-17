@@ -202,8 +202,11 @@ export const updateInventoryStock = async (productId, admin, { stock, expectedSt
  *   stock changed by the admin                    → compare-and-set on expectedStock; on a conflict NOTHING is saved
  *   stock sent without expectedStock              → only accepted when it equals the current stock. Otherwise an old
  *                                                   form value cannot be told apart from a real change → 409
+ *
+ * `guard` (optional) protects other fields in the same write: { where: the values they must still have, conflict: (fresh
+ * product) → the error to throw when they do not }.
  */
-export const saveProductWithStock = async (product, admin, { stock: rawStock, expectedStock: rawExpected } = {}) => {
+export const saveProductWithStock = async (product, admin, { stock: rawStock, expectedStock: rawExpected } = {}, guard = null) => {
   const given = rawStock !== undefined && rawStock !== null && String(rawStock).trim() !== '';
   const stock = given ? validateStockInput(rawStock).stock : undefined;
   const expected = asExpectedStock(rawExpected);
@@ -220,14 +223,17 @@ export const saveProductWithStock = async (product, admin, { stock: rawStock, ex
     }
     if (expected !== current) throw stockChanged(product.name, current);
     product.stock = stock;
-    product.$where = { stock: expected }; // the write itself applies only while the stock is still this number
   }
+  // The write itself applies only while the stock (and whatever is guarded) is still what the admin saw
+  if (changing || guard) product.$where = { ...guard?.where, ...(changing ? { stock: expected } : {}) };
   try {
     await product.save();
   } catch (err) {
     if (!['DocumentNotFoundError', 'VersionError'].includes(err?.name)) throw err;
-    const fresh = await Product.findById(product._id).select('name stock').lean();
+    const fresh = await Product.findById(product._id).select('name stock price salePrice').lean();
     if (!fresh) throw new ApiError(404, 'Product not found');
+    const conflict = guard?.conflict(fresh);
+    if (conflict) throw conflict;
     if (changing && fresh.stock !== expected) throw stockChanged(fresh.name, fresh.stock);
     throw new ApiError(409, `"${fresh.name}" was just changed by someone else. Please reload it and try again.`, { code: 'PRODUCT_CHANGED' });
   } finally {

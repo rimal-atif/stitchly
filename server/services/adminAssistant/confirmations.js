@@ -19,6 +19,9 @@ import { pick } from './format.js';
  */
 const LOST_AFTER_MS = 2 * 60 * 1000; // "executing" for longer than this: the server stopped in between
 
+// How the services say "it is no longer what the preview showed"
+const CHANGED_CODES = ['CHANGED', 'STOCK_CHANGED', 'PRICE_CHANGED', 'PRODUCT_STATUS_CHANGED', 'CATEGORY_CHANGED'];
+
 const WORDS = {
   executing: ['This action is being carried out right now.', 'Ye kaam abhi ho raha hai.'],
   cancelled: ['You cancelled this action. Nothing was changed.', 'Aap ne ye action cancel kiya. Kuch change nahi hua.'],
@@ -121,7 +124,7 @@ const execute = async (c, admin, lang) => {
 
   let failure = null;
   try {
-    await action.run(record, c.values, { admin, unchangedSince: c.before.updatedAt });
+    await action.run(record, c.values, { admin, unchangedSince: c.before.updatedAt, expected: c.before });
   } catch (err) {
     failure = err;
   }
@@ -135,7 +138,7 @@ const execute = async (c, admin, lang) => {
   let out;
   if (!failure && after && action.done(after, c.values, record)) out = { status: 'succeeded', result: action.success(after, c.values, lang) };
   else if (failure instanceof ApiError && failure.statusCode < 500) {
-    out = failure.details?.code === 'CHANGED' ? { status: 'stale', result: say('stale', lang), changed: true } : { status: 'failed', result: `${failure.message.replace(/\.?$/, '.')} ${say('nothing', lang)}` };
+    out = CHANGED_CODES.includes(failure.details?.code) ? { status: 'stale', result: say('stale', lang), changed: true } : { status: 'failed', result: `${failure.message.replace(/\.?$/, '.')} ${say('nothing', lang)}` };
   } else if (failure && unchanged) out = { status: 'failed', result: say('failed', lang) };
   else out = { status: 'unverified', result: after ? say('unsure', lang) : say('lost', lang) };
   if (failure && out.status !== 'stale') console.error(`[admin-assistant] ${c.action} did not complete: ${failure.name} ${failure.statusCode || ''}`);

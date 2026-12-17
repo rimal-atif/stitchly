@@ -197,7 +197,7 @@ check('cart line: unit price = sale price, price when added = sale price', line.
 check('cart subtotal uses the sale price', cart.summary.subtotal === 7000);
 
 // The admin changes the sale: the cart shows the new price and flags the change
-const edit = await call('PUT', `/admin/products/${SALE._id}`, { token: T, form: formOf({ ...base, name: 'PA Sale Suit', price: 5000, salePrice: 3000, occasions: SALE.occasions, seasons: SALE.seasons, styles: SALE.styles, existingImages: [] }) });
+const edit = await call('PUT', `/admin/products/${SALE._id}`, { token: T, form: formOf({ ...base, name: 'PA Sale Suit', price: 5000, salePrice: 3000, expectedPrice: 5000, expectedSalePrice: 3500, occasions: SALE.occasions, seasons: SALE.seasons, styles: SALE.styles, existingImages: [] }) });
 check('admin edits the sale price -> 200', edit.status === 200 && (await db.collection('products').findOne({ _id: oid(SALE._id) })).sellingPrice === 3000);
 cart = (await call('GET', '/cart', { token: C1 })).data;
 line = cart.items[0];
@@ -212,13 +212,13 @@ check('order line price = selling price, totals add up', orderLine?.price === 30
 check('stock reduced by the ordered quantity', (await db.collection('products').findOne({ _id: oid(SALE._id) })).stock === 4);
 
 // Ending the sale: the selling price goes back to the regular price
-await call('PUT', `/admin/products/${SALE._id}`, { token: T, form: formOf({ ...base, name: 'PA Sale Suit', price: 5000, salePrice: '', stock: 4, occasions: SALE.occasions, seasons: SALE.seasons, styles: SALE.styles, existingImages: [] }) });
+await call('PUT', `/admin/products/${SALE._id}`, { token: T, form: formOf({ ...base, name: 'PA Sale Suit', price: 5000, salePrice: '', expectedPrice: 5000, expectedSalePrice: 3000, stock: 4, occasions: SALE.occasions, seasons: SALE.seasons, styles: SALE.styles, existingImages: [] }) });
 const ended = (await call('GET', `/store/products/${SALE._id}`)).data.product;
 check('removing the sale price ends the sale everywhere', ended.price === 5000 && ended.onSale === false && (await db.collection('products').findOne({ _id: oid(SALE._id) })).sellingPrice === 5000);
 const orderAfter = await db.collection('orders').findOne({ _id: oid(order._id) });
 check('past order keeps the price it was placed at', orderAfter.items[0].price === 3000 && orderAfter.totalAmount === order.totalAmount);
 // back on sale for the Stylist checks
-await call('PUT', `/admin/products/${SALE._id}`, { token: T, form: formOf({ ...base, name: 'PA Sale Suit', price: 5000, salePrice: 3000, stock: 4, occasions: SALE.occasions, seasons: SALE.seasons, styles: SALE.styles, existingImages: [] }) });
+await call('PUT', `/admin/products/${SALE._id}`, { token: T, form: formOf({ ...base, name: 'PA Sale Suit', price: 5000, salePrice: 3000, expectedPrice: 5000, expectedSalePrice: '', stock: 4, occasions: SALE.occasions, seasons: SALE.seasons, styles: SALE.styles, existingImages: [] }) });
 
 // ---------------------------------------------------------------- 6. AI Stylist context (no AI call)
 console.log('\n--- AI Stylist product context (service only, no AI call)');

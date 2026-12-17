@@ -112,7 +112,7 @@ try {
   const C = jwt.sign({ id: String(customer._id), role: 'customer' }, process.env.JWT_SECRET, { expiresIn: '1h' });
   const cat = await Category.create({ name: 'PQ Category' });
   const mk = (o) => Product.create({ name: 'PQ Suit', description: 'Plain', price: 4000, category: cat._id, stock: 20, sizes: ['S', 'M'], colors: ['Ivory'], ...o });
-  const editorForm = (p, o = {}) => ({ name: p.name, description: p.description, category: String(p.category), productType: p.productType, price: p.price, stock: p.stock, expectedStock: p.stock, sizes: p.sizes, colors: p.colors, isActive: p.isActive, existingImages: [], ...o });
+  const editorForm = (p, o = {}) => ({ name: p.name, description: p.description, category: String(p.category), productType: p.productType, price: p.price, stock: p.stock, expectedStock: p.stock, expectedPrice: p.price, expectedSalePrice: p.salePrice ?? '', sizes: p.sizes, colors: p.colors, isActive: p.isActive, existingImages: [], ...o });
   const mkOrder = (items, o = {}) => {
     const lines = items.map(([p, quantity, size = '']) => ({ product: p._id, name: p.name, price: p.price, size, color: '', quantity, lineTotal: p.price * quantity }));
     const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);

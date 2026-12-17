@@ -98,7 +98,7 @@ check('list row has customer name, email, item count, total, payment, status',
   row && row.customer.name === 'Hira Siddiqui' && row.customer.email === 'hira@p7.test' && row.itemCount === 4 && row.totalAmount === O1.totalAmount && row.paymentMethod === 'Cash on Delivery' && row.orderStatus === 'Pending');
 
 // Edit the product after ordering — the order must keep its snapshot
-await call('PUT', `/admin/products/${P1._id}`, { token: T, form: formOf({ name: 'P7 Lawn Suit RENAMED', price: 9999, description: 'P7 item', productType: 'Clothing', category: cat._id, stock: 7, sizes: ['S', 'M', 'L'], colors: ['Ivory'], isActive: true }) });
+await call('PUT', `/admin/products/${P1._id}`, { token: T, form: formOf({ name: 'P7 Lawn Suit RENAMED', price: 9999, expectedPrice: P1.price, expectedSalePrice: '', description: 'P7 item', productType: 'Clothing', category: cat._id, stock: 7, sizes: ['S', 'M', 'L'], colors: ['Ivory'], isActive: true }) });
 const det = await call('GET', `/admin/orders/${O1._id}`, { token: T });
 check('admin can view order details', det.status === 200 && det.data.order.orderNumber === O1.orderNumber);
 check('details include customer email + phone and delivery address', det.data.order.customer?.email === 'hira@p7.test' && det.data.order.deliveryAddress.city === 'Karachi' && det.data.order.deliveryAddress.postalCode === '75500' && det.data.order.customerNotes === 'Please call before delivery');

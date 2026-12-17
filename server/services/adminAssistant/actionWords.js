@@ -1,3 +1,4 @@
+import { statusChangeIn } from './statusWords.js';
 import { stockAnswerIn, stockChangeIn } from './stockWords.js';
 
 /*
@@ -53,7 +54,7 @@ const shippingIn = (message, { bare = false } = {}) => {
 };
 
 const VERBS = /\b(?:add|update|change|set|save|enter|edit|mark|move|make|put|confirm|prepare|ship|deliver|dispatch|approve|publish|unhide|hide|close|resolve|dismiss|retry|re-?run|verify|check|kar|kr|karo|kro|kardo|krdo|kardein|krdein|karna|krna|karein|krein|daal|dal|likh|laga\w*|chupa\w*)\b/;
-const QUESTION = /^(?:how|why|when|which|what|who|where|is|are|was|were|did|does|do|has|have|show|list|kitn\w*|ktn\w*|kyun|kyu|kaun\w*|kons\w*)\b(?!\s+(?:order|review|alert|product)\s+(?:ko|ka|ki|ke)\b)|\b(?:kya|kyun|kyu|kitn\w*|kab|dikha\w*|batao?|btao)\b/;
+const QUESTION = /^(?:how|why|when|which|what|who|where|is|are|was|were|did|does|do|has|have|show|list|kitn\w*|ktn\w*|kyun|kyu|kaun\w*|kons\w*)\b(?!\s+(?:order|review|alert|product|category)\s+(?:ko|ka|ki|ke)\b)|\b(?:kya|kyun|kyu|kitn\w*|kab|dikha\w*|batao?|btao)\b/;
 
 /** { tool, args } for a change the assistant can prepare, or null */
 export const actionInWords = (message, { itemIn }) => {
@@ -65,6 +66,8 @@ export const actionInWords = (message, { itemIn }) => {
   const pointed = n ? `item:${n}` : itemIn(t);
   const stock = stockChangeIn(text, pointed);
   if (stock) return stock;
+  const status = statusChangeIn(text, pointed);
+  if (status) return status;
   if (!has(VERBS)) return null;
 
   const number = orderNumbers(text)[0] ? text.match(ORDER_NUMBER)[0] : /\border\s*(?:number|no\.?)?\s*#?((?=[a-z0-9-]*\d)[a-z0-9-]{3,30})\b/i.exec(text)?.[1] || '';

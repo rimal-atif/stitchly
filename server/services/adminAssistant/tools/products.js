@@ -2,11 +2,13 @@ import { getInventorySummary, listInventory } from '../../inventoryService.js';
 import { getInventoryInsights } from '../../inventoryInsightsService.js';
 import { getProductById, listProducts } from '../../productAdminService.js';
 import { listCategories } from '../../categoryAdminService.js';
+import { getCategoryStatusImpact, getProductStatusImpact } from '../../statusImpactService.js';
 import { LOW_STOCK_THRESHOLD, withDescendants } from '../../catalogService.js';
 import { listReviews } from '../../reviewAdminService.js';
 import { REVIEWS_REQUIRE_APPROVAL } from '../../../config/reviews.js';
 import { isOnSale, sellingPrice } from '../../../utils/pricing.js';
-import { findCategory, findProduct } from '../lookup.js';
+import { findCategory, findProduct, fromRefs } from '../lookup.js';
+import { categoriesNamed, categoryItem } from '../categoryTarget.js';
 import { oneOf, whole, words } from '../args.js';
 import { figures, formatRs, list, pick, plural, productItem, reviewItem } from '../format.js';
 
@@ -65,7 +67,7 @@ const searchProducts = {
 
 const productDetails = {
   name: 'product_details',
-  about: 'One product: price, available stock, sizes, colours, category and rating.',
+  about: 'One product: whether it is active and shown in the shop, price, available stock, sizes, colours, category and rating.',
   args: { product: PRODUCT_ARG },
   required: ['product'],
   run: async ({ product }, ctx) => {
@@ -73,6 +75,7 @@ const productDetails = {
     const found = await oneProduct(product, ctx);
     if (!found.id) return found.answer;
     const p = (await getProductById(found.id)).toObject();
+    const visible = (await getProductStatusImpact(found.id))?.visible;
     const level = p.stock <= 0
       ? 'out of stock'
       : p.stock <= LOW_STOCK_THRESHOLD ? pick(lang, `low on stock (${p.stock} left)`, `kam stock mein (${p.stock} baqi)`) : pick(lang, `in stock (${p.stock})`, `stock mein (${p.stock})`);
@@ -83,6 +86,7 @@ const productDetails = {
       blocks: [
         list('Product', [productItem(p)]),
         figures('Details', [
+          ['Status', p.isActive ? 'Active' : 'Inactive', visible ? 'shown in the shop' : p.isActive ? 'hidden, because its category is not shown' : 'hidden from customers'],
           ['Price', formatRs(sellingPrice(p)), isOnSale(p) ? `Sale, regular ${formatRs(p.price)}` : ''],
           ['Stock', p.stock, 'shared by all sizes and colours'],
           ['Category', [p.category?.parentCategory?.name, p.category?.name].filter(Boolean).join(' › ') || '—'],
@@ -202,7 +206,44 @@ const categoriesOverview = {
         value: plural(c.total, 'product'),
         badge: c.isActive ? 'Active' : 'Inactive',
         tone: c.isActive ? 'on' : 'off',
+        ref: { type: 'category', id: String(c._id) },
       })), { more: { to: '/admin/categories', search: {} } })],
+    };
+  },
+};
+
+const categoryStatus = {
+  name: 'category_status',
+  about: 'One category: whether it is active and shown in the shop, and which subcategories, products and Pending orders would be affected if it were deactivated (or activated).',
+  args: { category: words(60, 'category name, or item:N from the previous answer') },
+  required: ['category'],
+  run: async ({ category: wanted }, { lang, refs }) => {
+    const direct = fromRefs('category', wanted, refs);
+    const found = direct ? [{ _id: direct.id }] : await categoriesNamed(wanted);
+    if (found.length > 1) return { text: pick(lang, `${found.length} categories match "${wanted}". Which one do you mean?`, `"${wanted}" se ${found.length} categories milti hain. Kaunsi dekhni hai?`), blocks: [list('Matching categories', found.slice(0, 20).map(categoryItem))] };
+    const r = found.length ? await getCategoryStatusImpact(found[0]._id) : null;
+    if (!r) return noCategory(lang, wanted);
+    const { category: c, counts: n } = r;
+    const subs = plural(n.affectedSubcategories, 'subcategory', 'subcategories');
+    const text = [
+      pick(lang, `${c.name} is ${c.isActive ? 'active' : 'inactive'}.`, `${c.name} ${c.isActive ? 'active' : 'inactive'} hai.`),
+      r.hiddenBy.length ? pick(lang, `Customers cannot see it either way, because a category above it is inactive: ${r.hiddenBy.join(', ')}.`, `Customers ko har surat nazar nahi aati, kyunke upar wali category inactive hai: ${r.hiddenBy.join(', ')}.`) : '',
+      c.isActive
+        ? pick(lang, `If it is deactivated, customers no longer see ${plural(n.affectedProducts, 'product')} and ${subs}, and ${plural(n.pendingOrders, 'Pending order')} would be affected.`, `Deactivate karne se customers ko ${n.affectedProducts} products aur ${n.affectedSubcategories} subcategories nazar nahi aayenge, aur ${n.pendingOrders} Pending orders par asar hoga.`)
+        : pick(lang, `If it is activated, customers see ${plural(n.affectedProducts, 'product')} and ${subs} again.`, `Activate karne se customers ko ${n.affectedProducts} products aur ${n.affectedSubcategories} subcategories phir nazar aayenge.`),
+      pick(lang, 'Nothing has been changed.', 'Kuch change nahi hua.'),
+    ];
+    return {
+      text: text.filter(Boolean).join(' '),
+      blocks: [
+        list('Category', [{ title: c.name, detail: r.parents.length ? `in ${r.parents[0]}` : 'Main category', badge: c.isActive ? 'Active' : 'Inactive', tone: c.isActive ? 'on' : 'off', ref: { type: 'category', id: String(c._id) } }]),
+        figures(c.isActive ? 'If it is deactivated' : 'If it is activated', [
+          ['Subcategories affected', n.affectedSubcategories, `of ${n.subcategories}, ${n.inactiveSubcategories} inactive on their own`],
+          ['Products affected', n.affectedProducts, `of ${n.products}, ${n.inactiveProducts} inactive on their own`],
+          ['Pending orders affected', n.pendingOrders],
+        ]),
+        ...(r.affected.length ? [list(r.affected.length > 20 ? 'Products affected (first 20)' : 'Products affected', r.affected.slice(0, 20).map((p) => ({ title: p.name, detail: p.category, link: { to: `/admin/products/${p._id}` }, ref: { type: 'product', id: String(p._id) } })), { more: { to: '/admin/products', search: {} } })] : []),
+      ],
     };
   },
 };
@@ -236,4 +277,4 @@ const reviewsOverview = {
   },
 };
 
-export default [searchProducts, productDetails, stockList, inventorySummary, slowProducts, categoriesOverview, reviewsOverview];
+export default [searchProducts, productDetails, stockList, inventorySummary, slowProducts, categoriesOverview, categoryStatus, reviewsOverview];

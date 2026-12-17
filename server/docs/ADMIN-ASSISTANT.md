@@ -25,8 +25,10 @@ Gemini never receives a record or a figure, and no text it writes is shown. Ther
 | `approve_review`, `hide_review` | shows or hides one review; its text is never changed | `reviewAdminService.setReviewStatus` | it already is |
 | `close_alert` | resolves (default) or dismisses one open alert | `orderRiskService.closeAlert` | it is closed, or stock of a cancelled order is still to be returned |
 | `change_stock` | sets, increases or decreases the stock of one product | `inventoryService.setProductStock` | the product is inactive, or the result would be negative, above 100,000 or the same |
+| `activate_product`, `deactivate_product` | switches one product on or off | `productAdminService.setProductStatus` | it already is; the effect cannot be read |
+| `activate_category`, `deactivate_category` | switches one category on or off | `categoryAdminService.setCategoryStatus` | it already is; the effect cannot be read; a parent is missing or the parents form a loop |
 
-**Not available on purpose:** cancelling orders, refunds, prices, activating or deleting
+**Not available on purpose:** cancelling orders, refunds, prices, deleting
 anything, customer and admin accounts, automation settings, sending messages. The assistant says that these need a separate
 controlled workflow.
 
@@ -132,9 +134,37 @@ stale records, audit, restart and failures, in its own database and without call
 
 Tests: `tests/api/phaseV-assistant-stock.test.mjs` (164 checks).
 
+## Products and categories on and off (Phase 3C)
+
+"Deactivate product Rose Suit", "Eastern category ko temporarily hide kar do", "activate category Lawn". The files are
+`actions/status.js`, `statusWords.js`, `categoryTarget.js` and `services/statusImpactService.js` (reads only).
+
+- **There is no cascade.** A status belongs to one record. Switching a category writes that one category; its subcategories
+  and products keep their own status. Customers see a product when it, its category and every category above are active
+  (`catalogService.visibleCategories`). So a category that is off hides everything below it, and switching it on again shows
+  only what is active itself: nothing has to be remembered or restored. Each change is one atomic write, so a hierarchy can
+  never be half changed.
+- **Preview:** the same rule is applied to the status as it is and as it would be. The difference is "affected": subcategories,
+  products, and the Pending orders that contain one of those products. It also says when the record stays invisible because
+  of a category above it. The lookup `category_status` answers "which products will be affected?" without preparing anything.
+- **Pending orders** are only counted. They are not changed, cancelled or e-mailed about. The automatic order check does not
+  confirm an order with a hidden product, so such an order waits for an admin, who can still confirm it by hand. When orders or
+  products cannot be read, there is no preview.
+- **Conflict:** the preview stores the statuses and parents above and below, the counts, and a hash of the ids of the products and
+  orders. All of it is read again when the button is pressed and once more right before the write; any difference refuses it.
+  The record's own status (and parent) is also compared inside the write. Names, prices, texts and stock do not matter.
+  MongoDB runs without transactions here, so an order placed in the last milliseconds before the write can still slip
+  in; the result, which is read afterwards, then says so.
+- **Direction:** "activate" or "deactivate" must be in the administrator's own words, otherwise the assistant asks.
+- **Records:** `product.status_changed` or `category.status_changed`, plus `assistant.<action>` with the affected counts.
+- **Undoing one:** ask for the opposite action, or use the switch on the Products or Categories page. A rollback of the code does not
+  change any status: look up `assistant.deactivate_*` in the activity log and switch those records back on.
+
+Tests: `tests/api/phaseW-assistant-status.test.mjs` (241 checks).
+
 ## Groundwork for sensitive changes (Phase 3A)
 
-Used by the stock action. The price and visibility parts are ready but **not connected**.
+Used by the stock and status actions. The price part is ready but **not connected**.
 
 - **Exact numbers** (`numbers.js`). `numberWasSaid(5000, message)` is true only when the message contains exactly that one
   number: `5000`, `5,000`, `5k`, `5 hazar`, `Rs 5,000/-`. Two numbers, `50,00`, `5.5`, `sarhe 5 hazar`, `10%` or `by 500` are not

@@ -222,7 +222,7 @@ try {
 
   // ============================================================ 3. registry: allow-list, arguments, authorization
   console.log('\n--- 3. Only the listed read-only lookups');
-  eq('the list of tools', [...TOOL_NAMES].sort(), ['automation_status', 'best_sellers', 'business_summary', 'categories_overview', 'compare_sales', 'customer_details', 'inventory_summary', 'list_orders', 'open_alerts', 'order_details', 'order_verification', 'orders_overview', 'product_details', 'reviews_overview', 'sales_report', 'search_customers', 'search_products', 'slow_products', 'stock_list', 'support_status', 'top_customers', 'verification_queue']);
+  eq('the list of tools', [...TOOL_NAMES].sort(), ['automation_status', 'best_sellers', 'business_summary', 'categories_overview', 'category_status', 'compare_sales', 'customer_details', 'inventory_summary', 'list_orders', 'open_alerts', 'order_details', 'order_verification', 'orders_overview', 'product_details', 'reviews_overview', 'sales_report', 'search_customers', 'search_products', 'slow_products', 'stock_list', 'support_status', 'top_customers', 'verification_queue']);
   for (const name of ['updateOrderStatus', 'update_order', 'cancel_order', 'set_stock', 'delete_product', 'run_query', 'find', 'aggregate', 'constructor', '__proto__', 'toString', 'hasOwnProperty', '', null, undefined, {}, ['list_orders'], 'LIST_ORDERS', 'list_orders ']) {
     check(`tool ${JSON.stringify(name)} is refused`, await rejection(() => run(name, {})) instanceof ToolNotAllowedError);
   }
@@ -326,7 +326,7 @@ try {
   console.log('\n--- 7. Nothing is written, nothing personal is shown');
   const EVERY = [
     ['orders_overview', {}], ['orders_overview', { status: 'Pending', period: 'this_month' }], ['list_orders', { limit: 20 }], ['list_orders', { search: 'ayesha.secret@pr.test' }], ['order_details', { order: o1.orderNumber }], ['order_verification', { order: o1.orderNumber }], ['verification_queue', { queue: 'needs_review' }],
-    ['search_products', { search: 'kurta' }], ['product_details', { product: 'Beige Tote Bag' }], ['stock_list', { level: 'low' }], ['stock_list', { level: 'out', category: 'Eastern Wear' }], ['inventory_summary', {}], ['slow_products', { days: 30 }], ['categories_overview', {}], ['reviews_overview', { product: 'Ivory Lawn Kurta' }],
+    ['search_products', { search: 'kurta' }], ['product_details', { product: 'Beige Tote Bag' }], ['stock_list', { level: 'low' }], ['stock_list', { level: 'out', category: 'Eastern Wear' }], ['inventory_summary', {}], ['slow_products', { days: 30 }], ['categories_overview', {}], ['category_status', { category: 'Eastern Wear' }], ['reviews_overview', { product: 'Ivory Lawn Kurta' }],
     ['sales_report', { period: 'all_time' }], ['compare_sales', { period: 'this_week' }], ['best_sellers', { period: 'all_time', by: 'revenue' }], ['business_summary', {}], ['top_customers', { by: 'spending' }], ['top_customers', { by: 'newest' }], ['search_customers', { search: 'Ayesha' }], ['customer_details', { customer: 'ayesha.secret@pr.test' }],
     ['open_alerts', { priority: 'high' }], ['automation_status', {}], ['support_status', {}],
   ];

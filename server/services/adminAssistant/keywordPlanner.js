@@ -2,6 +2,7 @@ import { ORDER_STATUSES } from '../../models/Order.js';
 import { dateKey } from '../../utils/pakistanTime.js';
 import { detectLanguage } from '../supportLanguage.js';
 import { actionInWords, itemNumberIn } from './actionWords.js';
+import { statusQuestionIn } from './statusWords.js';
 
 /*
  * Understanding everyday questions without AI, in English and Roman Urdu. Used when Gemini is not configured, busy, out
@@ -59,7 +60,7 @@ const quoted = (text) => /["“']([^"”']{2,80})["”']/.exec(text)?.[1]?.trim(
 const itemIn = (t) => {
   const n = itemNumberIn(t);
   if (n) return `item:${n}`;
-  return /\b(?:that|this|same|is|us|usi|isi)\s+(?:one|order|customer|product|wal[aeiy]|gahak)\b/.test(t) ? 'item:1' : '';
+  return /\b(?:that|this|same|is|us|usi|isi)\s+(?:one|order|customer|product|category|wal[aeiy]|gahak)\b/.test(t) ? 'item:1' : '';
 };
 
 /** `listed`: how many orders / products / customers the previous answer had, to understand "the first one". */
@@ -73,6 +74,8 @@ export const planWithKeywords = (message, { now = Date.now(), listed = {} } = {}
 
   const action = actionInWords(text, { itemIn });
   if (action) return { kind: 'action', calls: [], action };
+  const asked = statusQuestionIn(text);
+  if (asked) return lookup(asked.type === 'category' ? 'category_status' : 'product_details', { [asked.type]: asked.name });
   if (CHANGE_EN.test(t) || CHANGE_UR.test(t)) return { kind: 'change_request', calls: [] };
   if (has(/^(?:hi|hello|hey|salam|salaam|assalam\w*(?: o? ?alaikum)?|aoa)\b.{0,12}$/) || has(/\b(?:what can you do|help|madad|kya kar sakt[ei])\b/)) return { kind: 'help', calls: [] };
 

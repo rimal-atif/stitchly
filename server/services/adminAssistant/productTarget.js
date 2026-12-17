@@ -3,7 +3,7 @@ import { formatRs, pick, productItem } from './format.js';
 import { askWhich, pointedAt } from './actions/target.js';
 
 /*
- * Which product a change is about (used by actions/stock.js). Several products share a name, so a name selects a
+ * Which product a change is about (used by actions/stock.js and status.js). Several products share a name, so a name selects a
  * product only when exactly one has it; otherwise the admin chooses from a list showing category, price and stock. From then
  * on only the product's id is used.
  */
@@ -11,8 +11,8 @@ const PAGE = 50; // the most listProducts() returns at once
 const PAGES = 10;
 const CHOICES = 20;
 
-const row = (p) => productItem(p, {
-  detail: [p.category?.name || 'No category', `#${String(p._id).slice(-6)}`, p.isActive ? '' : 'Inactive'].filter(Boolean).join(' · '),
+const row = (p, status) => productItem(p, {
+  detail: [p.category?.name || 'No category', `#${String(p._id).slice(-6)}`, p.isActive ? status && 'Active' : 'Inactive'].filter(Boolean).join(' · '),
   value: p.salePrice ? `${formatRs(p.salePrice)} (was ${formatRs(p.price)})` : formatRs(p.price),
 });
 const load = (id) => getProductById(id).catch((err) => {
@@ -42,7 +42,7 @@ export const findProductTarget = async (value, ctx, { inactive = false } = {}) =
   const none = pick(lang, 'Which product do you mean? Please write its full name.', 'Kaunsa product? Poora naam likh dein.');
   const choose = (products, empty) => {
     if (products.length > CHOICES) return { ask: pick(lang, `${products.length} products match. Please write the full name.`, `${products.length} products milte hain. Poora naam likh dein.`), blocks: [] };
-    return askWhich(lang, 'product', products.map(row), empty);
+    return askWhich(lang, 'product', products.map((p) => row(p, inactive)), empty);
   };
   const off = (p) => ({ ask: pick(lang, `${p.name} is inactive, so this is not possible. Nothing was changed.`, `${p.name} inactive hai, is liye ye nahi ho sakta. Kuch change nahi hua.`), blocks: [] });
 
@@ -62,5 +62,5 @@ export const findProductTarget = async (value, ctx, { inactive = false } = {}) =
   const candidates = exact.length ? exact : found;
   // An inactive one with the same name still makes the name unclear, so "only one is active" does not decide it
   if (candidates.length === 1) return usable(candidates[0]) ? { id: String(candidates[0]._id) } : off(candidates[0]);
-  return choose(candidates.filter(usable), pick(lang, `I could not find an available product called "${name}".`, `"${name}" naam ka koi available product nahi mila.`));
+  return choose(candidates.filter(usable), pick(lang, `I could not find ${inactive ? 'a' : 'an available'} product called "${name}".`, `"${name}" naam ka koi ${inactive ? '' : 'available '}product nahi mila.`));
 };

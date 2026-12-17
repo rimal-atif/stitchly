@@ -2,6 +2,7 @@ import orderActions from './orders.js';
 import reviewActions from './reviews.js';
 import alertActions from './alerts.js';
 import stockActions from './stock.js';
+import statusActions from './status.js';
 import ApiError from '../../../utils/ApiError.js';
 import { validateArgs } from '../args.js';
 import { pick } from '../format.js';
@@ -15,11 +16,12 @@ import { pick } from '../format.js';
  * (what must stay the same until it is confirmed) + card (the preview). Then run → done (is it really so now?) → success
  * (the result in words). run() also gets `expected`, the version of the preview: a change to one field hands it to the
  * service, which compares that field inside its write (services/fieldVersions.js), so a sale does not refuse a price change. done() and
- * success() get what run() returned as their last argument.
+ * success() get what run() returned as their last argument. Optional: meant (a question when the admin did not write what this
+ * action does), stale (what to say when something changed after the preview), affected (figures for the audit record).
  */
 export class ActionNotAllowedError extends Error {}
 
-const ALL = [...orderActions, ...reviewActions, ...alertActions, ...stockActions];
+const ALL = [...orderActions, ...reviewActions, ...alertActions, ...stockActions, ...statusActions];
 // No prototype, so names such as "constructor" are not found either
 const ACTIONS = Object.freeze(ALL.reduce((map, a) => Object.assign(map, { [a.name]: Object.freeze({ ...a, args: Object.freeze({ ...a.args }) }) }), Object.create(null)));
 
@@ -60,6 +62,8 @@ export const proposeAction = async (name, rawArgs, ctx) => {
   if (action.settle) args = action.settle(args, ctx); // a misreading the admin's own words clear up
   // A value the admin did not write is never assumed: it is dropped here and asked for below
   for (const [key, wasWritten] of Object.entries(action.said?.(args, ctx) || {})) if (!wasWritten) delete args[key];
+  const unclear = action.meant?.(args, ctx);
+  if (unclear) return { text: unclear, blocks: [], draft: null };
   const found = await action.find(args, ctx);
   if (!found.id) {
     const rest = { ...args };

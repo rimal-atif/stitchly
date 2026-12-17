@@ -156,7 +156,7 @@ try {
 
   // ============================================================ 1. the list of actions
   console.log('\n--- 1. Only the approved actions exist');
-  eq('the approved actions', [...ACTION_NAMES], ['update_order_status', 'update_shipping', 'retry_order_verification', 'approve_review', 'hide_review', 'close_alert', 'change_stock']);
+  eq('the approved actions', [...ACTION_NAMES], ['update_order_status', 'update_shipping', 'retry_order_verification', 'approve_review', 'hide_review', 'close_alert', 'change_stock', 'activate_product', 'deactivate_product', 'activate_category', 'deactivate_category']);
   check('no action is a lookup and no lookup is an action', !ACTION_NAMES.some((a) => TOOL_NAMES.includes(a)));
   for (const name of ['cancel_order', 'delete_review', 'set_price', 'constructor', '__proto__', 'toString', '', null, { $ne: 1 }]) {
     let err = null;
@@ -395,7 +395,7 @@ try {
   await noCard(`close alert of order ${cancelled.orderNumber}`, /Retry restock/);
   await noCard('confirm order STL-999999-NOPE', /could not find an order/);
   await noCard(`set tracking of ${prep.orderNumber} to 03001234567`, /looks like a phone number/);
-  for (const m of [`cancel order ${p9.orderNumber}`, `${p9.orderNumber} cancel kar do`, 'change price of Ivory Lawn Kurta to 900', 'Ivory Lawn Kurta ki price 900 kar do', 'deactivate product Ivory Lawn Kurta', 'delete review #a1b2c3', 'refund order ' + p9.orderNumber, 'turn on automatic confirmation', 'send an email to all customers', 'delete customer Ayesha Khan']) {
+  for (const m of [`cancel order ${p9.orderNumber}`, `${p9.orderNumber} cancel kar do`, 'change price of Ivory Lawn Kurta to 900', 'Ivory Lawn Kurta ki price 900 kar do', 'delete product Ivory Lawn Kurta', 'delete review #a1b2c3', 'refund order ' + p9.orderNumber, 'turn on automatic confirmation', 'send an email to all customers', 'delete customer Ayesha Khan']) {
     const r = await say(admin, m);
     check(`"${m}" is declined`, !cardOf(r) && /not available in the assistant yet|abhi assistant mein available nahi|one change at a time|not sure what/.test(textOf(r)), textOf(r));
   }
@@ -567,7 +567,7 @@ try {
     ['Is order STL-261215-AB12C confirmed?', 'order_verification'], ['show me confirmed orders', 'list_orders'], ['how many orders are shipped?', 'orders_overview'],
     ['why was order STL-261215-AB12C not confirmed?', 'order_verification'], ['STL-261215-AB12C ka tracking number kya hai', 'order_details'], ['Show unresolved order alerts', 'open_alerts'], ['kitne orders confirm hue', 'orders_overview'],
     ['which orders are waiting for verification', 'verification_queue'], ['show hidden reviews', 'reviews_overview'],
-    ['cancel order STL-261215-AB12C', 'change_request'], ['product ko inactive kar do', 'change_request'], ['show inactive products', 'search_products'],
+    ['cancel order STL-261215-AB12C', 'change_request'], ['product ko inactive kar do', ['deactivate_product', {}]], ['show inactive products', 'search_products'],
   ]) eq(`"${m}"`, words(m), want);
 
   // ============================================================ 12. everything else as before

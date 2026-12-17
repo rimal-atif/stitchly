@@ -350,8 +350,8 @@ export const useAssistantButtonMutation = () =>
       queryClient.setQueryData(['admin', 'assistant', 'session', session.id], (old) => old && { session, messages: [...old.messages.map((m) => ({ ...m, blocks: m.blocks.map(state) })), ...messages] });
       if (messages.length) queryClient.setQueryData(['admin', 'assistant', 'sessions'], (old) => [session, ...(old || []).filter((s) => s.id !== session.id)]);
       if (operation !== 'confirm') return;
-      invalidateAdmin(['orders', 'order', 'order-stats', 'customers', 'customer', 'customer-stats', 'dashboard-stats', 'reviews', 'products', 'product', 'inventory', 'automation']);
-      markStoreStale(); // ratings, stock and order states the shop shows
+      invalidateAdmin(['orders', 'order', 'order-stats', 'customers', 'customer', 'customer-stats', 'dashboard-stats', 'reviews', 'products', 'product', 'categories', 'category', 'inventory', 'automation']);
+      markStoreStale(); // ratings, stock, visibility and order states the shop shows
     },
     onError: (_err, { sessionId }) => queryClient.invalidateQueries({ queryKey: ['admin', 'assistant', 'session', sessionId] }),
   });

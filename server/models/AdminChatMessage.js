@@ -18,7 +18,7 @@ const adminChatMessageSchema = new mongoose.Schema(
     calls: { type: [mongoose.Schema.Types.Mixed], default: undefined },
     blocks: { type: [mongoose.Schema.Types.Mixed], default: undefined },
     refs: {
-      type: [new mongoose.Schema({ type: { type: String, enum: ['order', 'product', 'customer', 'review', 'alert'], required: true }, id: { type: String, required: true } }, { _id: false })],
+      type: [new mongoose.Schema({ type: { type: String, enum: ['order', 'product', 'customer', 'review', 'alert', 'category'], required: true }, id: { type: String, required: true } }, { _id: false })],
       default: undefined,
     },
     draft: { type: mongoose.Schema.Types.Mixed, default: undefined }, // a requested change that still needs a detail: { tool, args, missing }

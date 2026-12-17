@@ -107,13 +107,14 @@ const execute = async (c, admin, lang) => {
   }
   if (!record) return rejected('failed', say('gone', lang));
   const label = action.label(record);
-  if (!isDeepStrictEqual(JSON.parse(JSON.stringify(action.version(record))), JSON.parse(JSON.stringify(c.before)))) return { ...(await rejected('stale', say('stale', lang), label)), changed: true };
+  const stale = action.stale?.(lang) || say('stale', lang);
+  if (!isDeepStrictEqual(JSON.parse(JSON.stringify(action.version(record))), JSON.parse(JSON.stringify(c.before)))) return { ...(await rejected('stale', stale, label)), changed: true };
   const reason = action.blocked(record, c.values, lang);
   if (reason) return rejected('failed', reason, label);
 
   // The audit record comes first: without it nothing is changed, and an interrupted change leaves a visible trace
   const before = action.snapshot(record);
-  const details = { confirmationId: c._id, before };
+  const details = { confirmationId: c._id, before, ...(action.affected ? { affected: action.affected(record) } : {}) };
   let log;
   try {
     log = await startAudit({ ...entry, action: `assistant.${c.action}`, targetLabel: label, summary: `${c.action} confirmed`, details });
@@ -139,7 +140,7 @@ const execute = async (c, admin, lang) => {
   let out;
   if (!failure && after && action.done(after, c.values, record, written)) out = { status: 'succeeded', result: action.success(after, c.values, lang, written) };
   else if (failure instanceof ApiError && failure.statusCode < 500) {
-    out = CHANGED_CODES.includes(failure.details?.code) ? { status: 'stale', result: say('stale', lang), changed: true } : { status: 'failed', result: `${failure.message.replace(/\.?$/, '.')} ${say('nothing', lang)}` };
+    out = CHANGED_CODES.includes(failure.details?.code) ? { status: 'stale', result: stale, changed: true } : { status: 'failed', result: `${failure.message.replace(/\.?$/, '.')} ${say('nothing', lang)}` };
   } else if (failure && unchanged) out = { status: 'failed', result: say('failed', lang) };
   else out = { status: 'unverified', result: after ? say('unsure', lang) : say('lost', lang) };
   if (failure && out.status !== 'stale') console.error(`[admin-assistant] ${c.action} did not complete: ${failure.name} ${failure.statusCode || ''}`);

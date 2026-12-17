@@ -48,9 +48,8 @@ export const toPublicProduct = (p, { withDetails = false } = {}) => ({
   ...(withDetails ? { description: p.description } : {}),
 });
 
-// All categories customers may see (active, with active parents)
-export const getVisibleCategories = async () => {
-  const all = await Category.find().select('name description image parentCategory isActive').lean();
+// Those of ALL given categories that customers may see (active, with active parents)
+export const visibleCategories = (all) => {
   const byId = new Map(all.map((c) => [c._id.toString(), c]));
 
   const isVisible = (cat, depth = 0) => {
@@ -62,6 +61,7 @@ export const getVisibleCategories = async () => {
 
   return all.filter((c) => isVisible(c));
 };
+export const getVisibleCategories = async () => visibleCategories(await Category.find().select('name description image parentCategory isActive').lean());
 
 // The category itself plus every visible subcategory below it
 export const withDescendants = (rootIds, categories) => {

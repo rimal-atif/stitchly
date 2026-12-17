@@ -13,7 +13,7 @@ import { ToolArgumentError } from './args.js';
 const ID = /^[a-f\d]{24}$/i;
 export const ITEM = /^item:(\d{1,2})$/i;
 
-const fromRefs = (type, value, refs = []) => {
+export const fromRefs = (type, value, refs = []) => {
   const item = ITEM.exec(value);
   if (!item) return ID.test(value) ? { id: value.toLowerCase() } : null;
   const ref = refs.filter((r) => r.type === type)[Number(item[1]) - 1];

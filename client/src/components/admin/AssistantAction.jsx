@@ -114,7 +114,7 @@ function AssistantAction({ block, actions }) {
 
       {status !== 'pending' && (
         <div ref={outcome} tabIndex={-1} role="status" className={`assist-action__result ${TONES[status] ? `is-${TONES[status]}` : ''}`}>
-          <strong>{HEADINGS[status] || 'No longer available'}</strong>
+          <strong>{(status === 'cancelled' && block.dismiss?.heading) || HEADINGS[status] || 'No longer available'}</strong>
           <p>{c?.result || (status === 'expired' ? 'This confirmation has expired. Nothing was changed.' : 'This preview can no longer be used.')}</p>
         </div>
       )}
@@ -130,7 +130,7 @@ function AssistantAction({ block, actions }) {
             {running === 'confirm' ? 'Working…' : 'Confirm Action'}
           </button>
           <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => press('cancel')}>
-            {running === 'cancel' ? 'Cancelling…' : 'Cancel'}
+            {block.dismiss?.button || (running === 'cancel' ? 'Cancelling…' : 'Cancel')}
           </button>
         </div>
       )}

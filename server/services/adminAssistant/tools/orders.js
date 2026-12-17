@@ -1,8 +1,10 @@
 import { ORDER_STATUSES } from '../../../models/Order.js';
 import { getOrderById, listOrders, orderStats } from '../../orderAdminService.js';
 import { ordersByStatus } from '../../salesAnalyticsService.js';
-import { getVerificationReport, listVerificationQueue, verificationQueueCounts, VERIFICATION_QUEUES } from '../../orderVerificationService.js';
+import { getRerunState, getVerificationReport, listVerificationQueue, verificationQueueCounts, VERIFICATION_QUEUES } from '../../orderVerificationService.js';
 import { showDate, showDateTime } from '../../../utils/pakistanTime.js';
+import { adminAssistantSettings } from '../../../config/adminAssistant.js';
+import { cancelBlock } from '../actions/cancel.js';
 import { findOrder } from '../lookup.js';
 import { oneOf, PERIOD_ARGS, periodOf, whole, words } from '../args.js';
 import { figures, formatRs, list, note, orderItem, periodText, periodTitle, pick, plural, sentence } from '../format.js';
@@ -93,20 +95,30 @@ const explainVerification = (o, v, lang) => {
   ].filter(Boolean).join(' ');
 };
 
+/** "Can this order be cancelled?" Only an answer; the same rules decide again when it is really requested. */
+const cancelAnswer = (o, checking, lang) => {
+  const no = cancelBlock({ order: o, checking }, lang).replace(/ (?:Nothing was changed|Kuch change nahi hua)\.$/, '');
+  if (no) return pick(lang, `No. ${no}`, `Nahi. ${no}`);
+  return adminAssistantSettings().cancelActions
+    ? pick(lang, `Yes, ${o.orderNumber} can still be cancelled. To prepare it, write "cancel order ${o.orderNumber} because …" with the reason.`, `Ji, ${o.orderNumber} abhi cancel ho sakta hai. Is ke liye "order ${o.orderNumber} cancel kar do kyunke …" wajah ke sath likhein.`)
+    : pick(lang, `Yes, ${o.orderNumber} can still be cancelled, on its order page.`, `Ji, ${o.orderNumber} abhi apne order page se cancel ho sakta hai.`);
+};
+
 const orderDetails = {
   name: 'order_details',
   about: 'One order: status, items, total, payment, courier and status history.',
-  args: { order: ORDER_ARG },
+  args: { order: ORDER_ARG, ask: oneOf(['cancel'], 'cancel, only when the question is whether this order can be cancelled') },
   required: ['order'],
-  run: async ({ order }, { lang, refs }) => {
+  run: async ({ order, ask }, { lang, refs }) => {
     const found = await findOrder(order, refs);
     if (!found.id) return found.choices.length ? chooseOrder(lang, found.choices) : notFound(lang, order);
     const o = await getOrderById(found.id);
+    const possible = ask === 'cancel' ? `${cancelAnswer(o, (await getRerunState(found.id))?.running, lang)} ` : '';
     const units = o.items.reduce((s, i) => s + i.quantity, 0);
     // The phone number, street and customer note are left out on purpose: the order page has them
     const name = o.customer?.name || o.deliveryAddress?.fullName || 'Deleted customer';
     return {
-      text: pick(lang,
+      text: possible + pick(lang,
         `Order ${o.orderNumber} is ${o.orderStatus}: ${plural(units, 'item')} for ${formatRs(o.totalAmount)}, placed on ${showDateTime(o.createdAt)} by ${name}.`,
         `Order ${o.orderNumber} ${o.orderStatus} hai: ${units} item, total ${formatRs(o.totalAmount)}, ${showDateTime(o.createdAt)} ko ${name} ne diya.`),
       blocks: [

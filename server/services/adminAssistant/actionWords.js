@@ -1,4 +1,5 @@
 import { adminAssistantSettings } from '../../config/adminAssistant.js';
+import { answersReason, cancelRequestInWords, keepsOrder } from './cancelWords.js';
 import { answersPrice, priceChangeIn } from './priceWords.js';
 import { statusChangeIn } from './statusWords.js';
 import { stockAnswerIn, stockChangeIn } from './stockWords.js';
@@ -63,9 +64,12 @@ export const actionInWords = (message, { itemIn }) => {
   const text = String(message);
   const t = text.toLowerCase().replace(/[?!.,;:]+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
   const has = (re) => re.test(t);
-  if (has(QUESTION)) return null;
   const n = itemNumberIn(text);
   const pointed = n ? `item:${n}` : itemIn(t);
+  // (its own rule for questions: a reason such as "because what was sent is wrong" is not one)
+  const cancel = adminAssistantSettings().cancelActions && !/^(?:how|why|when|which|what|who|where|is|are|was|were|did|does|do|has|have|show|list|kya)\b(?!\s+order\s+(?:ko|ka|ki|ke)\b)/.test(t) && cancelRequestInWords(text, pointed);
+  if (cancel) return cancel;
+  if (has(QUESTION)) return null;
   const stock = stockChangeIn(text, pointed);
   if (stock) return stock;
   const price = adminAssistantSettings().priceActions && priceChangeIn(text, pointed);
@@ -100,6 +104,7 @@ export const actionInWords = (message, { itemIn }) => {
 export const completedInWords = (message, draft) => {
   if (!draft) return null;
   const done = (args) => ({ tool: draft.tool, args: { ...draft.args, ...args } });
+  if (draft.tool === 'cancel_order' && draft.missing === 'values') return adminAssistantSettings().cancelActions && (answersReason(message, draft) || keepsOrder(message, draft)) ? done({}) : null;
   if (draft.missing !== 'values') {
     const n = itemNumberIn(message);
     const number = orderNumbers(message);

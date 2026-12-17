@@ -26,6 +26,8 @@ export const adminAssistantSettings = () => ({
   confirmationMs: 5 * 60 * 1000, // how long a prepared change can be confirmed
   // Price changes (Phase 3D) exist only while this is on; everything else works the same either way
   priceActions: on(process.env.ADMIN_ASSISTANT_PRICE_ACTIONS_ENABLED),
+  // Cancelling one order (Phase 3E): the same kind of switch
+  cancelActions: on(process.env.ADMIN_ASSISTANT_CANCEL_ACTIONS_ENABLED),
   largePriceChangePercent: int(process.env.ADMIN_ASSISTANT_LARGE_PRICE_CHANGE_PERCENT, 30, 1, 1000), // the preview warns from this difference on
   retentionDays: int(process.env.ADMIN_ASSISTANT_RETENTION_DAYS, 90, 1, 365), // a conversation is removed this long after its last message
 });

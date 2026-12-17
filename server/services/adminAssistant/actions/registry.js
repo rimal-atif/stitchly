@@ -2,6 +2,7 @@ import orderActions from './orders.js';
 import reviewActions from './reviews.js';
 import alertActions from './alerts.js';
 import priceActions from './prices.js';
+import cancelActions from './cancel.js';
 import stockActions from './stock.js';
 import statusActions from './status.js';
 import ApiError from '../../../utils/ApiError.js';
@@ -19,13 +20,14 @@ import { pick } from '../format.js';
  * service, which compares that field inside its write (services/fieldVersions.js), so a sale does not refuse a price change. done() and
  * success() get what run() returned as their last argument. Optional: meant (a question when the admin did not write what this
  * action does), stale (what to say when something changed after the preview), affected (figures for the audit record),
- * request (what was asked for, for the audit record), enabled (false: the action does not exist right now).
+ * request (what was asked for, for the audit record), enabled (false: the action does not exist right now), unfinished (says
+ * what is still open when done() is false), records (true: a preview is written to the activity log as well).
  */
 export class ActionNotAllowedError extends Error {}
 /** Switched off in the configuration; also refuses a preview made before that */
 export class ActionDisabledError extends ActionNotAllowedError {}
 
-const ALL = [...orderActions, ...reviewActions, ...alertActions, ...stockActions, ...statusActions, ...priceActions];
+const ALL = [...orderActions, ...reviewActions, ...alertActions, ...stockActions, ...statusActions, ...priceActions, ...cancelActions];
 // No prototype, so names such as "constructor" are not found either
 const ACTIONS = Object.freeze(ALL.reduce((map, a) => Object.assign(map, { [a.name]: Object.freeze({ ...a, args: Object.freeze({ ...a.args }) }) }), Object.create(null)));
 

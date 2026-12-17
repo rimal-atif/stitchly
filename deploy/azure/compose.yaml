@@ -81,6 +81,7 @@ services:
       CHATWOOT_CHAT_INBOX_IDENTIFIER: ${CHATWOOT_CHAT_INBOX_IDENTIFIER:-} # secret: opens that inbox's client API
       WHATSAPP_AI_ENABLED: ${WHATSAPP_AI_ENABLED:-false} # the AI assistant on WhatsApp (scripts/setup-whatsapp-ai.sh)
       ADMIN_ASSISTANT_PRICE_ACTIONS_ENABLED: ${ADMIN_ASSISTANT_PRICE_ACTIONS_ENABLED:-false} # price changes in Admin -> Assistant (scripts/set-assistant-prices.sh)
+      ADMIN_ASSISTANT_CANCEL_ACTIONS_ENABLED: ${ADMIN_ASSISTANT_CANCEL_ACTIONS_ENABLED:-false} # cancelling an order there (scripts/set-assistant-cancellations.sh)
       CHATWOOT_WHATSAPP_INBOX_ID: ${CHATWOOT_WHATSAPP_INBOX_ID:-}
       CHATWOOT_WHATSAPP_INBOX_IDENTIFIER: ${CHATWOOT_WHATSAPP_INBOX_IDENTIFIER:-} # secret: opens that inbox's client API
       CHATWOOT_TEAM_ID: ${CHATWOOT_TEAM_ID:-1}

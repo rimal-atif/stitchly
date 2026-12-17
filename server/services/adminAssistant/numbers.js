@@ -11,8 +11,11 @@ const UNIT = Object.keys(UNITS).join('|');
 const ATTACHED = new RegExp(`^(\\d+(?:\\.\\d+)?)(${UNIT})$`);
 const GROUPED = /^[1-9]\d{0,2}(?:,\d{3})+$|^[1-9]\d?(?:,\d{2})+,\d{3}$/;
 // Words that change the meaning of the number next to them
-const CHANGES_NEXT = /^(?:sarhe|saarhe|sadhe|saadhe|sawa|savaa?|paune|pone|about|around|approx\w*|almost|nearly|taqreeban|taqriban|lagbhag|taqreban|minus|by|-|\+|<|>)$/;
-const CHANGES_BEFORE = /^(?:so|sou|sau|hundred|million|crores?|karor|percent|fee?sad|%|more|less|extra|off|zyada|ziada|kam)$/;
+const CHANGES_NEXT = /^(?:sarhe|saarhe|sadhe|saadhe|sawa|savaa?|paune|pone|about|around|approx\w*|almost|nearly|taqreeban|taqriban|lagbhag|taqreban|minus|-|\+|<|>)$/;
+const CHANGES_BEFORE = /^(?:so|sou|sau|hundred|million|crores?|karor|percent|fee?sad|%|off)$/;
+// These make it a difference ("by 10", "10 more"), which is only meant when something is increased or decreased
+const DIFFERENCE_NEXT = /^by$/;
+const DIFFERENCE_BEFORE = /^(?:more|less|fewer|extra|zyada|ziada|kam)$/;
 const HAS_DIGIT = /\p{Nd}/u;
 
 // One written number without its surroundings: "Rs.5,000/-" → "5,000"
@@ -31,7 +34,7 @@ const times = (digits, unit) => {
 };
 
 /** Every number in a text: [{ value }], value null when it is not clearly one whole number */
-const numbersIn = (text) => {
+const numbersIn = (text, relative) => {
   const t = String(text).toLowerCase().split(/\s+/).filter(Boolean);
   const found = [];
   for (let i = 0; i < t.length; i += 1) {
@@ -57,7 +60,9 @@ const numbersIn = (text) => {
     else if (GROUPED.test(word)) value = Number(word.replace(/,/g, ''));
 
     const after = t[i + 1] || '';
-    if (CHANGES_NEXT.test(t[at - 1] || '') || CHANGES_BEFORE.test(bare(after) || after)) value = null;
+    const before = t[at - 1] || '';
+    if (CHANGES_NEXT.test(before) || CHANGES_BEFORE.test(bare(after) || after)) value = null;
+    if (!relative && (DIFFERENCE_NEXT.test(before) || DIFFERENCE_BEFORE.test(bare(after)))) value = null;
     if (unit && !/[.,;:!?)]$/.test(t[i]) && HAS_DIGIT.test(after)) value = null; // "5 hazar 500"
     found.push({ value: value !== null && value <= MAX ? value : null });
   }
@@ -65,17 +70,19 @@ const numbersIn = (text) => {
 };
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const without = (text, names) => names.reduce((s, name) => {
+/** The text without these names, which may contain numbers or words that mean something else */
+export const without = (text, names) => names.reduce((s, name) => {
   const words = String(name || '').trim().split(/\s+/).filter(Boolean);
   return words.length ? s.replace(new RegExp(`(?<![\\p{L}\\p{N}])${words.map(escape).join('\\s+')}(?![\\p{L}\\p{N}])`, 'giu'), ' | ') : s;
 }, String(text));
 
 /**
  * The one number written in a message. `ignore`: names that may contain a number themselves ("3 Piece Lawn Suit").
+ * `relative`: the number is a difference, so "by 10" and "10 more" are clear.
  * @returns { value } or { problem: 'none' | 'unclear' | 'several' }
  */
-export const numberIn = (message, { ignore = [] } = {}) => {
-  const found = numbersIn(without(message ?? '', ignore));
+export const numberIn = (message, { ignore = [], relative = false } = {}) => {
+  const found = numbersIn(without(message ?? '', ignore), relative);
   if (!found.length) return { problem: 'none' };
   if (found.some((n) => n.value === null)) return { problem: 'unclear' };
   return new Set(found.map((n) => n.value)).size === 1 ? { value: found[0].value } : { problem: 'several' };

@@ -1,5 +1,5 @@
 // Phase U (Admin AI Assistant, Phase 3A) — safety groundwork: exact numbers, products that share a name, field-level checks,
-// the price-only service and old product forms. None of it can be reached from the assistant yet; that is checked too.
+// the price-only service and old product forms. Prices and visibility cannot be changed by the assistant; that is checked too.
 //
 // Isolation: a SEPARATE test database ("<your db>_safety_test") on the same MongoDB server, dropped again at the end, and a
 // second copy of the API on port 5083 without Gemini, n8n or Chatwoot. The real database is fingerprinted before and after.
@@ -322,11 +322,11 @@ try {
   check('delete → gone', (await call('DELETE', `/admin/products/${id}`, { token: T })).status === 200 && (await call('GET', `/admin/products/${id}`, { token: T })).status === 404);
   check('customers are refused', (await call('PUT', `/admin/products/${q._id}`, { token: C, form: formOf(editorForm(doc)) })).status === 403);
   check('there is no price-only address yet', (await call('PATCH', `/admin/products/${q._id}/price`, { token: T, json: { price: 1 } })).status === 404);
-  check('the assistant still has only its six actions', same([...ACTION_NAMES], ['update_order_status', 'update_shipping', 'retry_order_verification', 'approve_review', 'hide_review', 'close_alert']));
+  check('the assistant has no action for prices, visibility or cancelling', same([...ACTION_NAMES], ['update_order_status', 'update_shipping', 'retry_order_verification', 'approve_review', 'hide_review', 'close_alert', 'change_stock']));
   const dir = `${SERVER}services/adminAssistant/`;
   const code = readdirSync(dir, { recursive: true }).map(String).filter((x) => x.endsWith('.js')).map((x) => [x, readFileSync(dir + x, 'utf8')]);
-  check('no assistant file uses a price, stock or status change', !code.some(([, s]) => /setProductPrice|setProductStock|updateProductStock|setProductStatus|setCategoryStatus|updateProduct\b/.test(s)));
-  check('the new helpers are not connected to any action', !code.some(([x, s]) => !/productTarget|numbers/.test(x) && /from '.*(productTarget|numbers)\.js'/.test(s)));
+  check('no assistant file uses a price or status change', !code.some(([, s]) => /setProductPrice|setProductStatus|setCategoryStatus|updateProduct\b/.test(s)));
+  check('only the stock action sets stock', same(code.filter(([, s]) => /setProductStock/.test(s)).map(([x]) => x.replaceAll('\\', '/')), ['actions/stock.js']));
 } catch (error) {
   check('ran to the end without crashing', false, error.stack);
 } finally {

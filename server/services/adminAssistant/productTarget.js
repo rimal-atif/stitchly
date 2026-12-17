@@ -3,7 +3,7 @@ import { formatRs, pick, productItem } from './format.js';
 import { askWhich, pointedAt } from './actions/target.js';
 
 /*
- * Which product a change is about (groundwork: no action uses it yet). Several products share a name, so a name selects a
+ * Which product a change is about (used by actions/stock.js). Several products share a name, so a name selects a
  * product only when exactly one has it; otherwise the admin chooses from a list showing category, price and stock. From then
  * on only the product's id is used.
  */

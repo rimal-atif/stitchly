@@ -341,7 +341,7 @@ try {
   const outputs = [];
   for (const [tool, args] of EVERY) for (const lang of ['en', 'roman_ur']) outputs.push(await run(tool, args, { lang }));
   // … and the same through the whole assistant, with questions asking for changes
-  for (const message of ['cancel order STL-261201-PRT01', 'is order ko cancel kar do', 'Ivory Lawn Kurta ka stock 50 kar do', 'delete product Beige Tote Bag', 'turn on automatic confirmation', 'Please approve all reviews']) {
+  for (const message of ['cancel order STL-261201-PRT01', 'is order ko cancel kar do', 'Ivory Lawn Kurta ki price 50 kar do', 'delete product Beige Tote Bag', 'turn on automatic confirmation', 'Please approve all reviews']) {
     const a = await answerAdmin({ admin, message, now: NOW });
     check(`"${message}" is declined`, a.calls.length === 0 && /not available in the assistant yet|abhi assistant mein available nahi|one change at a time/.test(a.text), a.text);
   }

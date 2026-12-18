@@ -707,7 +707,7 @@
   .cart-layout,
   .checkout-layout,
   .order-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .cart-summary {
@@ -715,7 +715,7 @@
   }
 
   .order-meta {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .order-meta div:nth-child(2) {
@@ -756,9 +756,27 @@
     gap: 1rem;
   }
 
+  .store-nav__inner {
+    gap: 1rem;
+  }
+
+  /* a comfortable size for a finger */
+  .store-nav__icon {
+    min-width: 24px;
+    min-height: 44px;
+  }
+
+  .store-nav__toggle {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin-right: -0.5rem;
+    padding: 0.5rem;
+  }
+
   .cart-item__controls {
     grid-column: 1 / -1;
-    flex-direction: row;
+    flex-flow: row wrap;
     align-items: center;
   }
 

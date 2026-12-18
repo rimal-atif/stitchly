@@ -66,7 +66,7 @@ body {
   font-weight: 400;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-wrap: break-word; /* long words and numbers break instead of widening the page */
 }
 
 ::selection {

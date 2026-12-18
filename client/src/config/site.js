@@ -26,13 +26,11 @@ export const BRAND_BAND_PRODUCTS = [
   { label: 'Eastern', ids: ['6b15464ca8ba2228d9eb506d', '6b154650a8ba2228d9eb543e', '6b145e2537c697fccbb1069f'] },
 ];
 
-// Contact details and social links shown in the footer.
-// DEMO VALUES — clearly fake placeholders for the university demo. Replace them with the boutique's real
-// WhatsApp number, email and social profile URLs before going live (the footer reads everything from here).
+// Contact details and social links.
+// The footer and the Contact page read everything from here. WhatsApp is the only phone number.
 export const CONTACT = {
-  whatsapp: { display: '+92 300 0000000', number: '923000000000' }, // number: digits only, country code first
-  email: 'hello@stitchly.example',
-  phone: { display: '+92 42 0000 0000', href: 'tel:+924200000000' },
+  whatsapp: { display: '03371232550', number: '923371232550' }, // number: digits only, country code first
+  email: 'stitchly25@gmail.com',
   hours: 'Mon – Sat, 11am – 8pm',
   location: 'Online boutique · Delivering across Pakistan',
 };

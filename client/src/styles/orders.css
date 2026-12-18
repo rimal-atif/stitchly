@@ -628,9 +628,14 @@
     grid-template-columns: 1fr;
   }
 
+  .order-progress li {
+    min-width: 0;
+  }
+
   .order-progress__label {
-    font-size: 0.6rem;
-    letter-spacing: 0.04em;
+    font-size: 0.64rem;
+    letter-spacing: 0;
+    text-transform: none;
   }
 
   .order-progress__dot {

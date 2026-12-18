@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext.jsx';
-import { SITE } from '../config/site.js';
+import { CONTACT, SITE } from '../config/site.js';
 import useSupportInbox, { SUPPORT_INBOX_KEY } from '../hooks/useSupportInbox.js';
 import { getChatIdentity, getErrorMessage, getFieldErrors, sendContactForm } from '../services/api.js';
 import { closeSupportChat, getChatToken, isSupportChatConfigured, openSupportChat, saveChatToken } from '../services/supportChat.js';
@@ -233,6 +233,16 @@ function Contact() {
             <SupportChat />
             <ContactForm />
           </div>
+          <section className="contact-direct" aria-label="WhatsApp and email">
+            <a href={`https://wa.me/${CONTACT.whatsapp.number}`} target="_blank" rel="noopener noreferrer">
+              <span>WhatsApp</span>
+              <strong>{CONTACT.whatsapp.display}</strong>
+            </a>
+            <a href={`mailto:${CONTACT.email}`}>
+              <span>Email</span>
+              <strong>{CONTACT.email}</strong>
+            </a>
+          </section>
           <aside className="contact-ai">
             <h2>Need an instant answer?</h2>
             <p>

@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import Redirect from '../components/Redirect.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getErrorMessage, getFieldErrors } from '../services/api.js';
+import GoogleSignIn from '../components/store/GoogleSignIn.jsx';
 import PasswordField from '../components/store/PasswordField.jsx';
 import { SITE } from '../config/site.js';
 
@@ -95,6 +96,8 @@ function Login() {
             {submitting ? 'Logging in…' : 'Log in'}
           </button>
         </form>
+
+        <GoogleSignIn />
 
         <p className="auth-box__switch">
           New to {SITE.name}?{' '}

@@ -58,6 +58,7 @@ const userSchema = new mongoose.Schema(
       minlength: [8, 'Password must be at least 8 characters'],
       select: false, // never returned by queries unless explicitly requested
     },
+    googleId: { type: String, select: false }, // Google's permanent user id, for accounts that use "Continue with Google"
     phone: { type: String, trim: true, default: '' },
     role: { type: String, enum: USER_ROLES, default: 'customer' },
     address: { type: addressSchema, default: () => ({}) },
@@ -68,6 +69,9 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true } // adds createdAt and updatedAt
 );
+
+// One account per Google user (accounts without Google are not in this index)
+userSchema.index({ googleId: 1 }, { unique: true, partialFilterExpression: { googleId: { $type: 'string' } } });
 
 // Hash the password whenever it is created or changed
 userSchema.pre('save', async function () {
@@ -85,6 +89,7 @@ userSchema.methods.matchPassword = function (enteredPassword) {
 userSchema.set('toJSON', {
   transform: (doc, ret) => {
     delete ret.password;
+    delete ret.googleId;
     delete ret.__v;
     return ret;
   },

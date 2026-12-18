@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import Redirect from '../components/Redirect.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getErrorMessage, getFieldErrors } from '../services/api.js';
+import GoogleSignIn from '../components/store/GoogleSignIn.jsx';
 import PasswordField from '../components/store/PasswordField.jsx';
 import { SITE } from '../config/site.js';
 
@@ -46,7 +47,7 @@ function Register() {
 
   if (status !== 'checking' && !submitting) {
     if (isAdmin) return <Redirect to="/admin/dashboard" />;
-    if (isCustomer) return <Redirect to="/account" />;
+    if (isCustomer) return <Redirect href={from || '/account'} />;
   }
 
   const set = (name) => (e) => {
@@ -136,6 +137,8 @@ function Register() {
             {submitting ? 'Creating account…' : 'Create account'}
           </button>
         </form>
+
+        <GoogleSignIn />
 
         <p className="auth-box__switch">
           Already have an account?{' '}

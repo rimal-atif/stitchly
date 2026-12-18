@@ -67,6 +67,7 @@ services:
       CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-}
       JWT_SECRET: ${JWT_SECRET:?}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-} # "Continue with Google" for customers (scripts/set-google-login.sh); empty = off
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       BREVO_API_KEY: ${BREVO_API_KEY:-}
       N8N_INBOUND_SECRET: ${N8N_INBOUND_SECRET:?}

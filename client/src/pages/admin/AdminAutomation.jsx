@@ -6,6 +6,7 @@ import Notice from '../../components/admin/Notice.jsx';
 import Pagination from '../../components/admin/Pagination.jsx';
 import Toggle from '../../components/admin/Toggle.jsx';
 import { ProductThumb } from '../../components/admin/ProductTable.jsx';
+import BusinessReports from '../../components/admin/BusinessReports.jsx';
 import SystemAlerts from '../../components/admin/SystemAlerts.jsx';
 import useUrlFilters from '../../hooks/useUrlFilters.js';
 import {
@@ -33,6 +34,7 @@ const TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'attention', label: 'Needs attention' },
   { key: 'inventory', label: 'Inventory insights' },
+  { key: 'reports', label: 'Business reports' },
   { key: 'activity', label: 'Activity' },
   { key: 'settings', label: 'Settings' },
 ];
@@ -497,6 +499,9 @@ const ACTION_TEXT = {
   'category.deleted': 'Category deleted',
   'review.status_changed': 'Review moderated',
   'review.deleted': 'Review deleted',
+  'report.generated': 'Business report made',
+  'report.regenerated': 'Business report made again',
+  'report.emailed': 'Business report e-mailed',
 };
 function ActivityList({ entries }) {
   if (!entries?.length) return <p className="muted">No activity yet.</p>;
@@ -639,7 +644,7 @@ function AdminAutomation() {
   const { get, setFilters } = useUrlFilters(DEFAULTS);
   const tab = TABS.some((t) => t.key === get('tab')) ? get('tab') : 'overview';
   const source = get('source') === 'system' ? 'system' : 'orders';
-  const goTo = (key, from = '') => setFilters({ tab: key, source: from });
+  const goTo = (key, from = '') => setFilters({ tab: key, source: from, report: '' });
   return (
     <div className="automation-page">
       <div className="admin-page-head">
@@ -659,6 +664,7 @@ function AdminAutomation() {
       {tab === 'overview' && <Overview goTo={goTo} />}
       {tab === 'attention' && <Attention source={source} onSource={(s) => setFilters({ source: s })} />}
       {tab === 'inventory' && <Inventory />}
+      {tab === 'reports' && <BusinessReports open={get('report')} onOpen={(report) => setFilters({ report })} />}
       {tab === 'activity' && <Activity />}
       {tab === 'settings' && <Settings />}
     </div>

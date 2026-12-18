@@ -88,6 +88,34 @@
 .auto-alert-mini--medium { border-left-color: var(--accent); }
 .auto-alert-mini em { display: block; color: var(--muted); font-style: normal; }
 
+/* Business reports */
+.report-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.report-head__title { margin: 0.15rem 0 0; font-size: 1.4rem; color: var(--chocolate); }
+.report-head__actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.report-text { font-size: 0.95rem; line-height: 1.6; color: var(--ink); }
+.report-text p { margin: 0.2rem 0; }
+.report-list { margin: 0; padding-left: 1.2rem; font-size: 0.9rem; line-height: 1.6; color: var(--ink); }
+.report-section { margin-top: 1.25rem; }
+.report-section__title { margin: 0; padding: 1rem 1.25rem; font-size: 1rem; color: var(--chocolate); }
+.report-section__empty { margin: 0; padding: 0 1.25rem 1.1rem; font-size: 0.9rem; color: var(--muted); }
+.report-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; align-items: start; }
+.data-table .report-table__number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.report-cards { margin-top: 1.25rem; }
+.report-cards .stat-card__value { font-size: 1.6rem; white-space: nowrap; }
+.report-center { display: flex; justify-content: center; padding-bottom: 1.5rem; }
+.report-open { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; text-align: left; color: var(--brand); cursor: pointer; }
+.report-open:hover { text-decoration: underline; }
+.report-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.auto-toolbar select, .auto-alert__facts select { padding: 0.4rem 0.55rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--white); color: var(--ink); font: inherit; }
+
+@media (max-width: 960px) {
+  .report-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  /* here the last column is a figure like the others, so it keeps its label */
+  .data-table.report-table td:last-child { justify-content: space-between; margin-top: 0; padding-top: 0.3rem; border-top: 0; }
+  .data-table.report-table td:last-child::before { display: block; }
+}
 @media (max-width: 720px) {
   .auto-tabs { overflow-x: auto; flex-wrap: nowrap; }
   .auto-tabs button { white-space: nowrap; }

@@ -247,6 +247,11 @@ Admin → Automation → Needs attention → System, together with problems of n
 
 All signals, rules and settings: [MONITORING.md](MONITORING.md). Tests: `tests/api/phaseZ-monitoring.test.mjs`.
 
+## Daily and weekly business reports (Phase 4B)
+
+Not part of the chat: they are on Admin → Automation → Business reports, use the sales definitions above and contain no AI text. See
+[BUSINESS-REPORTS.md](BUSINESS-REPORTS.md).
+
 ## Groundwork for sensitive changes (Phase 3A)
 
 Used by the stock, status and price actions.

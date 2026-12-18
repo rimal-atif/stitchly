@@ -89,6 +89,8 @@ All in `config/monitoring.js`, read from the environment; on the VM add the line
 | `MONITORING_EMAIL_DAILY_LIMIT` | 10 | – |
 | `MONITORING_EMAIL_RESERVE` | 100 | lower only if customers need fewer e-mails |
 
+Business reports (Phase 4B) use the same poll, sender and `ALERT_EMAIL`, with their own switch: [BUSINESS-REPORTS.md](BUSINESS-REPORTS.md).
+
 ## Code
 
 `services/monitoring/`: `signals.js` (texts and rules), `detectors.js`, `alertStore.js`, `notifier.js`, `monitor.js`. Models `SystemAlert`,

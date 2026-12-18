@@ -15,6 +15,7 @@ import {
   updateSystemAlertHandler,
   verifyPendingBacklog,
 } from '../controllers/adminAutomationController.js';
+import { getReport, getReports, postRegenerate, postReport, postSend } from '../controllers/adminReportController.js';
 import validateObjectId from '../middleware/validateObjectId.js';
 
 // Mounted at /api/admin/automation — admin authentication is applied in adminRoutes.js
@@ -34,5 +35,12 @@ router.post('/orders/:id/verify', validateObjectId('id'), rerunVerification);
 router.post('/verify-pending', verifyPendingBacklog);
 router.get('/inventory', getInventoryInsightsHandler);
 router.get('/audit', getAuditLog);
+
+// Daily and weekly business reports (docs/BUSINESS-REPORTS.md)
+router.get('/reports', getReports);
+router.post('/reports', postReport);
+router.get('/reports/:type/:period', getReport);
+router.post('/reports/:type/:period/regenerate', postRegenerate);
+router.post('/reports/:type/:period/send', postSend);
 
 export default router;

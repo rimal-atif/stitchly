@@ -239,6 +239,11 @@ export const explainOrderExceptionRequest = async (id) => (await api.post(`/admi
 // Failures and automation health (server/docs/MONITORING.md)
 export const getSystemAlerts = async (params = {}) => (await api.get('/admin/automation/system-alerts', { params })).data; // { alerts, pagination, monitoring }
 export const updateSystemAlertRequest = async (id, body) => (await api.patch(`/admin/automation/system-alerts/${id}`, body)).data;
+// Daily and weekly business reports (server/docs/BUSINESS-REPORTS.md)
+export const getBusinessReports = async (params = {}) => (await api.get('/admin/automation/reports', { params })).data; // { reports, pagination, schedule }
+export const getBusinessReport = async (type, period, version) => (await api.get(`/admin/automation/reports/${type}/${period}`, { params: { version } })).data.report;
+export const createBusinessReportRequest = async (body) => (await api.post('/admin/automation/reports', body, { timeout: 60000 })).data;
+export const changeBusinessReportRequest = async (action, type, period, body) => (await api.post(`/admin/automation/reports/${type}/${period}/${action}`, body, { timeout: 60000 })).data; // action: regenerate | send
 export const getOrderVerification = async (id) => (await api.get(`/admin/automation/orders/${id}/verification`)).data;
 export const rerunOrderVerificationRequest = async (id) => (await api.post(`/admin/automation/orders/${id}/verify`)).data;
 export const verifyPendingOrdersRequest = async () => (await api.post('/admin/automation/verify-pending', null, { timeout: 60000 })).data;

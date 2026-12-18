@@ -22,6 +22,8 @@ import {
   rerunOrderVerificationRequest,
   updateAutomationSettingsRequest,
   updateSystemAlertRequest,
+  changeBusinessReportRequest,
+  createBusinessReportRequest,
   verifyPendingOrdersRequest,
 } from '../services/api.js';
 import { invalidateAdmin, markStoreStale, queryClient } from '../config/queryClient.js';
@@ -309,6 +311,14 @@ export function useCloseExceptionMutation() {
 export function useSystemAlertMutation() {
   return useSingleMutation({
     mutationFn: ({ id, action, note }) => updateSystemAlertRequest(id, { action, note }),
+    onSettled: () => invalidateAdmin(['automation']),
+  });
+}
+
+/** Business reports. Variables: { action: 'create'|'regenerate'|'send', type, period, body } */
+export function useReportMutation() {
+  return useSingleMutation({
+    mutationFn: ({ action, type, period, body }) => (action === 'create' ? createBusinessReportRequest(body) : changeBusinessReportRequest(action, type, period, body)),
     onSettled: () => invalidateAdmin(['automation']),
   });
 }

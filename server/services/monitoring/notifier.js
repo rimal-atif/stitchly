@@ -30,7 +30,7 @@ export const reasonToTell = (a, now) => {
   return a.rank >= HIGH && !a.acknowledgedAt && sinceMail >= monitoringSettings().reminderMs ? 'still there' : '';
 };
 
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const when = (d) => `${new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} (Pakistan time)`;
 
 export const buildMail = (items, { to, from }) => {
@@ -58,7 +58,7 @@ export const buildMail = (items, { to, from }) => {
   };
 };
 
-const brevo = (mail, path, body) =>
+export const brevo = (mail, path, body) =>
   fetch(`${mail.base}${path}`, {
     method: body ? 'POST' : 'GET',
     headers: { 'api-key': mail.key, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
@@ -67,7 +67,7 @@ const brevo = (mail, path, body) =>
   });
 
 /** E-mails left today on the plan, or null when Brevo does not say */
-const creditsLeft = async (mail) => {
+export const creditsLeft = async (mail) => {
   try {
     const res = await brevo(mail, '/account');
     const plan = res.ok && (await res.json()).plan?.find((p) => p.creditsType === 'sendLimit');

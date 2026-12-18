@@ -26,7 +26,7 @@ const inRange = ({ from, to }) => ({ ...(from ? { $gte: from } : {}), ...(to ? {
 const dateFilter = (field, range) => (range.from || range.to ? { [field]: inRange(range) } : {});
 
 // When an order was delivered (see above); null when unknown
-const DELIVERED_AT = {
+export const DELIVERED_AT = {
   $ifNull: [
     '$deliveredAt',
     {

@@ -10,6 +10,7 @@ import {
   validateDeliveryReport,
 } from '../services/automationEventStore.js';
 import { afterPoll, receiveReport, reportLimiter } from '../services/monitoring/monitor.js';
+import { afterPollReports } from '../services/reports/schedule.js';
 
 /*
  * Automation API — called ONLY by n8n and the VM's health check, signed with N8N_INBOUND_SECRET (see middleware/automationAuth.js).
@@ -33,6 +34,7 @@ export const getPendingEvents = async (req, res) => {
   const result = await claimPendingEvents({ limit });
   res.json({ success: true, count: result.events.length, ...result });
   afterPoll(); // n8n is alive; looks for problems now and then (only while MONITORING_ENABLED is on)
+  afterPollReports(); // makes and e-mails the business reports that are due (only while BUSINESS_REPORTS_ENABLED is on)
 };
 
 // POST /api/automation/monitoring/report — the VM's health check (deploy/azure/scripts/health.sh), docs/MONITORING.md

@@ -181,7 +181,7 @@ try {
 
   await start({ TEST_GOOGLE_DOWN: '1' });
   r = await signIn({});
-  eq('Google not reachable: 503, not a refused login', [r.status, Boolean(r.data.token)], [503, false]);
+  eq('Google not reachable: 503, not a refused login', [r.status, r.data.message, Boolean(r.data.token)], [503, 'Google could not be reached. Please try again in a moment.', false]);
   check('the log has no token, address or certificate', !/eyJ|@gl\.test|BEGIN/.test(log));
 } catch (error) {
   check('ran to the end without crashing', false, error.stack);

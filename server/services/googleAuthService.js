@@ -46,15 +46,18 @@ const useNonce = (nonce, now = Date.now()) => {
 
 const failed = () => new ApiError(401, 'Google sign-in could not be verified. Please try again.');
 
+// `expose`: the message is written for the customer (middleware/errorMiddleware.js)
+const unavailable = (message) => Object.assign(new ApiError(503, message), { expose: true });
+
 const verify = async (credential) => {
   const audience = googleClientId();
-  if (!audience) throw new ApiError(503, 'Google sign-in is not available right now. Please use your email and password.');
+  if (!audience) throw unavailable( 'Google sign-in is not available right now. Please use your email and password.');
   if (typeof credential !== 'string' || !credential || credential.length > 5000) throw new ApiError(400, 'Google sign-in was not completed. Please try again.');
   let token;
   try {
     token = (await client.verifyIdToken({ idToken: credential, audience })).getPayload();
   } catch (error) {
-    if (/Failed to retrieve verification certificates/i.test(error.message)) throw new ApiError(503, 'Google could not be reached. Please try again in a moment.');
+    if (/Failed to retrieve verification certificates/i.test(error.message)) throw unavailable( 'Google could not be reached. Please try again in a moment.');
     throw failed();
   }
   if (!token?.sub || !nonceIsValid(token.nonce)) throw failed();

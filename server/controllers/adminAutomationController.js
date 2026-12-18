@@ -8,6 +8,8 @@ import { getVerificationReport, rerunOrderVerification, verificationQueueCounts,
 import { closeAlert, explainAlert, listAlerts, refreshAllAlerts } from '../services/orderRiskService.js';
 import { getInventoryInsights, VIEWS } from '../services/inventoryInsightsService.js';
 import { toAuditView } from '../services/auditService.js';
+import { countOpenSystemAlerts, getSystemAlert, listSystemAlerts, updateSystemAlert } from '../services/monitoring/alertStore.js';
+import { monitoringStatus } from '../services/monitoring/monitor.js';
 
 /*
  * Admin smart automation (Milestone 5) — mounted at /api/admin/automation (admin token required, adminRoutes.js).
@@ -39,12 +41,13 @@ export const getOverview = async (req, res) => {
   await refreshAllAlerts();
   const settings = await getAutomationSettings();
   const inRange = { createdAt: { $gte: from, $lte: to } };
-  const [autoConfirmed, queue, openByPriority, inventory, recent] = await Promise.all([
+  const [autoConfirmed, queue, openByPriority, inventory, recent, systemAlerts] = await Promise.all([
     Order.countDocuments({ ...inRange, 'verification.autoConfirmed': true }),
     verificationQueueCounts(),
     OrderAlert.aggregate([{ $match: { status: 'open' } }, { $group: { _id: '$priority', n: { $sum: 1 } } }]),
     getInventoryInsights({ view: 'restock' }),
     AuditLog.find({}).sort({ createdAt: -1 }).limit(10).lean(),
+    countOpenSystemAlerts(),
   ]);
   const open = Object.fromEntries(ALERT_PRIORITIES.map((p) => [p, 0]));
   openByPriority.forEach((r) => { open[r._id] = r.n; });
@@ -64,6 +67,7 @@ export const getOverview = async (req, res) => {
       awaitingVerification: queue.not_checked,
     },
     alerts: { open, openTotal: open.high + open.medium + open.low },
+    systemAlerts,
     inventory: {
       lowStock: inventory.summary.lowStock,
       outOfStock: inventory.summary.outOfStock,
@@ -101,12 +105,16 @@ export const getExceptions = async (req, res) => {
   res.json({ success: true, generatedAt: new Date().toISOString(), scan, ...data });
 };
 
+const noteOf = (body) => {
+  const note = typeof body?.note === 'string' ? body.note.trim() : '';
+  if (note.length > 300) throw new ApiError(400, 'The note can be at most 300 characters');
+  return note;
+};
+
 // PATCH /api/admin/automation/exceptions/:id  body: { action: resolve|dismiss, note? }
 export const updateException = async (req, res) => {
   const action = String(req.body?.action || '');
-  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
-  if (note.length > 300) throw new ApiError(400, 'The note can be at most 300 characters');
-  const alert = await closeAlert(req.params.id, req.user, { action, note });
+  const alert = await closeAlert(req.params.id, req.user, { action, note: noteOf(req.body) });
   res.json({ success: true, message: action === 'resolve' ? 'Alert marked as resolved' : 'Alert dismissed', alert });
 };
 
@@ -114,6 +122,22 @@ export const updateException = async (req, res) => {
 export const explainException = async (req, res) => {
   const out = await explainAlert(req.params.id);
   res.json({ success: true, ...out });
+};
+
+// GET /api/admin/automation/system-alerts?status=&severity=&category=&page=&limit= — failures and automation health (docs/MONITORING.md)
+export const getSystemAlerts = async (req, res) => {
+  const [data, monitoring] = await Promise.all([listSystemAlerts(req.query), monitoringStatus()]);
+  res.json({ success: true, generatedAt: new Date().toISOString(), monitoring, ...data });
+};
+
+// GET /api/admin/automation/system-alerts/:id
+export const getSystemAlertHandler = async (req, res) => res.json({ success: true, alert: await getSystemAlert(req.params.id) });
+
+// PATCH /api/admin/automation/system-alerts/:id  body: { action: acknowledge|resolve|dismiss, note? }
+export const updateSystemAlertHandler = async (req, res) => {
+  const action = req.body?.action;
+  const alert = await updateSystemAlert(req.params.id, req.user, { action, note: noteOf(req.body) });
+  res.json({ success: true, message: { acknowledge: 'Alert acknowledged', resolve: 'Alert marked as resolved', dismiss: 'Alert dismissed' }[action], alert });
 };
 
 // GET /api/admin/automation/orders/:id/verification

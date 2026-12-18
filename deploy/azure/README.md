@@ -340,6 +340,9 @@ On the VM (`cd /opt/stitchly`):
 - Restart one service: `docker compose restart api` · Run a backup now: `sudo scripts/backup.sh`
 - Price changes in Admin → Assistant: `sudo scripts/set-assistant-prices.sh on` or `off` (recreates only the api container).
 - Cancelling an order in Admin → Assistant: `sudo scripts/set-assistant-cancellations.sh on` or `off` (the same way).
+- Failure alerts in Admin → Automation: `sudo scripts/set-monitoring.sh on` or `off` (the same way). While on, `health.sh` reports to the API,
+  which e-mails the admin; it e-mails itself only when the API cannot take the report (`server/docs/MONITORING.md`).
+- Prove once a month that the newest backup can be restored: `sudo scripts/restore-test.sh` (temporary containers, live data untouched).
 - Test the alert email: `sudo HEALTH_TEST=1 scripts/health.sh` (sends a labelled test alert), then
   `sudo rm -f /var/lib/stitchly-health/alerted` so real alerts are not held back for 6 hours.
   `HEALTH_DRY=1` checks and logs without emailing.

@@ -236,6 +236,9 @@ export const updateAutomationSettingsRequest = async (body) => (await api.patch(
 export const getOrderExceptions = async (params = {}) => (await api.get('/admin/automation/exceptions', { params })).data;
 export const closeOrderExceptionRequest = async (id, body) => (await api.patch(`/admin/automation/exceptions/${id}`, body)).data;
 export const explainOrderExceptionRequest = async (id) => (await api.post(`/admin/automation/exceptions/${id}/explain`, null, { timeout: 30000 })).data;
+// Failures and automation health (server/docs/MONITORING.md)
+export const getSystemAlerts = async (params = {}) => (await api.get('/admin/automation/system-alerts', { params })).data; // { alerts, pagination, monitoring }
+export const updateSystemAlertRequest = async (id, body) => (await api.patch(`/admin/automation/system-alerts/${id}`, body)).data;
 export const getOrderVerification = async (id) => (await api.get(`/admin/automation/orders/${id}/verification`)).data;
 export const rerunOrderVerificationRequest = async (id) => (await api.post(`/admin/automation/orders/${id}/verify`)).data;
 export const verifyPendingOrdersRequest = async () => (await api.post('/admin/automation/verify-pending', null, { timeout: 60000 })).data;

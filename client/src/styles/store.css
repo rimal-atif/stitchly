@@ -1736,6 +1736,29 @@ a.pill:hover {
   text-underline-offset: 3px;
 }
 
+/* "Continue with Google" below the login and registration forms */
+.google-sign-in__or {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 1.25rem 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.google-sign-in__or::before,
+.google-sign-in__or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+.google-sign-in__button:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
 /* ---------- Account ---------- */
 .account__head {
   display: flex;
@@ -2067,8 +2090,15 @@ a.pill:hover {
 
 @media (max-width: 600px) {
   .announcement {
+    flex-wrap: wrap;
+    gap: 0 0.6rem;
     font-size: 0.6rem;
-    gap: 0.6rem;
+    letter-spacing: 0.08em;
+    white-space: normal;
+  }
+
+  .announcement__sep {
+    display: none;
   }
 
   .announcement__extra {

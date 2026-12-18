@@ -344,6 +344,8 @@ On the VM (`cd /opt/stitchly`):
   which e-mails the admin; it e-mails itself only when the API cannot take the report (`server/docs/MONITORING.md`).
 - Daily and weekly business reports in Admin → Automation: `sudo scripts/set-business-reports.sh on` or `off` (the same way;
   `server/docs/BUSINESS-REPORTS.md`).
+- "Continue with Google" for customers: `sudo scripts/set-google-login.sh <client ID>` or `off`; what to create in the Google Cloud
+  Console is in `server/docs/GOOGLE-LOGIN.md`.
 - Prove once a month that the newest backup can be restored: `sudo scripts/restore-test.sh` (temporary containers, live data untouched).
 - Test the alert email: `sudo HEALTH_TEST=1 scripts/health.sh` (sends a labelled test alert), then
   `sudo rm -f /var/lib/stitchly-health/alerted` so real alerts are not held back for 6 hours.

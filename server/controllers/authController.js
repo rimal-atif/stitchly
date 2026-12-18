@@ -4,6 +4,9 @@ import ApiError from '../utils/ApiError.js';
 import generateToken from '../utils/generateToken.js';
 import { customerRegisteredEvent, emitEvent } from '../services/automationEvents.js';
 import { loginLimiter } from '../services/loginLimiter.js';
+import { googleClientId } from '../config/googleAuth.js';
+import { createNonce, linkGoogle, signInWithGoogle } from '../services/googleAuthService.js';
+import { createRateLimiter, minutesText } from '../utils/rateLimit.js';
 import { validateLoginInput, validateProfileInput, validateRegisterInput } from '../utils/validators.js';
 
 // POST /api/auth/register — customers only
@@ -81,6 +84,36 @@ export const login = async (req, res) => {
     token: generateToken(user),
     user: user.toJSON(),
   });
+};
+
+// Google sign-in for customers (services/googleAuthService.js)
+const googleLimiter = createRateLimiter(() => ({ limit: 30, windowMs: 10 * 60e3 }), (minutes) => `Too many sign-in attempts. Please try again in ${minutesText(minutes)}.`);
+
+// GET /api/auth/google — whether the button is shown, and what it needs
+export const googleSettings = (req, res) => {
+  const clientId = googleClientId();
+  res.set('Cache-Control', 'no-store');
+  res.status(200).json(clientId ? { success: true, enabled: true, clientId, nonce: createNonce() } : { success: true, enabled: false });
+};
+
+// POST /api/auth/google { credential } — signs in, or creates the customer account. 409 with errors.link: the password is needed once
+export const googleLogin = async (req, res) => {
+  googleLimiter.hit(req.ip);
+  const { user, created } = await signInWithGoogle(req.body?.credential);
+  res.status(created ? 201 : 200).json({ success: true, message: created ? 'Account created successfully' : 'Login successful', token: generateToken(user), user: user.toJSON() });
+};
+
+// POST /api/auth/google/link { credential, password } — connects Google to an existing customer account and signs in
+export const googleLink = async (req, res) => {
+  googleLimiter.hit(req.ip);
+  let user;
+  try {
+    user = await linkGoogle(req.body?.credential, req.body?.password, req.ip);
+  } catch (error) {
+    if (error.retryAfterSeconds) res.set('Retry-After', String(error.retryAfterSeconds));
+    throw error;
+  }
+  res.status(200).json({ success: true, message: 'Google is now connected to your account', token: generateToken(user), user: user.toJSON() });
 };
 
 // GET /api/auth/me  (protected) — works for admins and customers

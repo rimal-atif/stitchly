@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import api, { TOKEN_KEY, getCurrentUser, loginRequest, registerRequest, updateProfileRequest } from '../services/api.js';
+import api, { TOKEN_KEY, getCurrentUser, googleLoginRequest, loginRequest, registerRequest, updateProfileRequest } from '../services/api.js';
 import { clearSessionData } from '../config/queryClient.js';
 import { resetSupportChat } from '../services/supportChat.js';
 import { EMPTY_INBOX, SUPPORT_INBOX_KEY } from '../hooks/useSupportInbox.js';
@@ -110,7 +110,7 @@ export function AuthProvider({ children }) {
       (response) => response,
       (error) => {
         const url = error.config?.url || '';
-        const isAuthForm = url.includes('/auth/login') || url.includes('/auth/register');
+        const isAuthForm = url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/google');
         if (error.response?.status === 401 && !isAuthForm && localStorage.getItem(TOKEN_KEY)) {
           logout();
         }
@@ -166,6 +166,16 @@ export function AuthProvider({ children }) {
     [saveSession]
   );
 
+  // "Continue with Google" — the server checks Google's token and only ever signs in customers
+  const loginWithGoogle = useCallback(
+    async (credential, password) => {
+      const data = await googleLoginRequest(credential, password);
+      saveSession(data.token, data.user);
+      return data.user;
+    },
+    [saveSession]
+  );
+
   // Saves the profile and updates the one cached copy of the user, so every page shows the new details
   const updateProfile = useCallback(
     async (profile) => {
@@ -192,12 +202,13 @@ export function AuthProvider({ children }) {
       isAdmin: status === 'authenticated' && user?.role === 'admin',
       isCustomer: status === 'authenticated' && user?.role === 'customer',
       login,
+      loginWithGoogle,
       register,
       updateProfile,
       logout,
       signOut,
     }),
-    [user, token, status, retrying, retrySession, login, register, updateProfile, logout, signOut]
+    [user, token, status, retrying, retrySession, login, loginWithGoogle, register, updateProfile, logout, signOut]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

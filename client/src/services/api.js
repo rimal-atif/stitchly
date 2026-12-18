@@ -67,6 +67,18 @@ export const loginRequest = async (email, password) => {
   return data; // { success, token, user }
 };
 
+// "Continue with Google" (customers): { enabled, clientId, nonce }
+export const getGoogleSettings = async () => {
+  const { data } = await api.get('/auth/google');
+  return data;
+};
+
+// `password` is only sent once, to connect Google to an account that already exists
+export const googleLoginRequest = async (credential, password) => {
+  const { data } = password ? await api.post('/auth/google/link', { credential, password }) : await api.post('/auth/google', { credential });
+  return data; // { success, token, user }
+};
+
 export const getCurrentUser = async () => {
   const { data } = await api.get('/auth/me');
   return data.user;

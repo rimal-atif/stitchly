@@ -92,8 +92,8 @@ const finish = async (c, status, result) => {
 /** Carries out a claimed confirmation. @returns { status, result, changed? } ; `changed`: prepare a new preview */
 const execute = async (c, admin, lang) => {
   const entry = { actor: actorOf(admin), targetType: c.targetType, targetId: c.targetId };
-  const rejected = async (status, result, label = '') => {
-    await audit({ ...entry, action: 'assistant.action_rejected', targetLabel: label, outcome: 'failed', summary: `${c.action}: ${status === 'stale' ? 'the record changed after the preview' : 'not possible'}`, details: { confirmationId: c._id, action: c.action, reason: maskPersonal(result).slice(0, 300) } });
+  const rejected = async (status, result, label = '', cause = 'refused') => {
+    await audit({ ...entry, action: 'assistant.action_rejected', targetLabel: label, outcome: 'failed', summary: `${c.action}: ${status === 'stale' ? 'the record changed after the preview' : 'not possible'}`, details: { confirmationId: c._id, action: c.action, cause, reason: maskPersonal(result).slice(0, 300) } });
     return { status, result };
   };
 
@@ -107,7 +107,7 @@ const execute = async (c, admin, lang) => {
   } catch (err) {
     if (err instanceof ActionDisabledError) return rejected('failed', say('switched_off', lang));
     console.error(`[admin-assistant] ${c.action} could not be prepared: ${err?.name || 'Error'}`);
-    return rejected('failed', say('failed', lang));
+    return rejected('failed', say('failed', lang), '', 'error');
   }
   if (!record) return rejected('failed', say('gone', lang));
   const label = action.label(record);
@@ -144,12 +144,12 @@ const execute = async (c, admin, lang) => {
   let out;
   if (!failure && after && action.done(after, c.values, record, written)) out = { status: 'succeeded', result: action.success(after, c.values, lang, written) };
   else if (failure instanceof ApiError && failure.statusCode < 500) {
-    out = CHANGED_CODES.includes(failure.details?.code) ? { status: 'stale', result: stale, changed: true } : { status: 'failed', result: `${failure.message.replace(/\.?$/, '.')} ${say('nothing', lang)}` };
-  } else if (failure && unchanged) out = { status: 'failed', result: say('failed', lang) };
+    out = CHANGED_CODES.includes(failure.details?.code) ? { status: 'stale', result: stale, changed: true } : { status: 'failed', cause: 'refused', result: `${failure.message.replace(/\.?$/, '.')} ${say('nothing', lang)}` };
+  } else if (failure && unchanged) out = { status: 'failed', cause: 'error', result: say('failed', lang) };
   else out = { status: 'unverified', result: after ? action.unfinished?.(after, lang) || say('unsure', lang) : say('lost', lang) };
   if (failure && out.status !== 'stale') console.error(`[admin-assistant] ${c.action} did not complete: ${failure.name} ${failure.statusCode || ''}`);
 
-  const closing = { outcome: out.status === 'succeeded' ? 'success' : 'failed', summary: `${c.action}: ${out.status}`, details: { ...details, after: after ? action.snapshot(after) : null, result: out.status, ...(out.status === 'succeeded' ? {} : { reason: maskPersonal(out.result).slice(0, 300) }) } };
+  const closing = { outcome: out.status === 'succeeded' ? 'success' : 'failed', summary: `${c.action}: ${out.status}`, details: { ...details, after: after ? action.snapshot(after) : null, result: out.status, ...(out.status === 'succeeded' ? {} : { cause: out.cause, reason: maskPersonal(out.result).slice(0, 300) }) } };
   try {
     await finishAudit(log, closing).catch(() => finishAudit(log, closing));
   } catch (err) {

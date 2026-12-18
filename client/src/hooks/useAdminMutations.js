@@ -21,6 +21,7 @@ import {
   closeOrderExceptionRequest,
   rerunOrderVerificationRequest,
   updateAutomationSettingsRequest,
+  updateSystemAlertRequest,
   verifyPendingOrdersRequest,
 } from '../services/api.js';
 import { invalidateAdmin, markStoreStale, queryClient } from '../config/queryClient.js';
@@ -300,6 +301,14 @@ export function useAutomationSettingsMutation() {
 export function useCloseExceptionMutation() {
   return useSingleMutation({
     mutationFn: ({ id, action, note }) => closeOrderExceptionRequest(id, { action, note }),
+    onSettled: () => invalidateAdmin(['automation']),
+  });
+}
+
+/** Acknowledge, resolve or dismiss a system alert. Variables: { id, action, note } */
+export function useSystemAlertMutation() {
+  return useSingleMutation({
+    mutationFn: ({ id, action, note }) => updateSystemAlertRequest(id, { action, note }),
     onSettled: () => invalidateAdmin(['automation']),
   });
 }

@@ -6,6 +6,7 @@ import Notice from '../../components/admin/Notice.jsx';
 import Pagination from '../../components/admin/Pagination.jsx';
 import Toggle from '../../components/admin/Toggle.jsx';
 import { ProductThumb } from '../../components/admin/ProductTable.jsx';
+import SystemAlerts from '../../components/admin/SystemAlerts.jsx';
 import useUrlFilters from '../../hooks/useUrlFilters.js';
 import {
   useAutomationSettingsMutation,
@@ -35,7 +36,7 @@ const TABS = [
   { key: 'activity', label: 'Activity' },
   { key: 'settings', label: 'Settings' },
 ];
-const DEFAULTS = { tab: 'overview' };
+const DEFAULTS = { tab: 'overview', source: 'orders' };
 
 const PRIORITY_TEXT = { high: 'High Priority', medium: 'Medium Priority', low: 'Low Priority', none: 'No action' };
 const PriorityBadge = ({ priority }) => <span className={`auto-priority auto-priority--${priority}`}>{PRIORITY_TEXT[priority] || priority}</span>;
@@ -80,7 +81,8 @@ function Overview({ goTo }) {
     { label: 'Orders needing review', value: d.orders.needsReview, note: 'failed the automatic checks', tab: 'attention', warn: d.orders.needsReview > 0 },
     { label: 'Verified, waiting for you', value: d.orders.verifiedAwaitingAdmin, note: 'passed — confirm manually', to: '/admin/orders' },
     { label: 'Awaiting verification', value: d.orders.awaitingVerification, note: 'Pending, not checked yet', to: '/admin/orders' },
-    { label: 'Open alerts', value: d.alerts.openTotal, note: `${d.alerts.open.high} high · ${d.alerts.open.medium} medium · ${d.alerts.open.low} low`, tab: 'attention', warn: d.alerts.open.high > 0 },
+    { label: 'Order alerts', value: d.alerts.openTotal, note: `${d.alerts.open.high} high · ${d.alerts.open.medium} medium · ${d.alerts.open.low} low`, tab: 'attention', warn: d.alerts.open.high > 0 },
+    { label: 'System alerts', value: d.systemAlerts.total, note: `${d.systemAlerts.critical} critical · ${d.systemAlerts.high} high`, tab: 'attention', source: 'system', warn: d.systemAlerts.critical + d.systemAlerts.high > 0 },
     { label: 'Low stock', value: d.inventory.lowStock, note: 'active products', tab: 'inventory' },
     { label: 'Out of stock', value: d.inventory.outOfStock, note: 'active products', tab: 'inventory', warn: d.inventory.outOfStock > 0 },
     { label: 'Restock recommendations', value: d.inventory.restockRecommendations, note: `based on ${d.inventory.period.days} days of sales`, tab: 'inventory' },
@@ -150,7 +152,7 @@ function Overview({ goTo }) {
               <p className="stat-card__note">{c.note}</p>
             </Link>
           ) : (
-            <button key={c.label} type="button" className={`stat-card stat-card--button ${c.warn ? 'auto-card--warn' : ''}`} onClick={() => goTo(c.tab)}>
+            <button key={c.label} type="button" className={`stat-card stat-card--button ${c.warn ? 'auto-card--warn' : ''}`} onClick={() => goTo(c.tab, c.source)}>
               <p className="stat-card__label">{c.label}</p>
               <p className="stat-card__value">{c.value.toLocaleString()}</p>
               <p className="stat-card__note">{c.note}</p>
@@ -273,7 +275,7 @@ function AlertCard({ alert, onNotice }) {
   );
 }
 
-function Attention() {
+function OrderAlerts() {
   const [filters, setFilters] = useState({ status: 'open', priority: '', page: 1 });
   const [notice, setNotice] = useState(null);
   const params = { status: filters.status, priority: filters.priority || undefined, page: filters.page, limit: 10 };
@@ -321,6 +323,25 @@ function Attention() {
           </div>
         )}
       </div>
+    </>
+  );
+}
+
+const SOURCES = [
+  { key: 'orders', label: 'Orders' },
+  { key: 'system', label: 'System' },
+];
+function Attention({ source, onSource }) {
+  return (
+    <>
+      <div className="auto-source" role="group" aria-label="Kind of alert">
+        {SOURCES.map((s) => (
+          <button key={s.key} type="button" className={`btn btn--sm ${s.key === source ? 'btn--primary btn--solid' : 'btn--ghost'}`} aria-pressed={s.key === source} onClick={() => onSource(s.key)}>
+            {s.label}
+          </button>
+        ))}
+      </div>
+      {source === 'system' ? <SystemAlerts /> : <OrderAlerts />}
     </>
   );
 }
@@ -617,7 +638,8 @@ function Settings() {
 function AdminAutomation() {
   const { get, setFilters } = useUrlFilters(DEFAULTS);
   const tab = TABS.some((t) => t.key === get('tab')) ? get('tab') : 'overview';
-  const goTo = (key) => setFilters({ tab: key === 'overview' ? '' : key });
+  const source = get('source') === 'system' ? 'system' : 'orders';
+  const goTo = (key, from = '') => setFilters({ tab: key, source: from });
   return (
     <div className="automation-page">
       <div className="admin-page-head">
@@ -635,7 +657,7 @@ function AdminAutomation() {
         ))}
       </nav>
       {tab === 'overview' && <Overview goTo={goTo} />}
-      {tab === 'attention' && <Attention />}
+      {tab === 'attention' && <Attention source={source} onSource={(s) => setFilters({ source: s })} />}
       {tab === 'inventory' && <Inventory />}
       {tab === 'activity' && <Activity />}
       {tab === 'settings' && <Settings />}

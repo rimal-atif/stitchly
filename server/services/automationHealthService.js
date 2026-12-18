@@ -9,7 +9,7 @@ import { isAutomationReady } from './automationReadiness.js';
  * records (the stored events, and the support chats Chatwoot keeps up to date through its webhook).
  * Event payloads (customer names and e-mail addresses) are never returned.
  */
-const EVENT_NAMES = {
+export const EVENT_NAMES = {
   'order.created': 'New order',
   'order.status_changed': 'Order status change',
   'order.cancelled': 'Order cancelled',

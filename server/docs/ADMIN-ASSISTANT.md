@@ -229,6 +229,24 @@ The files are `actions/cancel.js` and `cancelWords.js`.
 
 Tests: `tests/api/phaseY-assistant-cancel.test.mjs` (292 checks).
 
+## Failure alerts (Phase 4A)
+
+Confirmed actions that never got a result, were carried out only partly, or were stopped by a server error appear as alerts in
+Admin → Automation → Needs attention → System, together with problems of notifications, n8n, backups and the server.
+
+- Categories: `assistant`, `automation` (n8n), `notifications`, `backup`, `infrastructure`. Severities: critical, high, medium, low.
+- Previews, expired or cancelled confirmations and changes refused by a rule never raise one. For that, a failed action's audit
+  record has `details.cause`: `error` (server) or `refused` (rule). Records from before Phase 4A have no cause and raise nothing.
+- Switch: `MONITORING_ENABLED` (default off), on the VM `sudo /opt/stitchly/scripts/set-monitoring.sh on|off`. It does not affect the
+  assistant or the switches above. When off, nothing new is detected or e-mailed; existing alerts can be read and closed.
+- Main thresholds: action without result 10 min, notification waiting 30 min, n8n silent 10 min, workflow failing 3 times in a row,
+  backup 26 h, restore test 30 days, disk 85 % / 95 %.
+- The admin gets one e-mail when a medium or worse alert first needs action, again only when it gets worse or comes back, and every 24 h
+  while a high or critical one is neither closed nor acknowledged. Customers never get one, and the last 100 e-mails of the day stay theirs.
+- The assistant's `close_alert` action and "open alerts" answer still cover order alerts only.
+
+All signals, rules and settings: [MONITORING.md](MONITORING.md). Tests: `tests/api/phaseZ-monitoring.test.mjs`.
+
 ## Groundwork for sensitive changes (Phase 3A)
 
 Used by the stock, status and price actions.

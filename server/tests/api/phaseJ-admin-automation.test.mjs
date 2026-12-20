@@ -216,6 +216,8 @@ const oAuto = await settled(r.data.order._id);
 check('valid order → Confirmed automatically', oAuto.orderStatus === 'Confirmed' && oAuto.verification.status === 'confirmed' && oAuto.verification.autoConfirmed === true, JSON.stringify(oAuto.verification));
 const sys = oAuto.statusHistory.at(-1);
 check('…history entry by the system ("Stitchly automation", role system)', sys.from === 'Pending' && sys.to === 'Confirmed' && sys.changedByRole === 'system' && sys.changedByName === 'Stitchly automation');
+// the event and the audit record are written right after the status: wait for the last of them
+for (let i = 0; i < 80 && !(await AuditLog.exists({ action: 'order.auto_confirmed', targetId: String(oAuto._id) })); i++) await sleep(50);
 const statusEv = await db.collection('automationevents').find({ type: 'order.status_changed', 'payload.order.id': String(oAuto._id) }).toArray();
 check('…exactly ONE order.status_changed event (Pending → Confirmed), live, with the deterministic id', statusEv.length === 1 && statusEv[0].payload.change.to === 'Confirmed' && statusEv[0].origin === 'live' && statusEv[0].eventId === events.eventIdFor('order.status_changed', `${oAuto._id}:Pending->Confirmed:${sys.changedAt.toISOString()}`), JSON.stringify(statusEv.map((e) => e.payload?.change)));
 check('…event payload has no street address or admin data', !JSON.stringify(statusEv[0].payload).includes('RJ Town') && !JSON.stringify(statusEv[0].payload).includes('Stitchly automation'));

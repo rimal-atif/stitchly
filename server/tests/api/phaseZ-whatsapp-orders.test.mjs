@@ -137,6 +137,14 @@ try {
   }
   r = await say(chat(), 'Show me winter dresses under Rs. 5000');
   check('budget and season together', /Khaddar Maroon Suit/.test(r) && /Velvet Evening Suit/.test(r) && !/Marina/.test(r), r);
+  const twill = await mk('Basic Twill Dress', { category: maxis._id, fabric: 'Twill', seasons: ['Winter'], price: 4543 });
+  const K = chat();
+  r = await say(K, 'Show me winter dresses under Rs. 5000');
+  check('one piece named "dress" does not hide the other winter outfits', /Basic Twill Dress/.test(r) && /Khaddar Maroon Suit/.test(r) && !/Marina/.test(r), r);
+  check('an English question is answered in English', /\(written in English: reply in English\)/.test(ai.seen.prompt));
+  r = await say(K, 'What about the winter collection we discussed?');
+  check('"the winter collection we discussed" is the whole collection, not the last narrow search', /Marina Printed Suit/.test(r), r);
+  await Product.deleteOne({ _id: twill._id });
   r = await say(chat(), 'Do you have abayas?');
   check('a category the vocabulary does not know is found in the catalogue', /Nida Front Open Gown/.test(r), r);
   ai('Yes, we have a lovely Galaxy Collection!');

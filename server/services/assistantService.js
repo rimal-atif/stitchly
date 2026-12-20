@@ -4,6 +4,7 @@ import ApiError from '../utils/ApiError.js';
 import { findVisibleProduct, getVisibleCategories, stockStatus, toPublicProduct, withDescendants } from './catalogService.js';
 import { requestAiJson } from './aiJson.js';
 import { isStylistConfigured } from './stylistAI.js';
+import { detectLanguage } from './supportLanguage.js';
 import { isOnSale, sellingPrice } from '../utils/pricing.js';
 import {
   CHAT_LIMITS, COLOUR_WORDS, DESIGN_WORDS, FABRIC_WORDS, LIGHT_FABRICS, MAX_ALTERNATIVES, MAX_CARDS, MAX_MATCHES,
@@ -271,11 +272,13 @@ const rank = (products, f) => {
 export const findProducts = async (f) => {
   const found = await searchProducts(f);
   // "Winter dresses" in everyday Pakistani English means any outfit, not only the western "Dresses & Maxis"
-  if (!found.matches.length && !found.soldOut.length && f.type?.label === 'dresses' && (f.warm || f.light)) {
+  if (found.matches.length < MAX_CARDS && f.type?.label === 'dresses' && (f.warm || f.light)) {
     const categories = await getVisibleCategories();
     const wider = { ...f, type: { label: 'outfits', categoryIds: withDescendants(categories.filter((c) => ANY_OUTFIT.includes(c.name)).map((c) => c._id), categories), name: ['suit'] } };
     const any = await searchProducts(wider);
-    if (any.matches.length) return any;
+    const known = new Set(found.matches.map((p) => String(p._id)));
+    // pieces named a dress first, then the other outfits of that season
+    if (any.matches.length) return { ...any, matches: [...found.matches, ...any.matches.filter((p) => !known.has(String(p._id)))].slice(0, MAX_MATCHES) };
   }
   return found;
 };
@@ -466,7 +469,9 @@ export const buildAssistantPrompt = (input, filters, found, context) => {
     soldOut: found.soldOut.map((p) => add(p, 'soldOut')).filter(Boolean),
   };
   const conversation = input.history.slice(-10).map((h) => `${h.role === 'user' ? 'Shopper' : 'Assistant'}: ${short(h.text, 400)}`).join('\n');
-  const prompt = `${conversation ? `Conversation so far:\n${conversation}\n\n` : ''}Shopper's question: ${JSON.stringify(input.message)}\n\nCatalogue data for this question (prices in PKR):\n${JSON.stringify(data)}\n\nWrite the reply now.`;
+  // The earlier conversation may be in another language than this question
+  const english = input.message.trim().split(/\s+/).length > 2 && detectLanguage(input.message) === 'en';
+  const prompt = `${conversation ? `Conversation so far:\n${conversation}\n\n` : ''}Shopper's question: ${JSON.stringify(input.message)}${english ? ' (written in English: reply in English)' : ''}\n\nCatalogue data for this question (prices in PKR):\n${JSON.stringify(data)}\n\nWrite the reply now.`;
   return { system: SYSTEM_PROMPT, prompt, schema: OUTPUT_SCHEMA, refs };
 };
 
@@ -641,7 +646,7 @@ const answerFromCatalogue = async (input, { provider, beforeProvider, aiEnabled,
     .map((h) => parseQuestion(normalizer ? normalizer(h.text) : h.text, categories)).find(hasProductFilters);
   input.recheck = Boolean(before) && RECHECK.test(parseText) && !hasSubject(filters);
   if (before && (input.recheck || (!hasProductFilters(filters) && DISCUSSED.test(parseText)))) filters = { ...mergeFilters(before, filters), labels: [] };
-  else if (before && hasProductFilters(filters) && !hasSubject(filters) && !collection) filters = mergeFilters(before, filters);
+  else if (before && hasProductFilters(filters) && !hasSubject(filters) && !collection && !(DISCUSSED.test(parseText) && (filters.warm || filters.light))) filters = mergeFilters(before, filters);
 
   // "Sasta wala suggest karo" / "koi aur dikhao" / "pasand nahi aya": the same search as before, without the
   // pieces already shown (and, for "cheaper", below the cheapest of them)

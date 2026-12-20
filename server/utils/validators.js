@@ -63,7 +63,7 @@ export const validateProfileInput = (body = {}) => {
     name: str(body.name, 200),
     phone: str(body.phone, 40),
     address: {
-      street: str(address.street, 200),
+      street: str(address.street, 250),
       city: str(address.city, 80),
       province: str(address.province, 80),
       postalCode: str(address.postalCode, 20),

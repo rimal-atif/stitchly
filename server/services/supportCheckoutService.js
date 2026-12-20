@@ -15,7 +15,8 @@ import { placeDirectOrder } from './orderService.js';
 import { emitEvent, orderCreatedEvent } from './automationEvents.js';
 import { verifyNewOrder } from './orderVerificationService.js';
 import { prepareOrderNotification } from './orderNotificationService.js';
-import { guestCustomer } from './whatsappAccountService.js';
+import { updateProfile } from './customerProfileService.js';
+import { guestCustomer, rememberGuestAddress } from './whatsappAccountService.js';
 import { publicPriceFields } from '../utils/pricing.js';
 
 /*
@@ -233,12 +234,27 @@ const checkAddress = (address) => {
   return { errors, address: data.deliveryAddress };
 };
 
-// A WhatsApp guest's details from their last order, offered again for a limited time and only after a yes
+// What a WhatsApp guest agreed to have remembered. Only for a limited time: a phone number can get a new owner.
 const guestDetails = async (user) => {
-  const since = new Date(Date.now() - supportSettings().whatsapp.linkDays * 24 * 60 * 60 * 1000);
-  const last = user && await Order.findOne({ customer: user._id, createdAt: { $gte: since } }).sort({ createdAt: -1 }).select('deliveryAddress').lean();
-  const a = last?.deliveryAddress || {};
-  return Object.fromEntries([...GUEST_FIELDS, 'province', 'postalCode'].map((k) => [k, clean(a[k])]));
+  const kept = user && await User.findOne({ _id: user._id, guest: true }).select('address savedContact').lean();
+  const since = Date.now() - supportSettings().whatsapp.linkDays * 24 * 60 * 60 * 1000;
+  const c = kept?.savedContact?.savedAt > since ? kept.savedContact : null;
+  return savedDetails(c && { name: c.fullName, phone: c.phone, email: c.email, address: kept.address });
+};
+
+/**
+ * The answer to "shall I save this address?": 'yes', 'no' or ''. Wanting to go on with the order is no consent, so the
+ * address is then simply not saved; the order itself always needs its own confirmation after the summary.
+ */
+export const saveAnswer = (text) => {
+  const t = String(text).toLowerCase();
+  if (/\?\s*$/.test(t) && !/\b(?:save|remember)\b/.test(t)) return '';
+  if (/\bcancel\b|\b(?:agent|human|person)\b/.test(t)) return '';
+  if (/\b(?:no|nope|nah|not|don'?t|never|skip|later)\b|\b(?:only|just)\b.{0,12}\b(?:this|once|order|now)\b|\b(?:keep|leave)\b.{0,12}\b(?:old|existing|current|saved)\b/.test(t)) return /\b(?:address|street|city|phone|name|size|colou?r|quantity)\b/.test(t) && /\b(?:change|different|another|wrong)\b/.test(t) ? '' : 'no';
+  if (/\b(?:save|remember|replace)\b/.test(t) || /\b(?:update|keep)\b.{0,20}\b(?:it|this|saved|profile)\b/.test(t)) return 'yes';
+  if (/\b(?:change|different|another|wrong|size|colou?r|quantity)\b/.test(t)) return '';
+  if (/\b(?:order|confirm|place)\b/.test(t)) return 'no';
+  return /^\W*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go ahead|haan|ji)\b/.test(t) && t.split(/\s+/).length <= 6 ? 'yes' : '';
 };
 
 /** Several details in one message ("Sara Khan, 0300 1234567, House 5 Street 2, Lahore, sara@…"). {} when it is one answer. */
@@ -267,6 +283,8 @@ const freshDraft = (product) => ({
   addressSource: '',
   guest: false,
   address: {},
+  saveChoice: '',
+  saveFor: '',
   quote: undefined,
   version: 0,
   prompt: null,
@@ -371,13 +389,21 @@ const advance = async ({ session, draft, user, product, intro = '' }) => {
     }
     // Use what is valid, ask only for what is missing or invalid
     draft.addressSource = 'custom';
-    draft.address = Object.fromEntries(Object.entries(address).filter(([k, v]) => v && !errors[k]));
+    // (and what was typed in this chat before the account was connected)
+    const typed = session.channel === 'whatsapp' ? checkAddress({ ...draft.address, email: draft.address.email || 'placeholder@example.com' }) : { errors: {}, address: {} };
+    const valid = (c) => Object.fromEntries(Object.entries(c.address).filter(([k, v]) => v && !c.errors[k]));
+    const own = valid({ errors, address });
+    const before = draft.address.street && draft.address.city ? valid(typed) : {};
+    draft.address = before.street && before.city ? { ...own, ...before } : own;
     if (!guest) draft.address.email = saved.email;
-    const first = blocking[0];
+    else if (!own.email) draft.address.email = '';
+    const first = fields.find((f) => !draft.address[f]);
+    if (!first) return advance({ session, draft, user, product, intro });
     const why = saved[first] ? `the ${FIELD_LABELS[first]} saved on your account doesn't look valid` : `your account has no ${FIELD_LABELS[first]} saved`;
     draft.awaiting = first;
     draft.prompt = { step: 'field', field: first, product: card };
     await saveDraft(session, draft);
+    if (session.channel === 'whatsapp' && !guest) return say(`To deliver this order I need a few details — ${why}. ${FIELD_QUESTIONS[first]}`, draft.prompt);
     if (guest) return say(`To deliver this order I need a few details. ${FIELD_QUESTIONS[first]} (If you have a Stitchly account, you can get a code at ${supportSettings().whatsapp.storeUrl}/whatsapp and send it here to use your saved details.)`, draft.prompt);
     return say(`To deliver this order I need a few details — ${why}. ${FIELD_QUESTIONS[first]} (This is used for this order only; your saved profile is not changed.)`, draft.prompt);
   }
@@ -389,6 +415,26 @@ const advance = async ({ session, draft, user, product, intro = '' }) => {
       draft.prompt = { step: 'field', field: missing, product: card };
       await saveDraft(session, draft);
       return say(FIELD_QUESTIONS[missing], draft.prompt);
+    }
+  }
+
+  // WhatsApp: may the address just given be kept for the next orders? Asked once per address, never assumed.
+  if (session.channel === 'whatsapp' && draft.addressSource === 'custom') {
+    const given = checkAddress(withEmail(draft.address)).address;
+    const kept = checkAddress(saved).address;
+    const key = describeAddress(given);
+    if (describeAddress(kept) !== key && draft.saveFor !== key) {
+      const current = [kept.street, kept.city, kept.province, kept.postalCode].filter(Boolean).join(', ');
+      draft.status = 'collecting';
+      draft.awaiting = 'save_address';
+      draft.prompt = { step: 'save_address', product: card, delivery: given, current, key, savedKey: describeAddress(kept) };
+      await saveDraft(session, draft);
+      if (guest) {
+        return say(`Would you like me to ${current ? `replace the address I remember (${current}) with this one` : 'remember this delivery address'} for your next orders in this WhatsApp chat? To save it to a Stitchly profile, connect your account first: get a code at ${supportSettings().whatsapp.storeUrl}/whatsapp and send it here.`, draft.prompt);
+      }
+      return say(current
+        ? `Your Stitchly profile already has this delivery address: ${current}. Would you like me to replace it with the new one for future orders?`
+        : 'Would you like me to save this delivery address to your Stitchly profile for future orders?', draft.prompt);
     }
   }
 
@@ -444,10 +490,42 @@ const orderOfAttempt = (draft, customer, since) =>
   Order.findOne({ customer, createdAt: { $gte: since }, 'items.product': draft.product }).sort({ createdAt: 1 }).lean();
 const isPlaced = (draft, order) => Object.assign(draft, { status: 'placed', orderNumber: order.orderNumber, placedAt: order.createdAt, awaiting: '', placingAt: null, prompt: null });
 
+// A guest's yes is kept with the order: before it there is no customer record
+const keepGuestAddress = async (draft, userId) => {
+  if (!draft.guest || !(draft.addressSource === 'saved' || (draft.saveChoice === 'yes' && draft.saveFor === describeAddress(draft.address)))) return;
+  await rememberGuestAddress(userId, draft.address).catch((err) => console.warn(`[support] guest address not kept: ${String(err?.name || 'error')}`));
+};
+
+/** The customer answered the save question: writes the account's profile (or notes the guest's choice) and goes on. */
+const answerSave = async ({ session, draft, user, guest, product, answer }) => {
+  const asked = draft.prompt || {};
+  const done = async (choice, intro) => {
+    Object.assign(draft, { saveChoice: choice, saveFor: asked.key });
+    return advance({ session, draft, user, product, intro });
+  };
+  if (answer === 'no') return done('no', 'OK — I\'ll use this address for this order only.');
+  if (guest) return done('yes', 'OK — I\'ll remember this address for your next WhatsApp orders as soon as you have confirmed this order.');
+  // Only the account this chat is securely connected to, and only over the address the customer was shown
+  if (!user?._id || String(session.user) !== String(user._id)) return advance({ session, draft, user, product });
+  const now = checkAddress(savedDetails(await loadAccount(user._id))).address;
+  if (describeAddress(now) !== asked.savedKey) return advance({ session, draft, user, product, intro: 'Your saved details have changed in the meantime.' });
+  const { fullName, phone, street, city, province, postalCode } = asked.delivery;
+  try {
+    await updateProfile(user._id, { name: fullName, phone, address: { street, city, province, postalCode } });
+  } catch (err) {
+    console.warn(`[support] address could not be saved: ${String(err?.name || 'error')}`);
+    return done('no', 'Sorry — I couldn\'t save the address to your profile just now. I\'ll use it for this order.');
+  }
+  return done('yes', 'Done — I\'ve saved this delivery address to your Stitchly profile.');
+};
+
 const recoverPlacing = async (session, draft, { now = false } = {}) => {
   if (draft.status !== 'placing' || !draft.placingAt || (!now && Date.now() - new Date(draft.placingAt).getTime() < 2 * 60 * 1000)) return draft;
   const order = session.user && await orderOfAttempt(draft, session.user, draft.placingAt);
-  if (order) isPlaced(draft, order);
+  if (order) {
+    isPlaced(draft, order);
+    await keepGuestAddress(draft, session.user);
+  }
   else Object.assign(draft, { status: 'confirming', awaiting: 'confirm' });
   await saveDraft(session, draft);
   return draft;
@@ -560,6 +638,7 @@ const confirm = async ({ session, draft, user: viewer, version, placer }) => {
   const reply = placedReply(draft);
   draft.prompt = null;
   await saveDraft(session, draft);
+  await keepGuestAddress(draft, user._id);
   const gate = await prepareOrderNotification(order); // one combined e-mail if confirmed automatically
   await emitEvent(() => orderCreatedEvent(order, user), { gate });
   verifyNewOrder(order._id); // Milestone 5: background verification / automatic confirmation
@@ -632,6 +711,12 @@ export const handleCheckoutTurn = async ({ session, user: viewer, text, action, 
   }
 
   const product = await findVisibleProduct(draft.product);
+
+  // ----- keeping the address for later (WhatsApp) -----
+  if (draft.awaiting === 'save_address' && draft.status === 'collecting' && (type === 'save_address' || !type)) {
+    const answer = type ? (action.value === 'yes' ? 'yes' : 'no') : saveAnswer(text);
+    if (answer) return answerSave({ session, draft, user, guest, product, answer });
+  }
 
   // ----- cancelling -----
   if (type === 'cancel' || (!type && ((CANCEL_RE.test(text) && !(GUEST_FIELDS.includes(draft.awaiting) && text.trim().split(/\s+/).length > 5)) || (draft.awaiting === 'confirm' && NO_RE.test(text) && !CHANGE_RE.test(text))))) {

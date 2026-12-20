@@ -158,6 +158,10 @@ const checkout = (m, c, reminder) => {
     case 'use_saved':
       return askYesNo(m, { type: 'use_saved', value: 'yes' }, { type: 'use_saved', value: 'no' },
         'Reply **YES** to use this address or **NO** to enter a different one.', 'Isi address ke liye **YES**, doosre address ke liye **NO** bhej dein.');
+    case 'save_address':
+      m.add(address(c.delivery));
+      return askYesNo(m, { type: 'save_address', value: 'yes' }, { type: 'save_address', value: 'no' },
+        'Reply **YES** to save it or **NO** to use it for this order only. (Nothing is ordered yet.)', 'Save karne ke liye **YES**, sirf is order ke liye **NO** bhej dein. (Abhi kuch order nahi hua.)');
     case 'summary':
       m.add(
         reminder ? '' : '🧾 **Order summary**',

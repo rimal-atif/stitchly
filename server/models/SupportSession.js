@@ -79,6 +79,9 @@ const supportSessionSchema = new mongoose.Schema(
         province: { type: String, default: '' },
         postalCode: { type: String, default: '' },
       },
+      // WhatsApp: "shall I save this address?" was answered for exactly these details (another address is asked again)
+      saveChoice: { type: String, enum: ['', 'yes', 'no'], default: '' },
+      saveFor: { type: String, default: '' },
       quote: { unitPrice: Number, subtotal: Number, deliveryFee: Number, total: Number, at: Date },
       guest: { type: Boolean, default: false }, // ordered on WhatsApp without an account
       version: { type: Number, default: 0 }, // bumped on every change: a confirmation must name the current summary

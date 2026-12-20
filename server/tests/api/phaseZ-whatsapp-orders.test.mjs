@@ -59,7 +59,7 @@ const load = (p) => import(new URL(`../../${p}`, import.meta.url));
 const wa = await load('services/whatsappService.js');
 const assistant = await load('services/assistantService.js');
 const { placeDirectOrder } = await load('services/orderService.js');
-const { handleCheckoutTurn, parseDelivery } = await load('services/supportCheckoutService.js');
+const { handleCheckoutTurn, parseDelivery, saveAnswer } = await load('services/supportCheckoutService.js');
 const { createLinkCode, guestCustomer, GUEST_DOMAIN } = await load('services/whatsappAccountService.js');
 const { listCustomers } = await load('services/customerAdminService.js');
 const { listOrders } = await load('services/orderAdminService.js');
@@ -238,6 +238,9 @@ try {
   r = await say(O, 'Lahore');
   check('asks for the e-mail address for the confirmation', /email address/i.test(r), r);
   r = await say(O, 'sara@zo.test');
+  check('a guest is asked whether the address may be remembered, without a claim about a profile', /remember this delivery address/.test(r) && /connect your account first/.test(r) && /House 5/.test(r) && /YES.*save it/.test(r), r);
+  r = await say(O, 'yes');
+  check('agreeing to that orders nothing', (await orders()) === 0 && (await User.countDocuments()) === 0 && /as soon as you have confirmed/.test(r), r);
   const sub = 2 * 4200, fee = FREE_DELIVERY_THRESHOLD && sub >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
   check('complete summary with the website\'s prices and delivery', ['Order summary', 'Khaddar Maroon Suit — Size M, Maroon', `2 × ${rs(4200)}`, `Subtotal: ${rs(sub)}`, `Delivery: ${fee ? rs(fee) : 'free'}`, `**Total: ${rs(sub + fee)}**`, 'Cash on Delivery', 'Sara Khan', 'House 5, Street 2', 'Lahore', 'Would you like me to confirm this order?'].every((x) => r.includes(x)), r);
   ai('Glad you like it.');
@@ -279,6 +282,8 @@ try {
   check('NO asks for another address', /address/i.test(r) && !(await session(O)).checkout.address.street, r);
   await say(O, 'Flat 7, Block B, Clifton');
   r = await say(O, 'Karachi');
+  check('another address is not kept without asking', /replace the address I remember \(.*Gulberg, Lahore\)/.test(r), r);
+  r = await say(O, 'no');
   check('new address in the summary, name and phone kept', /Flat 7/.test(r) && /Karachi/.test(r) && /Sara Khan/.test(r) && !/Gulberg/.test(r), r);
   r = await say(O, 'change quantity to 2');
   check('a change makes a new summary', /2 × Rs 4,800/.test(r) && /Reply \*\*YES\*\*/.test(r), r);
@@ -289,13 +294,15 @@ try {
   check('name, phone, address and city in one message are understood', JSON.stringify(parsed) === JSON.stringify({ fullName: 'Ali Raza', phone: '0321-7654321', street: 'House 9, Street 4, G-11', city: 'Islamabad', email: 'ali@zo.test' }), JSON.stringify(parsed));
   const HINA = 'Hina Ali, 0333 1112223, House 1 Street 1, Multan, hina@zo.test';
   const ask = `order the ${W3.name} in size S, 1 piece`;
-  const order = async (id) => { await say(id, ask); return say(id, HINA); };
+  const order = async (id) => { await say(id, ask); await say(id, HINA); return say(id, 'no'); };
 
   const U = chat();
   await say(U, 'sardiyon ke kapray dikhao');
   r = await say(U, `${W1.name} order karna hai, size L, 1 piece`);
   check('Roman Urdu: the details are asked', /Poora naam likh dein/.test(r), r);
   r = await say(U, HINA);
+  check('… the address question', /yaad rakhun\?/.test(r) && /Stitchly profile mein save karne ke liye/.test(r), r);
+  r = await say(U, 'nahi, sirf is order ke liye');
   check('… the summary', /confirm kar dun/.test(r) && /Multan/.test(r), r);
   r = await say(U, 'haan ji confirm kar do');
   check('… "haan ji confirm kar do" places it', /order place ho gaya/.test(r) && (await orders()) === 3, r);
@@ -385,6 +392,7 @@ try {
   const I = chat();
   await say(I, `order the ${W1.name} in size S, 1 piece`);
   r = await say(I, 'Nadia Owner, 0345 1111111, House 2 Street 2, Multan, nadia@zo.test');
+  r += await say(I, 'no');
   check('an account\'s phone and e-mail typed in the chat open nothing of that account', !/Villa 3|Quetta/.test(r) && /Multan/.test(r), r);
   await say(I, 'yes');
   const its = await Order.findOne().sort({ createdAt: -1 }).lean();
@@ -404,7 +412,125 @@ try {
   check('without an account the cart still needs the website', /shop\.zo\.test\/whatsapp/.test(r) && /order right here without an account/.test(r) && (await Cart.countDocuments()) === 1, r);
   r = await say(O, 'disconnect');
   check('a guest has nothing to disconnect', /not connected/.test(r), r);
-  check('logs hold no personal details', !/Sara|Nadia|Hina|zo\.test|1234567|Gulberg|Villa/.test(logs.join('\n')), logs.join('\n').slice(0, 400));
+  // ================= saving the delivery address =================
+  console.log('\n--- Saving the delivery address');
+  let asks = 0;
+  const suit = { toString: () => `order the ${W1.name} in size S, 1 piece${'!'.repeat((asks += 1) % 5)}` }; // (the same sentence again and again is taken for a loop)
+  await Product.updateOne({ _id: W1._id }, { $set: { stock: 100 } });
+  const { me, putMe } = await (async () => {
+    const auth = await load('controllers/authController.js');
+    const res = () => { const o = { status: () => o, json: (d) => { o.data = JSON.parse(JSON.stringify(d)); return o; } }; return o; };
+    const get = async (id) => { const o = res(); auth.getMe({ user: await User.findById(id) }, o); return o.data.user; }; // what the website's account and checkout pages read
+    return { me: get, putMe: async (id, body) => { const o = res(); await auth.updateMe({ user: { _id: id }, body }, o); return o.data.user; } };
+  })();
+  const account = (name, extra = {}) => User.create({ name, email: `${name.split(' ')[0].toLowerCase()}@zo.test`, password: rnd(), ...extra });
+  const linked = async (user) => { const id = chat(); await say(id, (await createLinkCode(user)).code); return id; };
+  const lastOrder = () => Order.findOne().sort({ createdAt: -1 }).lean();
+
+  const ana = await account('Ana Malik');
+  const J1 = await linked(ana);
+  r = await say(J1, `${suit}`);
+  check('nothing saved yet: the details are asked', /full name|mobile number/i.test(r), r);
+  r = await say(J1, 'Ana Malik');
+  r = /mobile number/i.test(r) ? await say(J1, '0301 2345678') : r;
+  await say(J1, 'House 8, Street 9, Model Town');
+  let n = await orders();
+  r = await say(J1, 'Faisalabad');
+  check('first order: asks whether to save the address to the profile', /save this delivery address to your Stitchly profile for future orders\?/.test(r) && /House 8/.test(r) && /Reply \*\*YES\*\* to save it/.test(r), r);
+  check('nothing is saved before the answer', !(await me(ana._id)).address?.street && !(await me(ana._id)).phone);
+  const waiting = await (await load('services/supportCheckoutService.js?restarted=2')).handleCheckoutTurn({ session: await Session.findOne({ tokenHash: `whatsapp:${J1}` }), user: ana, text: 'what did you ask?', strictConfirm: true });
+  check('the open question is stored: a restart changes nothing', waiting === null && (await session(J1)).checkout.awaiting === 'save_address');
+  const agree = event(J1, 'yes please save it');
+  await Promise.all([deliver(agree), deliver(agree), deliver(agree)]);
+  await idle(J1);
+  let p = await me(ana._id);
+  check('saved to the verified customer\'s profile: name, phone, street, city', p.name === 'Ana Malik' && p.phone === '03012345678' && p.address.street === 'House 8, Street 9, Model Town' && p.address.city === 'Faisalabad', JSON.stringify(p.address));
+  check('a repeated webhook is answered once and leaves one address', replies(J1).filter((x) => /saved this delivery address/.test(x)).length === 1 && !Array.isArray(p.address) && (await User.countDocuments({ email: 'ana@zo.test' })) === 1);
+  check('saving places no order; the summary still asks', (await orders()) === n && /House 8/.test(replies(J1).at(-1)) && /confirm this order\?/.test(replies(J1).at(-1)), replies(J1).at(-1));
+  await say(J1, 'yes');
+  const firstOrder = await lastOrder();
+  check('the order has its own copy of the address', (await orders()) === n + 1 && firstOrder.deliveryAddress.street === 'House 8, Street 9, Model Town');
+
+  r = await say(J1, `${suit}`);
+  check('the next order offers the saved address', /saved delivery details: .*House 8/.test(r) && /Shall I deliver this order there\?/.test(r), r);
+  r = await say(J1, 'yes');
+  check('accepted: straight to the summary, nothing is asked again', /Order summary/.test(r) && /House 8/.test(r) && !/save/i.test(r), r);
+  await say(J1, 'no');
+  await say(J1, `${suit}`);
+  await say(J1, 'no');
+  await say(J1, 'Office 4, Mall Road');
+  r = await say(J1, 'Lahore');
+  check('a different address: asks before replacing, shows old and new', /already has this delivery address: House 8.*replace it/.test(r) && /Office 4/.test(r), r);
+  r = await say(J1, 'no, keep the old one');
+  check('declined: used for this order only', /for this order only/.test(r) && /Office 4/.test(r) && /Order summary/.test(r) && (await me(ana._id)).address.street === 'House 8, Street 9, Model Town', r);
+  await say(J1, 'yes');
+  check('… the order goes to the new address, the profile keeps the old one', (await lastOrder()).deliveryAddress.street === 'Office 4, Mall Road' && (await me(ana._id)).address.city === 'Faisalabad');
+  await say(J1, `${suit}`);
+  await say(J1, 'no');
+  await say(J1, 'Office 4, Mall Road');
+  await say(J1, 'Lahore');
+  n = await orders();
+  r = await say(J1, 'yes');
+  p = await me(ana._id);
+  check('approved: the profile has the new address', p.address.street === 'Office 4, Mall Road' && p.address.city === 'Lahore' && /saved this delivery address/.test(r) && (await orders()) === n, r);
+  check('earlier orders keep their address', (await Order.findById(firstOrder._id).lean()).deliveryAddress.street === 'House 8, Street 9, Model Town');
+  r = await say(J1, 'change quantity to 2');
+  check('another change does not ask about the same address again', /Order summary/.test(r) && !/profile/i.test(r), r);
+  r = await say(J1, 'change the address');
+  check('the address can still be changed from the summary', /address/i.test(r) && (await session(J1)).checkout.awaiting === 'street', r);
+  await say(J1, 'Shop 1, Liberty Market');
+  await say(J1, 'Lahore');
+  // changed on the website while the question was open
+  await putMe(ana._id, { name: 'Ana Malik', phone: '0301 2345678', address: { street: 'Website House 77', city: 'Sialkot' } });
+  r = await say(J1, 'yes');
+  check('an address changed on the website meanwhile is not overwritten unseen', (await me(ana._id)).address.street === 'Website House 77' && /Website House 77/.test(r) && /replace/.test(r), r);
+  r = await say(J1, 'Yes, confirm my order');
+  check('"confirm my order" is no consent to save, and the save question never places an order', (await me(ana._id)).address.street === 'Website House 77' && (await orders()) === n && /Order summary/.test(r), r);
+  await say(J1, 'no');
+  r = await say(J1, `${suit}`);
+  check('an address saved on the website is offered on WhatsApp', /Website House 77, Sialkot/.test(r), r);
+  await say(J1, 'no'); await say(J1, 'House 3, Cantt Road'); await say(J1, 'Multan');
+  const update = User.findByIdAndUpdate;
+  User.findByIdAndUpdate = () => { throw new Error('down'); };
+  r = await say(J1, 'yes');
+  User.findByIdAndUpdate = update;
+  check('when saving fails the customer is told and the order goes on', /couldn't save the address/.test(r) && /Order summary/.test(r) && /House 3/.test(r) && (await me(ana._id)).address.street === 'Website House 77', r);
+
+  // somebody else
+  const Q1 = chat();
+  await say(Q1, `${suit}`);
+  r = await say(Q1, 'Ana Malik, 0301 2345678, Street 99 House 1, Multan, ana@zo.test');
+  check('typing a customer\'s phone and e-mail shows nothing of that account', !/Website House|Office 4|House 8/.test(r) && /remember/.test(r), r);
+  r = await say(Q1, 'yes save it to my profile');
+  check('… and writes nothing to it', (await me(ana._id)).address.street === 'Website House 77' && !/saved this delivery address to your Stitchly profile/.test(r), r);
+  await say(Q1, 'yes');
+  const g = await User.findById((await lastOrder()).customer).lean();
+  check('a guest\'s address stays on the guest record of this WhatsApp contact', g.guest === true && g.address.street === 'Street 99 House 1' && g.savedContact.fullName === 'Ana Malik' && (await User.countDocuments({ email: 'ana@zo.test' })) === 1);
+  r = await say(Q1, `${suit}`);
+  check('… and is offered for the next WhatsApp order', /Street 99 House 1, Multan/.test(r) && /Shall I deliver/.test(r), r);
+  const Q2 = chat();
+  r = await say(Q2, `${suit}`);
+  check('… but not to another WhatsApp contact', !/Street 99|Multan/.test(r) && /full name/.test(r), r);
+  await say(Q2, HINA); await say(Q2, 'no, only for this order'); await say(Q2, 'yes');
+  r = await say(Q2, `${suit}`);
+  check('a guest who declined is not offered the address of the last order', !/House 1 Street 1/.test(r) && /full name/.test(r), r);
+  await User.updateOne({ _id: g._id }, { $set: { 'savedContact.savedAt': new Date(Date.now() - 31 * 864e5) } });
+  await say(Q1, 'cancel');
+  r = await say(Q1, `${suit}`);
+  check('a guest\'s address is forgotten after 30 days (the number may have a new owner)', !/Street 99/.test(r), r);
+
+  // connecting at the question: the typed address is kept for the order and can go to the profile
+  const bano = await account('Bano Shah', { phone: '0302 1111111' });
+  const N1 = chat();
+  await say(N1, `${suit}`);
+  await say(N1, 'Bano Shah, 0302 1111111, House 6 Street 6, Quetta, bano@zo.test');
+  r = await say(N1, (await createLinkCode(bano)).code);
+  check('connecting the account at this point asks to save the typed address to the profile', /now connected/.test(r) && /to your Stitchly profile/.test(r) && /House 6/.test(r), r);
+  r = await say(N1, 'haan save kar do');
+  check('… "haan save kar do" saves it', (await me(bano._id)).address.city === 'Quetta', r);
+  check('natural answers are understood', [['yes', 'yes'], ['save it', 'yes'], ['please remember it', 'yes'], ["no thanks", 'no'], ["don't save it", 'no'], ['just for this order', 'no'], ['never mind', 'no'], ['place my order', 'no'], ['cancel the order', ''], ['no, change the address', ''], ['what is the delivery time?', ''], ['change size to L', '']].every(([a, b]) => saveAnswer(a) === b), '');
+
+  check('logs hold no personal details', !/Sara|Nadia|Hina|Ana |Bano|Model Town|zo\.test|1234567|Gulberg|Villa/.test(logs.join('\n')), logs.join('\n').slice(0, 400));
 } catch (err) {
   fail += 1;
   console.log('FAIL  unexpected error', err);

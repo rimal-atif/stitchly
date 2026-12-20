@@ -93,6 +93,12 @@ Chatwoot ──signed webhook──► /api/support/chatwoot/webhook ──► S
   account with the website code moves the guest orders there.
 - One order per confirmation: an atomic claim with the summary's version (valid 30 minutes). If the answer of the order service
   is lost or the server restarts, the order is looked up before anything is tried again.
+- Saving the address: after a new address and before the summary the customer is asked once whether to keep it (stored in the
+  draft as `saveChoice` + `saveFor`, so a restart loses nothing). Connected account: YES writes name, phone and address to the
+  profile through `customerProfileService.updateProfile`, the same code as the account page; there is one saved address, so a
+  second one replaces it, and the customer is shown the old one first. If the profile changed meanwhile, it is asked again.
+  Guest: YES keeps it on the guest record only (`address` + `savedContact`, 30 days). NO, or going on with the order, saves
+  nothing. Saving never confirms an order; orders keep their own copy of the address.
 - Messages with delivery details are marked `personal` and never sent to the AI.
 - Product photos are not sent (text with a link to the product page).
 - Tests: `tests/api/phaseZ-whatsapp-orders.test.mjs` (its own throwaway database).

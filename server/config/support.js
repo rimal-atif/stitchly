@@ -16,7 +16,7 @@ export const HUMAN_STATES = ['handover_requested', 'human_active']; // a person 
 export const MESSAGE_ROLES = ['customer', 'ai', 'agent', 'system'];
 // none → collecting (choices / delivery details) → confirming (summary shown) → placing → placed; or cancelled
 export const CHECKOUT_STATUSES = ['none', 'collecting', 'confirming', 'placing', 'placed', 'cancelled'];
-export const CHECKOUT_ACTIONS = ['order_product', 'size', 'color', 'quantity', 'use_saved', 'confirm', 'cancel', 'change', 'continue'];
+export const CHECKOUT_ACTIONS = ['order_product', 'size', 'color', 'quantity', 'use_saved', 'save_address', 'confirm', 'cancel', 'change', 'continue'];
 // AI cart management (Milestone 2): buttons on the chat's cart, outfit and question cards. A value only names a
 // choice ("M", "2", a card version, a product id): never a price, a cart line id, a customer or a total.
 export const CART_ACTIONS = [

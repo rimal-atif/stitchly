@@ -10,7 +10,7 @@ import { answerQuestion } from './assistantService.js';
 import { answerOrderQuestion, isOrderQuestion, isPolicyQuestion, wantsHuman } from './supportOrderService.js';
 import * as chatwoot from './chatwootService.js';
 import { privateAnswer, syncChat } from './supportSyncService.js';
-import { checkoutReminder, endDraftForHandover, handleCheckoutTurn, hasActiveCheckout, isPlaceOrderRequest, parseDelivery } from './supportCheckoutService.js';
+import { checkoutReminder, endDraftForHandover, handleCheckoutTurn, hasActiveCheckout, isPlaceOrderRequest, parseDelivery, saveAnswer } from './supportCheckoutService.js';
 import { endCartActionForHandover, handleCartTurn, hasOpenCartAction } from './supportCartService.js';
 import { detectOrderIntent, endOrderActionForHandover, handleOrderTurn, hasOpenOrderAction } from './supportOrderActionService.js';
 import { detectLanguage, normalize, replyLanguage, say } from './supportLanguage.js';
@@ -235,6 +235,15 @@ const ROMAN_CHECKOUT = [
   [/To deliver this order I need a few details\./, 'Order deliver karne ke liye kuch details chahiye.'],
   [/\(If you have a Stitchly account, you can get a code at (\S+) and send it here to use your saved details\.\)/, '(Agar aap ka Stitchly account hai to $1 se code le kar yahan bhej dein, phir saved details use ho jayengi.)'],
   [/Which email address should we send the order confirmation to\?/, 'Order confirmation kis email address par bhejein?'],
+  [/^Would you like me to save this delivery address to your Stitchly profile for future orders\?/, 'Kya main ye delivery address future orders ke liye aap ki Stitchly profile mein save kar dun?'],
+  [/^Your Stitchly profile already has this delivery address: (.+)\. Would you like me to replace it with the new one for future orders\?/, 'Aap ki Stitchly profile mein pehle se ye address hai: $1. Kya future orders ke liye is ki jagah naya address save kar dun?'],
+  [/^Would you like me to remember this delivery address for your next orders in this WhatsApp chat\?/, 'Kya main ye delivery address is WhatsApp chat ke agle orders ke liye yaad rakhun?'],
+  [/^Would you like me to replace the address I remember \((.+)\) with this one for your next orders in this WhatsApp chat\?/, 'Mujhe ye address yaad hai: $1. Kya agle WhatsApp orders ke liye is ki jagah naya address yaad rakhun?'],
+  [/To save it to a Stitchly profile, connect your account first: get a code at (\S+) and send it here\./, 'Stitchly profile mein save karne ke liye pehle account connect karein: $1 se code le kar yahan bhej dein.'],
+  [/^OK — I'll use this address for this order only\./, 'Theek hai — ye address sirf is order ke liye use hoga.'],
+  [/^OK — I'll remember this address for your next WhatsApp orders as soon as you have confirmed this order\./, 'Theek hai — is order ko confirm karne ke baad ye address agle WhatsApp orders ke liye yaad rakhunga.'],
+  [/^Done — I've saved this delivery address to your Stitchly profile\./, 'Ho gaya — ye delivery address aap ki Stitchly profile mein save ho gaya hai.'],
+  [/^Sorry — I couldn't save the address to your profile just now\. I'll use it for this order\./, 'Maazrat — address abhi profile mein save nahi ho saka. Is order ke liye yehi use hoga.'],
   [/Which city should we deliver to\?/, 'Kis city mein deliver karna hai?'],
   [/^Here is your order summary: (.+?); delivery (.+?); total (Rs [\d,]+), Cash on Delivery\. Please check the details and tap "Confirm order" \(or tell me what to change\)\.$/,
     'Aap ka order summary: $1; delivery $2; total $3, Cash on Delivery. Details check kar ke "Confirm order" dabayein (ya batayein kya change karna hai).'],
@@ -277,6 +286,11 @@ export const aiReply = async ({ session, customerMsg, input, user, beforeProvide
   if (given) {
     const reply = await handleCheckoutTurn({ session, user, text, placer, strictConfirm });
     if (reply) return replyLanguage('ok', session.lang) === 'roman_ur' ? romanCheckout(reply) : reply;
+  }
+  if (!input.action && asked === 'save_address') {
+    const english = detectLanguage(text) === 'en' ? text : normalize(text);
+    const reply = saveAnswer(english) && await handleCheckoutTurn({ session, user, text: english, placer, strictConfirm });
+    if (reply) return replyLanguage(text, session.lang) === 'roman_ur' ? romanCheckout(reply) : reply;
   }
   const canHandover = isHandoverConfigured();
 

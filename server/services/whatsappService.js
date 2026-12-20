@@ -235,6 +235,8 @@ export const shortAnswer = (text, reply) => {
   if (reply.yes?.type === 'confirm') {
     if (isOrderYes(text)) return { action: reply.yes };
     if (isPlainYes(text)) return { unclear: true };
+  } else if (reply.yes?.type === 'save_address' && /\b(?:order|confirm\w*|place)\b/i.test(text)) { // about the order, not about saving
+    return {};
   } else if (reply.yes && isPlainYes(text)) return { action: reply.yes };
   if (reply.no && isPlainNo(text)) return { action: reply.no };
   const options = reply.options || [];

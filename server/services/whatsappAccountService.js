@@ -76,6 +76,13 @@ export const guestCustomer = async (session, { fullName, phone, email }) => {
   return user;
 };
 
+/** The guest agreed: these details are offered for the next WhatsApp orders. Kept on the guest record, not on any account. */
+export const rememberGuestAddress = (userId, { fullName, phone, email, street, city, province, postalCode }) => User.updateOne(
+  { _id: userId, guest: true },
+  { $set: { address: { street, city, province, postalCode, country: 'Pakistan' }, savedContact: { fullName, phone, email, savedAt: new Date() } } },
+  { runValidators: true },
+);
+
 /** The chat is nobody's account any more. */
 export const disconnect = async (session) => {
   await SupportSession.updateOne({ _id: session._id }, { $set: { user: null, 'whatsapp.linkedUntil': null, ...FORGET } });
@@ -113,8 +120,8 @@ export const connectWithCode = async (session, code) => {
   else if (session.user && !session.user.equals(user._id)) await disconnect(session);
   const linkedUntil = new Date(Date.now() + supportSettings().whatsapp.linkDays * 24 * 60 * 60 * 1000);
   await SupportSession.updateOne({ _id: session._id }, { $set: { user: user._id, 'whatsapp.linkedUntil': linkedUntil } });
-  // An order in progress carries on with the details saved on the account (asked first), not the ones typed before
-  await SupportSession.updateOne({ _id: session._id, 'checkout.status': { $in: ['collecting', 'confirming'] } }, { $set: { 'checkout.status': 'collecting', 'checkout.addressSource': '', 'checkout.address': {} } });
+  // An order in progress carries on with the details saved on the account (asked first); what was typed only fills what the account lacks
+  await SupportSession.updateOne({ _id: session._id, 'checkout.status': { $in: ['collecting', 'confirming'] } }, { $set: { 'checkout.status': 'collecting', 'checkout.addressSource': '', 'checkout.saveChoice': '', 'checkout.saveFor': '' } });
   session.user = user._id;
   return { user, who: maskEmail(user.email) };
 };

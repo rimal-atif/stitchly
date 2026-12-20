@@ -15,6 +15,7 @@ import { placeDirectOrder } from './orderService.js';
 import { emitEvent, orderCreatedEvent } from './automationEvents.js';
 import { verifyNewOrder } from './orderVerificationService.js';
 import { prepareOrderNotification } from './orderNotificationService.js';
+import { guestCustomer } from './whatsappAccountService.js';
 import { publicPriceFields } from '../utils/pricing.js';
 
 /*
@@ -34,14 +35,18 @@ import { publicPriceFields } from '../utils/pricing.js';
  *   never create a second order.
  * - The price and total the customer confirmed are passed as expectedTotal: if anything changed in the meantime
  *   the order is refused and a fresh summary is shown.
- * - Logged-in customers only (the website has no guest checkout). Saved details are read from the account of the
+ * - On the website only logged-in customers can order (it has no guest checkout). On WhatsApp a customer without a
+ *   connected account gives the delivery details and an e-mail address in the chat; the order then belongs to a
+ *   customer record of that WhatsApp contact alone (whatsappAccountService.guestCustomer). Saved details are read from the account of the
  *   verified login (never from anything in the message) and are never changed here.
  */
 
 const MAX_TEXT_FIELD = 250;
 const ACTIVE = ['collecting', 'confirming', 'placing'];
 const ADDRESS_FIELDS = ['fullName', 'phone', 'street', 'city'];
+const GUEST_FIELDS = [...ADDRESS_FIELDS, 'email'];
 const FIELD_QUESTIONS = {
+  email: 'Which email address should we send the order confirmation to?',
   fullName: 'Who should we deliver to? Please type the full name for the delivery.',
   phone: 'Which mobile number should the courier call? (e.g. 0300 1234567)',
   street: 'Please type the delivery address — house, street and area.',
@@ -103,7 +108,7 @@ export const parseQuantity = (text, { bare = false } = {}) => {
 export const parseSize = (text, sizes = [], { bare = false } = {}) => {
   if (!sizes.length) return null;
   const t = ` ${text.toLowerCase()} `;
-  for (const [word, code] of Object.entries(SIZE_WORDS)) if (t.includes(` ${word} `) && matchOption(sizes, code)) return matchOption(sizes, code);
+  for (const [word, code] of Object.entries(SIZE_WORDS)) if (new RegExp(String.raw`(?:^|[\s,(])${word}(?=$|[\s,.!?)])`).test(t) && matchOption(sizes, code)) return matchOption(sizes, code);
   const explicit = t.match(/\bsize\s*(?:to|is|:|=)?\s*([a-z0-9-]{1,10})\b/);
   if (explicit) return matchOption(sizes, explicit[1]) || '__invalid__:' + explicit[1].toUpperCase();
   // a size code on its own ("M", "in L"), compared as a whole word against the product's sizes
@@ -123,7 +128,7 @@ export const parseColor = (text, colors = []) => {
   return hits.length === 1 ? hits[0] : null;
 };
 
-const ordinalIn = (text) => {
+export const ordinalIn = (text) => {
   const t = text.toLowerCase();
   if (/\b(?:last|final)\s+(?:one|item|product|option|dress|suit|outfit|piece)\b/.test(t)) return -1;
   const m = t.match(/\b(first|second|third|fourth|fifth|sixth|1st|2nd|3rd|4th|5th|6th)\b/) || t.match(/\b(?:number|no\.?|#|option|item)\s*([1-6])\b/);
@@ -136,10 +141,11 @@ const words = (s) => s.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).
 
 // ---------- loading what the draft points at ----------
 
-const lastShownProducts = async (session) => {
-  const msg = await SupportMessage.findOne({ session: session._id, role: 'ai', productIds: { $exists: true, $ne: [] } })
-    .sort({ seq: -1 }).select('+productIds').lean();
-  return msg?.productIds || [];
+export const lastShownProducts = async (session, { list = false } = {}) => {
+  const shown = await SupportMessage.find({ session: session._id, role: 'ai', 'productIds.0': { $exists: true } })
+    .sort({ seq: -1 }).limit(list ? 10 : 1).select('+productIds').lean();
+  // "the second one" means the last LIST, also after one of its pieces was looked at on its own
+  return ((list && shown.find((m) => m.productIds.length > 1)) || shown[0])?.productIds || [];
 };
 
 /**
@@ -154,8 +160,9 @@ export const resolveProduct = async ({ text, session, pageProductId, actionProdu
   const shown = await lastShownProducts(session);
   const ord = ordinalIn(text);
   if (ord && shown.length) {
-    const id = ord === -1 ? shown.at(-1) : shown[ord - 1];
-    if (!id) return { invalidChoice: true, count: shown.length };
+    const list = await lastShownProducts(session, { list: true });
+    const id = ord === -1 ? list.at(-1) : list[ord - 1];
+    if (!id) return { invalidChoice: true, count: list.length };
     const product = await findVisibleProduct(id);
     return product ? { product } : { gone: true };
   }
@@ -203,6 +210,8 @@ export const productCard = (p) => ({
   fabric: p.fabric,
   stockStatus: stockStatus(p.stock),
   orderable: p.stock > 0,
+  sizes: p.sizes,
+  colors: p.colors,
 });
 
 const loadAccount = (userId) => User.findById(userId).select('name email phone address role').lean();
@@ -224,6 +233,25 @@ const checkAddress = (address) => {
   return { errors, address: data.deliveryAddress };
 };
 
+// A WhatsApp guest's details from their last order, offered again for a limited time and only after a yes
+const guestDetails = async (user) => {
+  const since = new Date(Date.now() - supportSettings().whatsapp.linkDays * 24 * 60 * 60 * 1000);
+  const last = user && await Order.findOne({ customer: user._id, createdAt: { $gte: since } }).sort({ createdAt: -1 }).select('deliveryAddress').lean();
+  const a = last?.deliveryAddress || {};
+  return Object.fromEntries([...GUEST_FIELDS, 'province', 'postalCode'].map((k) => [k, clean(a[k])]));
+};
+
+/** Several details in one message ("Sara Khan, 0300 1234567, House 5 Street 2, Lahore, sara@…"). {} when it is one answer. */
+export const parseDelivery = (text) => {
+  const raw = String(text);
+  const email = raw.match(/[^\s,;<>]+@[^\s,;<>]+\.[a-z]{2,}/i)?.[0] || '';
+  const phone = raw.match(/(?<!\d)(?:\+?92|0092|0)[ -]?3\d{2}[ -]?\d{3}[ -]?\d{4}(?!\d)/)?.[0] || '';
+  const labels = /^\W*(?:full name|name|naam|phone(?: number)?|mobile(?: number)?|number|contact|email(?: address)?|e-mail|delivery address|address|pata|city|shehar)\s*[:=-]\s*/i;
+  const parts = raw.replace(email, '\n').replace(phone, '\n').split(/[\n,;]+/).map((p) => clean(p.replace(labels, ''))).filter((p) => /[\p{L}\d]/u.test(p) && !labels.test(`${p}:`));
+  if (!phone || parts.length < 3 || /\d/.test(parts[0]) || /\d/.test(parts.at(-1))) return {};
+  return { fullName: parts[0], phone, street: parts.slice(1, -1).join(', '), city: parts.at(-1), ...(email ? { email } : {}) };
+};
+
 const describeAddress = (a) => [a.fullName, a.phone, [a.street, a.city, a.province, a.postalCode].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
 
 // ---------- the draft ----------
@@ -237,6 +265,7 @@ const freshDraft = (product) => ({
   quantity: 0,
   awaiting: '',
   addressSource: '',
+  guest: false,
   address: {},
   quote: undefined,
   version: 0,
@@ -317,8 +346,9 @@ const advance = async ({ session, draft, user, product, intro = '' }) => {
     return say(`I can't order ${asked} — ${product.stock < asked ? `only ${product.stock} ${product.stock === 1 ? 'is' : 'are'} in stock` : `the most per order is ${MAX_QTY_PER_ITEM}`}. How many would you like (up to ${maxQty})?`, draft.prompt);
   }
 
-  // Ordering needs an account (the website has no guest checkout)
-  if (!user?._id) {
+  // Ordering needs an account on the website (it has no guest checkout); on WhatsApp the details are asked for here
+  const guest = session.channel === 'whatsapp' && (!user?._id || user.guest);
+  if (!user?._id && !guest) {
     draft.awaiting = 'login';
     draft.prompt = { step: 'login', product: card };
     await saveDraft(session, draft);
@@ -326,11 +356,12 @@ const advance = async ({ session, draft, user, product, intro = '' }) => {
   }
 
   // Delivery details: from the account of the verified login, used only after the customer agrees
-  const account = await loadAccount(user._id);
-  const saved = savedDetails(account);
+  const saved = guest ? await guestDetails(user) : savedDetails(await loadAccount(user._id));
+  const fields = guest ? GUEST_FIELDS : ADDRESS_FIELDS;
+  const withEmail = (a) => (guest ? a : { ...a, email: saved.email });
   if (!draft.addressSource) {
     const { errors, address } = checkAddress(saved);
-    const blocking = ADDRESS_FIELDS.filter((f) => errors[f]);
+    const blocking = fields.filter((f) => errors[f]);
     if (!blocking.length) {
       const shown = { ...address, ...(errors.postalCode ? { postalCode: '' } : {}), ...(errors.province ? { province: '' } : {}) };
       draft.awaiting = 'use_saved';
@@ -341,17 +372,18 @@ const advance = async ({ session, draft, user, product, intro = '' }) => {
     // Use what is valid, ask only for what is missing or invalid
     draft.addressSource = 'custom';
     draft.address = Object.fromEntries(Object.entries(address).filter(([k, v]) => v && !errors[k]));
-    draft.address.email = saved.email;
+    if (!guest) draft.address.email = saved.email;
     const first = blocking[0];
     const why = saved[first] ? `the ${FIELD_LABELS[first]} saved on your account doesn't look valid` : `your account has no ${FIELD_LABELS[first]} saved`;
     draft.awaiting = first;
     draft.prompt = { step: 'field', field: first, product: card };
     await saveDraft(session, draft);
+    if (guest) return say(`To deliver this order I need a few details. ${FIELD_QUESTIONS[first]} (If you have a Stitchly account, you can get a code at ${supportSettings().whatsapp.storeUrl}/whatsapp and send it here to use your saved details.)`, draft.prompt);
     return say(`To deliver this order I need a few details — ${why}. ${FIELD_QUESTIONS[first]} (This is used for this order only; your saved profile is not changed.)`, draft.prompt);
   }
   if (draft.addressSource === 'custom') {
-    const { errors } = checkAddress({ ...draft.address, email: saved.email });
-    const missing = ADDRESS_FIELDS.find((f) => !draft.address[f] || errors[f]);
+    const { errors } = checkAddress(withEmail(draft.address));
+    const missing = fields.find((f) => !draft.address[f] || errors[f]);
     if (missing) {
       draft.awaiting = missing;
       draft.prompt = { step: 'field', field: missing, product: card };
@@ -361,10 +393,10 @@ const advance = async ({ session, draft, user, product, intro = '' }) => {
   }
 
   // Everything is known: price it from MongoDB and show the summary
-  const address = draft.addressSource === 'saved' ? checkAddress(saved).address : checkAddress({ ...draft.address, email: saved.email }).address;
+  const address = draft.addressSource === 'saved' ? checkAddress(saved).address : checkAddress(withEmail(draft.address)).address;
   if (draft.addressSource === 'saved') {
     const { errors } = checkAddress(saved);
-    if (ADDRESS_FIELDS.some((f) => errors[f])) {
+    if (fields.some((f) => errors[f])) {
       draft.addressSource = '';
       return advance({ session, draft, user, product, intro: 'Your saved details have changed.' });
     }
@@ -408,27 +440,46 @@ const advance = async ({ session, draft, user, product, intro = '' }) => {
 // ---------- placing the order ----------
 
 /** A "placing" draft left behind by a crash: finds the order if it was created, otherwise allows a new try. */
-const recoverPlacing = async (session, draft, user) => {
-  if (draft.status !== 'placing' || !draft.placingAt || Date.now() - new Date(draft.placingAt).getTime() < 2 * 60 * 1000) return draft;
-  const order = await Order.findOne({ customer: user?._id, createdAt: { $gte: draft.placingAt }, 'items.product': draft.product }).sort({ createdAt: 1 }).lean();
-  if (order) Object.assign(draft, { status: 'placed', orderNumber: order.orderNumber, placedAt: order.createdAt, awaiting: '', prompt: null });
+const orderOfAttempt = (draft, customer, since) =>
+  Order.findOne({ customer, createdAt: { $gte: since }, 'items.product': draft.product }).sort({ createdAt: 1 }).lean();
+const isPlaced = (draft, order) => Object.assign(draft, { status: 'placed', orderNumber: order.orderNumber, placedAt: order.createdAt, awaiting: '', placingAt: null, prompt: null });
+
+const recoverPlacing = async (session, draft, { now = false } = {}) => {
+  if (draft.status !== 'placing' || !draft.placingAt || (!now && Date.now() - new Date(draft.placingAt).getTime() < 2 * 60 * 1000)) return draft;
+  const order = session.user && await orderOfAttempt(draft, session.user, draft.placingAt);
+  if (order) isPlaced(draft, order);
   else Object.assign(draft, { status: 'confirming', awaiting: 'confirm' });
   await saveDraft(session, draft);
   return draft;
 };
 
+/**
+ * WhatsApp, after a restart in the middle of a message: the answer for an order that this message placed, or null.
+ * Nobody else works on this chat then, so an attempt that created no order is opened again at once.
+ */
+export const interruptedOrder = async (session, since) => {
+  const draft = await recoverPlacing(session, draftOf(session), { now: true });
+  return draft.status === 'placed' && new Date(draft.placedAt) >= new Date(since) ? placedReply(draft) : null;
+};
+
 const placedReply = (draft, already = false) => ({
   text: already
-    ? `Your order ${draft.orderNumber} has already been placed — I haven't created another one. You can follow it under My Orders.`
-    : `Your order is placed! 🎉 Order number ${draft.orderNumber} — total ${fmt(draft.quote.total)}, Cash on Delivery. You'll receive a confirmation email, and you can follow it under My Orders.`,
-  checkout: { step: 'placed', orderNumber: draft.orderNumber, total: draft.quote?.total, product: draft.prompt?.product, link: '/my-orders' },
+    ? `Your order ${draft.orderNumber} has already been placed — I haven't created another one. ${draft.guest ? 'You can ask me about it here at any time.' : 'You can follow it under My Orders.'}`
+    : `Your order is placed! 🎉 Order number ${draft.orderNumber} — total ${fmt(draft.quote.total)}, Cash on Delivery. You'll receive a confirmation email, and you can ${draft.guest ? 'ask me about it here at any time' : 'follow it under My Orders'}.`,
+  checkout: {
+    step: 'placed', orderNumber: draft.orderNumber, total: draft.quote?.total, product: draft.prompt?.product,
+    name: draft.productName, size: draft.size, color: draft.color, quantity: draft.quantity, paymentMethod: 'Cash on Delivery',
+    ...(already ? { already: true } : {}), ...(draft.guest ? {} : { link: '/my-orders' }),
+  },
 });
 
-const confirm = async ({ session, draft, user, version, placer }) => {
+const confirm = async ({ session, draft, user: viewer, version, placer }) => {
+  let user = viewer;
   if (draft.status === 'placed') return placedReply(draft, true);
   if (draft.status === 'placing') return { text: 'Your order is being placed right now — one moment, please.', checkout: { step: 'placing' } };
   if (draft.status !== 'confirming') return null;
-  if (!session.user || String(session.user) !== String(user._id)) {
+  const guest = session.channel === 'whatsapp' && (!user?._id || user.guest);
+  if (!guest && (!session.user || String(session.user) !== String(user._id))) {
     return { text: 'This chat was started before you logged in, so I can\'t place the order from it. Please tap "New conversation" and ask me again — it only takes a moment.' };
   }
   if (version !== undefined && Number(version) !== draft.version) {
@@ -441,7 +492,9 @@ const confirm = async ({ session, draft, user, version, placer }) => {
     return advance({ session, draft, user, product, intro: 'Some time has passed since the summary, so I checked everything again.' });
   }
 
-  orderLimiter.hit(String(user._id)); // throws 429 (shown to the customer) before anything is reserved
+  orderLimiter.hit(guest ? `whatsapp:${session._id}` : String(user._id)); // throws 429 (shown to the customer) before anything is reserved
+  if (guest) user = await guestCustomer(session, draft.address); // found again for the next order of this contact
+  draft.guest = guest;
   // The one atomic step that turns a summary into an order attempt: only one request can win it
   const claimed = await SupportSession.findOneAndUpdate(
     { _id: session._id, user: user._id, 'checkout.status': 'confirming', 'checkout.version': draft.version },
@@ -456,6 +509,7 @@ const confirm = async ({ session, draft, user, version, placer }) => {
 
   const line = { product: draft.product, size: draft.size, color: draft.color, quantity: draft.quantity };
   const checkout = { deliveryAddress: draft.address, customerNotes: '', paymentMethod: 'Cash on Delivery' };
+  const startedAt = claimed.checkout.placingAt;
   let order;
   try {
     order = await (placer || placeDirectOrder)(user, [line], checkout, draft.quote.total, { note: 'Order placed through the Stitchly AI assistant' });
@@ -481,10 +535,19 @@ const confirm = async ({ session, draft, user, version, placer }) => {
         return advance({ session, draft, user, product, intro: `${err.details[field]}.` });
       }
     }
-    // Anything else (database, network): nothing was created; the same summary can be confirmed again
+    console.warn(`[support] chat order could not be placed: ${err?.statusCode || ''} ${String(err?.message || '').slice(0, 120)}`);
+    // Anything else (database, network): when the order was saved although the answer got lost, it counts
+    const saved = await orderOfAttempt(draft, user._id, startedAt).catch(() => undefined);
+    if (saved === undefined) {
+      // Not even that can be read now: stays "placing" and is looked up again before anything else happens
+      return { text: 'Sorry — there was a technical problem and I can\'t see yet whether your order went through. Please don\'t order again now; ask me about it in a few minutes.', notice: 'Order not confirmed yet' };
+    }
+    if (saved) order = saved;
+  }
+  if (!order) {
+    // Nothing was created; the same summary can be confirmed again
     draft.status = 'confirming';
     await saveDraft(session, draft);
-    console.warn(`[support] chat order could not be placed: ${err?.statusCode || ''} ${String(err?.message || '').slice(0, 120)}`);
     return {
       text: 'Sorry — I couldn\'t place your order because of a technical problem. No order was created and nothing was reserved. You can tap "Confirm order" to try again, use the checkout page, or ask to talk to our team.',
       checkout: draft.prompt,
@@ -515,8 +578,9 @@ const confirm = async ({ session, draft, user, version, placer }) => {
 export const handleCheckoutTurn = async ({ session, user: viewer, text, action, pageProductId, placer, strictConfirm = false }) => {
   // Only a customer login can order (an admin browsing the shop is treated like a guest)
   const user = viewer?._id && viewer.role === 'customer' ? viewer : null;
+  const guest = session.channel === 'whatsapp' && (!user || user.guest);
   let draft = draftOf(session);
-  if (draft.status === 'placing') draft = await recoverPlacing(session, draft, user);
+  if (draft.status === 'placing') draft = await recoverPlacing(session, draft);
   const active = ACTIVE.includes(draft.status);
   const type = action?.type;
 
@@ -541,6 +605,8 @@ export const handleCheckoutTurn = async ({ session, user: viewer, text, action, 
     const product = found.product;
     const switching = active && String(draft.product) !== String(product._id);
     if (active && !switching && draft.status !== 'placed') {
+      const wanted = parseQuantity(text);
+      if (wanted) draft.quantity = wanted;
       // Same product again: keep what was chosen, carry on
       return advance({ session, draft: { ...draft, status: 'collecting' }, user, product, intro: '' });
     }
@@ -568,7 +634,7 @@ export const handleCheckoutTurn = async ({ session, user: viewer, text, action, 
   const product = await findVisibleProduct(draft.product);
 
   // ----- cancelling -----
-  if (type === 'cancel' || (!type && (CANCEL_RE.test(text) || (draft.awaiting === 'confirm' && NO_RE.test(text) && !CHANGE_RE.test(text))))) {
+  if (type === 'cancel' || (!type && ((CANCEL_RE.test(text) && !(GUEST_FIELDS.includes(draft.awaiting) && text.trim().split(/\s+/).length > 5)) || (draft.awaiting === 'confirm' && NO_RE.test(text) && !CHANGE_RE.test(text))))) {
     if (draft.status === 'placing') return { text: 'Your order is being placed right now — one moment, please.', checkout: { step: 'placing' } };
     Object.assign(draft, { status: 'cancelled', endedReason: 'customer', awaiting: '', prompt: null });
     await saveDraft(session, draft);
@@ -578,7 +644,7 @@ export const handleCheckoutTurn = async ({ session, user: viewer, text, action, 
   // ----- confirming -----
   const confirmWanted = type === 'confirm' || (!type && !strictConfirm && draft.awaiting === 'confirm' && CONFIRM_RE.test(text) && !CHANGE_RE.test(text));
   if (confirmWanted) {
-    if (!user?._id) return advance({ session, draft, user, product });
+    if (!user?._id && !guest) return advance({ session, draft, user, product });
     return confirm({ session, draft, user, version: type === 'confirm' ? action.value : undefined, placer });
   }
 
@@ -588,7 +654,7 @@ export const handleCheckoutTurn = async ({ session, user: viewer, text, action, 
   const colors = product?.colors || [];
   // While the customer types a name or an address, only explicit words change the size / colour / quantity
   // ("House 2, Block L" is an address, not quantity 2 in size L)
-  const freeForm = ADDRESS_FIELDS.includes(draft.awaiting) && !/\b(?:size|qty|quantity|colou?r|change)\b/i.test(text);
+  const freeForm = GUEST_FIELDS.includes(draft.awaiting) && !/\b(?:size|qty|quantity|colou?r|change)\b/i.test(text);
   // An unrelated question while an order waits ("do you have black suits in M?") never edits the draft:
   // a choice is taken from free text only when it was asked for, or the customer clearly asks for a change
   const question = /\?|^\s*(?:do|does|what|which|show|any|is|are|have|how|can you|could you|tell me)\b/i.test(text);
@@ -629,6 +695,8 @@ export const handleCheckoutTurn = async ({ session, user: viewer, text, action, 
   }
   if (!type && CHANGE_RE.test(text) && !changed) {
     if (/\b(?:address|deliver(?:y)?|ship(?:ping)?|city|location)\b/i.test(text)) { draft.addressSource = 'custom'; draft.address = { fullName: draft.address.fullName, phone: draft.address.phone, email: draft.address.email }; reopen(); }
+    else if (guest && /\be-?mail\b/i.test(text)) { draft.addressSource = 'custom'; draft.address.email = ''; reopen(); }
+    else if (/\bname\b/i.test(text)) { draft.addressSource = 'custom'; draft.address.fullName = ''; reopen(); }
     else if (/\b(?:phone|mobile|number)\b/i.test(text) && !parseQuantity(text)) { draft.addressSource = 'custom'; draft.address.phone = ''; reopen(); }
     else if (/\bsize\b/i.test(text)) { draft.size = ''; reopen(); }
     else if (/\b(?:quantity|qty)\b/i.test(text)) { draft.quantity = 0; reopen(); }
@@ -639,18 +707,22 @@ export const handleCheckoutTurn = async ({ session, user: viewer, text, action, 
     const no = type === 'use_saved' ? action.value === 'no' : NO_RE.test(text) || CHANGE_RE.test(text) || /\b(?:other|new) address\b/i.test(text);
     if (yes) { draft.addressSource = 'saved'; changed = true; }
     else if (no) {
-      const account = await loadAccount(user._id);
-      const saved = savedDetails(account);
+      const saved = guest ? await guestDetails(user) : savedDetails(await loadAccount(user._id));
       const { errors, address } = checkAddress(saved);
       draft.addressSource = 'custom';
       draft.address = { fullName: errors.fullName ? '' : address.fullName, phone: errors.phone ? '' : address.phone, email: saved.email, street: '', city: '' };
       changed = true;
     }
   }
-  if (!type && ADDRESS_FIELDS.includes(draft.awaiting) && !changed) {
+  const several = !type && freeForm ? parseDelivery(text) : {};
+  if (several.phone && !changed) {
+    const { errors, address } = checkAddress({ email: 'placeholder@example.com', ...draft.address, ...several });
+    for (const f of Object.keys(several)) if (!errors[f] && (guest || f !== 'email')) draft.address[f] = address[f];
+    changed = true;
+  } else if (!type && GUEST_FIELDS.includes(draft.awaiting) && !changed && !/\?\s*$/.test(text)) { // (a question is not an address)
     const value = clean(text).slice(0, MAX_TEXT_FIELD + 1);
     const field = draft.awaiting;
-    const attempt = { ...draft.address, [field]: value, email: draft.address.email || 'placeholder@example.com' };
+    const attempt = { ...draft.address, email: draft.address.email || 'placeholder@example.com', [field]: value };
     const { errors, address } = checkAddress(attempt);
     if (errors[field]) note = `${errors[field]}.`;
     else { draft.address[field] = address[field]; changed = true; }

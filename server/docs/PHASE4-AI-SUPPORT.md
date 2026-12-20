@@ -72,7 +72,27 @@ Chatwoot ──signed webhook──► /api/support/chatwoot/webhook ──► S
   once (unique Chatwoot id) and answered at most once; one worker per chat.
 - Right before sending: still `ai_active`? not sent before? no newer agent reply? Otherwise the answer is dropped. Only the
   result of something already done (order placed, order or cart changed) is always delivered.
-- An order needs a plain "yes", not a sentence containing one, and one written after the summary was sent.
+- An order needs a clear "yes" ("ok" or "thanks" is not one), not a sentence containing one, and one written after the
+  summary was sent.
 - A message that WAHA would run as a command (`wa/…`) can never be sent.
 - Delivery details are in the WhatsApp conversation itself, so agents can see them there (unlike in the copied website chats).
 - Tests: `tests/api/phaseT-whatsapp-ai.test.mjs`.
+
+### Context and complete orders in the chat (2026-12-20)
+- MongoDB decides what is available, not the AI. `assistantService.findProducts` returns available / sold_out / none_active /
+  not_found; an AI answer that contradicts it is replaced by the catalogue answer. Seasons, "warm", "sardi" and category names
+  all lead to the same search. If the catalogue cannot be read, the customer is told that availability can't be checked.
+- `SupportSession.memory` keeps the last search and its result, the stored messages keep what was shown, `checkout` keeps the
+  order. Nothing is kept only in memory, so a restart changes nothing. "Are you sure?" repeats the search and corrects an
+  earlier wrong answer.
+- `services/whatsappProductService.js` answers "the second one", "in black?", "its price?" from MongoDB without the AI.
+- Ordering needs no account and no cart: product, options, name, phone, address, city, e-mail, summary, YES. It ends in the
+  same `placeDirectOrder` and `order.created` event as the website. A connected account's saved address is offered first.
+- A customer without an account gets a guest record (`User.guest`) for this one Chatwoot contact: an internal login address
+  nobody can use, the given address in `contactEmail`. It is never matched to an account by phone or e-mail. Connecting an
+  account with the website code moves the guest orders there.
+- One order per confirmation: an atomic claim with the summary's version (valid 30 minutes). If the answer of the order service
+  is lost or the server restarts, the order is looked up before anything is tried again.
+- Messages with delivery details are marked `personal` and never sent to the AI.
+- Product photos are not sent (text with a link to the product page).
+- Tests: `tests/api/phaseZ-whatsapp-orders.test.mjs` (its own throwaway database).

@@ -199,7 +199,7 @@ const doCancel = async ({ session, customer, lang, action }) => {
     await closeAction(session);
     if (already) return { text: say(lang, 'cancelAlready', { number: order.orderNumber }), orders: [card(order, lang)] };
     // Automation: the same order.cancelled event as an admin cancellation (stored once; n8n sends the email)
-    const full = await Order.findById(order._id).populate('customer', 'name email phone communication').lean();
+    const full = await Order.findById(order._id).populate('customer', 'name email contactEmail phone communication').lean();
     const change = [...(full.statusHistory || [])].reverse().find((h) => h.to === 'Cancelled');
     await settleOrderNotification(full._id); // a held "order received" e-mail is released first (never left waiting)
     if (full.customer && change) await emitEvent(() => orderStatusEvent(full, full.customer, change));

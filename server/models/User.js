@@ -59,6 +59,10 @@ const userSchema = new mongoose.Schema(
       select: false, // never returned by queries unless explicitly requested
     },
     googleId: { type: String, select: false }, // Google's permanent user id, for accounts that use "Continue with Google"
+    // A customer who ordered on WhatsApp without a website account (services/whatsappAccountService.js). `email` is then an
+    // internal key nobody can log in with; `contactEmail` is the address they gave for the order e-mails.
+    guest: { type: Boolean, default: undefined },
+    contactEmail: { type: String, trim: true, lowercase: true, default: undefined, maxlength: 254 },
     phone: { type: String, trim: true, default: '' },
     role: { type: String, enum: USER_ROLES, default: 'customer' },
     address: { type: addressSchema, default: () => ({}) },

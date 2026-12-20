@@ -7,7 +7,8 @@ import { createRateLimiter, minutesText } from '../utils/rateLimit.js';
 import { chatLimiter } from '../controllers/assistantController.js';
 import { addMessage, aiReply, claimDelivery, clean, endUnfinished, expiry } from './supportService.js';
 import { handoverNote } from './supportSyncService.js';
-import { hasActiveCheckout, productCard } from './supportCheckoutService.js';
+import { productTurn } from './whatsappProductService.js';
+import { hasActiveCheckout, interruptedOrder, productCard } from './supportCheckoutService.js';
 import { hasOpenCartAction } from './supportCartService.js';
 import { hasOpenOrderAction } from './supportOrderActionService.js';
 import { hasOpenReorderAction } from './supportReorderService.js';
@@ -33,8 +34,11 @@ import * as chatwoot from './chatwootService.js';
  *   reply is sent.
  * - A message is answered at most once (unique Chatwoot id, one claim per message, one worker per chat), also after
  *   a restart. Messages that waited too long are left to the team.
- * - A WhatsApp number proves nothing about a Stitchly account. Cart, orders and checkout need a code that a
- *   logged-in customer gets on the website (whatsappAccountService.js).
+ * - A WhatsApp number proves nothing about a Stitchly account. The website cart, saved details and website orders
+ *   need a code that a logged-in customer gets on the website (whatsappAccountService.js).
+ * - Anyone can order here: product, details, summary, an explicit YES, then the same order placement as the website.
+ * - Questions about a piece shown before ("the second one", "in black?") are answered from MongoDB, without the AI
+ *   (whatsappProductService.js). What they refer to is read from the stored messages, so a restart changes nothing.
  * - Numbers, addresses, names and message texts are never logged.
  */
 const log = (msg) => console.log(`[whatsapp] ${msg}`);
@@ -217,6 +221,10 @@ const NO_START = /\b(?:no|nope|nah|nahi|nhi|nahin|nai|nae|rehne|rehny)\b|^\s*n\s
 const tokens = (text) => text.toLowerCase().replace(/ہاں|جی/g, ' yes ').replace(/نہیں/g, ' no ').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
 /** "yes", "haan ji", "ok confirm": nothing but a yes. A longer sentence is never taken as one. */
 export const isPlainYes = (text) => { const w = tokens(text); return w.length > 0 && w.length <= 5 && w.every((x) => YES_WORDS.has(x)) && YES_START.test(w.join(' ')); };
+// An order needs a clear yes: "ok", "theek hai" or "sure" may just mean "I have read it"
+const CLEAR_YES = /\b(?:yes|yeah|yep|yup|y|haan|han|haa|ji|jee|confirm|confirmed|order)\b/i;
+const ORDER_YES = new Set([...YES_WORDS, ...'now this to want i'.split(' ')]);
+export const isOrderYes = (text) => { const w = tokens(text); return w.length > 0 && w.length <= 8 && w.every((x) => ORDER_YES.has(x)) && CLEAR_YES.test(w.join(' ')) && YES_START.test(w.join(' ')); };
 export const isPlainNo = (text) => { const w = tokens(text); return w.length > 0 && w.length <= 5 && w.every((x) => NO_WORDS.has(x)) && NO_START.test(w.join(' ')); };
 const WANTS_PERSON = /^\W*(?:agent|human|person|team|representative|support|insaan|banda)\W*$|\b(?:insaan|insan|bande?|agent|team|staff|owner|malik|kisi)\b.{0,20}\b(?:se|sy)\b.{0,10}\b(?:baat|bat)\b|\b(?:agent|insaan)\s+(?:chahiye|chahye|please|plz)\b/i;
 const DISCONNECT = /^\W*(?:disconnect|log ?out|sign ?out)\W*$/i;
@@ -224,7 +232,10 @@ const DISCONNECT = /^\W*(?:disconnect|log ?out|sign ?out)\W*$/i;
 /** The action a short answer stands for, given what the last answer offered. Returns { action }, { bad } or {}. */
 export const shortAnswer = (text, reply) => {
   if (!reply) return {};
-  if (reply.yes && isPlainYes(text)) return { action: reply.yes };
+  if (reply.yes?.type === 'confirm') {
+    if (isOrderYes(text)) return { action: reply.yes };
+    if (isPlainYes(text)) return { unclear: true };
+  } else if (reply.yes && isPlainYes(text)) return { action: reply.yes };
   if (reply.no && isPlainNo(text)) return { action: reply.no };
   const options = reply.options || [];
   if (!options.length) return {};
@@ -246,10 +257,11 @@ export const shortAnswer = (text, reply) => {
 
 // ---------- answering ----------
 
-const saveAnswer = async (session, msg, { text, out, options = [], yes = null, no = null, productIds, must, role = 'ai' }) => {
+const saveAnswer = async (session, msg, { text, out, options = [], yes = null, no = null, productIds, must, personal, role = 'ai' }) => {
   await addMessage(session, {
     role, text, out: safeToSend(out ?? text), replyTo: msg.chatwootMessageId,
     ...(productIds?.length ? { productIds } : {}),
+    ...(personal ? { personal } : {}),
     forward: { status: 'pending', attempts: 0, ...(must ? { must: true } : {}) },
   });
   if (role === 'ai') await SupportSession.updateOne({ _id: session._id }, { $set: { 'whatsapp.reply': options.length || yes || no ? { options, yes, no } : null } });
@@ -283,7 +295,7 @@ const answerFor = async (session, msg, { lang, tests }) => {
     const connected = TEXT.connected(lang, result.who, linkDays);
     // Carry on with what needed the account
     const now = await load(session._id);
-    const action = now.checkout?.awaiting === 'login' && hasActiveCheckout(now) ? { type: 'continue', value: '' }
+    const action = hasActiveCheckout(now) ? { type: 'continue', value: '' }
       : now.cartAction?.awaiting === 'login' && hasOpenCartAction(now) ? { type: 'cart_continue', value: '' } : null;
     if (!action) return { text: connected };
     const next = await runEngine(now, msg, { text: 'Continue', action, user: result.user, lang, tests });
@@ -291,7 +303,7 @@ const answerFor = async (session, msg, { lang, tests }) => {
   }
   const user = await connectedCustomer(session);
   if (DISCONNECT.test(text)) {
-    if (!session.user && !user) return { text: TEXT.notConnected(lang) };
+    if (!user || user.guest) return { text: TEXT.notConnected(lang) };
     await disconnect(session);
     return { text: TEXT.disconnected(lang) };
   }
@@ -305,6 +317,7 @@ const answerFor = async (session, msg, { lang, tests }) => {
   if (!seen && (short.action || (isWaiting(session) && (YES_START.test(text) || NO_START.test(text))))) {
     return { text: TEXT.checkFirst(lang), keep: offered };
   }
+  if (seen && short.unclear) return { text: TEXT.sayYes(lang), keep: offered };
   if (seen && short.bad) return { text: TEXT.badNumber(lang, short.bad), keep: offered };
   if (seen && short.action?.type === 'product') {
     const product = await findVisibleProduct(short.action.value);
@@ -312,6 +325,11 @@ const answerFor = async (session, msg, { lang, tests }) => {
       const view = renderProduct({ ...productCard(product), stock: product.stock, sizes: product.sizes, colors: product.colors }, { lang, url });
       return { ...view, text: product.name, out: view.text, productIds: [String(product._id)] };
     }
+  }
+  if (!short.action && !hasOpenCartAction(session) && !hasOpenOrderAction(session) && !hasOpenReorderAction(session)) {
+    const turn = await productTurn({ session, text, lang, url });
+    if (turn?.order) return runEngine(session, msg, { text: detectLanguage(text) === 'en' ? text : normalize(text), action: { type: 'order_product', value: turn.order }, user, lang, tests });
+    if (turn) return turn;
   }
   // A lone yes/no with nothing to confirm never reaches the ordering steps
   if (!short.action && !isWaiting(session) && isPlainNo(text)) return { text: TEXT.noAnswerOpen(lang) };
@@ -329,10 +347,12 @@ const runEngine = async (session, msg, { text, action, user, lang, tests }) => {
     reply = { text: err.message };
   }
   const now = await SupportSession.findById(session._id).select('lang').lean();
-  const view = renderReply(reply, { lang: now?.lang || lang, url: settings().storeUrl });
+  const view = renderReply(reply, { lang: now?.lang || lang, url: settings().storeUrl, guest: Boolean(user?.guest) });
   return {
     ...view, text: reply.text, out: view.text,
-    productIds: reply.productIds?.length ? reply.productIds : (reply.products || []).map((p) => String(p._id)),
+    // (the piece being ordered or added is what "it" means next)
+    productIds: reply.productIds?.length ? reply.productIds : (reply.products?.length ? reply.products : [reply.checkout?.product || reply.cart?.product].filter(Boolean)).map((p) => String(p._id)),
+    personal: Boolean(reply.checkout?.delivery),
     must: reply.checkout?.step === 'placed' || Boolean(reply.orderChanged) || Boolean(reply.cartChanged),
   };
 };
@@ -359,7 +379,12 @@ const answerOne = async (session, msg, tests) => {
   if (Date.now() - msg.createdAt.getTime() > settings().maxAgeMs) return finish();
   if (!claimed) {
     const done = await SupportMessage.exists({ session: session._id, replyTo: msg.chatwootMessageId, role: { $in: ['ai', 'system'] } });
-    if (!done) await saveAnswer(session, msg, { text: TEXT.failed(lang) });
+    if (!done) {
+      // Was it this message that placed an order? Then the customer is told, instead of being asked to try again
+      const order = await interruptedOrder(session, msg.answeringAt);
+      const view = order && renderReply(order, { lang, url: settings().storeUrl });
+      await saveAnswer(session, msg, order ? { ...view, text: order.text, out: view.text, must: true } : { text: TEXT.failed(lang) });
+    }
     return finish();
   }
 
@@ -385,7 +410,7 @@ const answerOne = async (session, msg, tests) => {
     answer = await answerFor(session, msg, { lang, tests });
   } catch (err) {
     log(`answer failed: ${err?.name || 'Error'} ${String(err?.message || err).slice(0, 160)}`);
-    answer = { text: TEXT.failed(lang) };
+    answer = { text: /^Mongo/.test(err?.name) ? TEXT.cannotCheck(lang) : TEXT.failed(lang) };
   }
   // A person may have taken over meanwhile. What was already done (an order, a cart change) is still told.
   const now = await load(session._id);

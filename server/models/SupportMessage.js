@@ -38,6 +38,7 @@ const supportMessageSchema = new mongoose.Schema(
     // WhatsApp only: is the AI's answer to this customer message still due, and the text that was sent for an answer
     answer: { type: String, enum: ['pending', 'done'], default: undefined },
     out: { type: String, default: undefined, select: false },
+    personal: { type: Boolean, default: undefined }, // delivery details: never part of what the AI is shown
     replyTo: { type: Number, default: undefined }, // Chatwoot id of the customer message this answers
     forward: {
       status: { type: String, enum: ['pending', 'sent', 'dropped'], default: undefined },

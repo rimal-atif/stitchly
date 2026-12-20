@@ -31,7 +31,7 @@ const toListRow = (o) => ({
   customer: {
     _id: o.customer?._id || null,
     name: o.customer?.name || o.deliveryAddress?.fullName || 'Deleted customer',
-    email: o.customer?.email || o.deliveryAddress?.email || '',
+    email: o.customer?.contactEmail || o.customer?.email || o.deliveryAddress?.email || '',
     exists: Boolean(o.customer?._id),
   },
   itemCount: o.items.reduce((sum, i) => sum + i.quantity, 0),
@@ -50,6 +50,10 @@ const toAdminOrder = (o) => {
   if (customer && customer.communication !== undefined) {
     const { communication, ...rest } = customer; // eslint-disable-line no-unused-vars
     customer = rest;
+  }
+  if (customer?.contactEmail) {
+    const { contactEmail, ...rest } = customer; // a WhatsApp guest: the address they gave, not the internal key
+    customer = { ...rest, email: contactEmail };
   }
   return {
     ...order,
@@ -98,7 +102,7 @@ export const listOrders = async (query = {}) => {
 
   const [orders, total] = await Promise.all([
     Order.find(filter)
-      .populate('customer', 'name email')
+      .populate('customer', 'name email contactEmail')
       .sort({ createdAt: sort === 'oldest' ? 1 : -1, _id: sort === 'oldest' ? 1 : -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -129,13 +133,13 @@ export const orderStats = async () => {
 };
 
 export const getOrderById = async (id) => {
-  const order = await Order.findById(id).populate('customer', 'name email phone').lean();
+  const order = await Order.findById(id).populate('customer', 'name email contactEmail phone').lean();
   if (!order) throw new ApiError(404, 'Order not found');
   return toAdminOrder(order);
 };
 
 // communication = the customer's WhatsApp/marketing consent (read by the automation events; never sent to the admin UI)
-const reload = (id) => Order.findById(id).populate('customer', 'name email phone communication').lean();
+const reload = (id) => Order.findById(id).populate('customer', 'name email contactEmail phone communication').lean();
 
 const entryFor = (action, admin, order) => ({
   action,

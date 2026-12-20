@@ -57,6 +57,8 @@ export const detectReorderIntent = (norm, raw = norm) => {
   const number = numberIn(raw);
   if (/\b(?:refunds?|returns?|damaged|defective|wrong|missing|complain\w*|dispute)\b/.test(t)) return null; // the team
   if (/\b(?:cancel|track\w*|where|status|dispatched|deliver\w*|arrived|change|modify)\b/.test(t) && !/\b(?:again|repeat|reorder)\b/.test(t)) return null; // Milestone 3
+  // "Are you sure? Check again": about the last answer, not about buying something again
+  if (/\b(?:check|look|search)\b.{0,12}\bagain\b|\bagain\b.{0,12}\b(?:check|look|search)\b|\byou sure\b/.test(t) && !number && !/\b(?:orders?|ordered|bought|purchased|buy|reorder|repeat)\b/.test(t)) return null;
   const again = /\b(?:again|repeat|reorder|re-order|last time|bought|purchased|ordered)\b/.test(t);
   const pastOrder = /\b(?:last|previous|past|earlier|pichl\w*)\s+(?:\w+\s+)?(?:orders?|purchases?)\b/.test(t) || Boolean(number);
 

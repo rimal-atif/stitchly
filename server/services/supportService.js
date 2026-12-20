@@ -10,7 +10,7 @@ import { answerQuestion } from './assistantService.js';
 import { answerOrderQuestion, isOrderQuestion, isPolicyQuestion, wantsHuman } from './supportOrderService.js';
 import * as chatwoot from './chatwootService.js';
 import { privateAnswer, syncChat } from './supportSyncService.js';
-import { checkoutReminder, endDraftForHandover, handleCheckoutTurn, hasActiveCheckout, isPlaceOrderRequest } from './supportCheckoutService.js';
+import { checkoutReminder, endDraftForHandover, handleCheckoutTurn, hasActiveCheckout, isPlaceOrderRequest, parseDelivery } from './supportCheckoutService.js';
 import { endCartActionForHandover, handleCartTurn, hasOpenCartAction } from './supportCartService.js';
 import { detectOrderIntent, endOrderActionForHandover, handleOrderTurn, hasOpenOrderAction } from './supportOrderActionService.js';
 import { detectLanguage, normalize, replyLanguage, say } from './supportLanguage.js';
@@ -216,7 +216,7 @@ export const getSessionForBrowser = async ({ token, user, after, seen }) => {
 
 // The last few turns, in the format the Boutique Assistant expects (server-side copy, not trusted from the browser)
 const historyFor = async (session, beforeSeq) => {
-  const turns = await SupportMessage.find({ session: session._id, role: { $in: ['customer', 'ai'] }, seq: { $lt: beforeSeq } })
+  const turns = await SupportMessage.find({ session: session._id, role: { $in: ['customer', 'ai'] }, personal: { $ne: true }, seq: { $lt: beforeSeq } })
     .sort({ seq: -1 }).limit(10).select('+productIds role text').lean();
   return turns.reverse().map((m) => ({ role: m.role === 'customer' ? 'user' : 'assistant', text: short(m.text || '', 1200), ...(m.role === 'ai' ? { productIds: m.productIds || [] } : {}) }));
 };
@@ -232,9 +232,13 @@ const ROMAN_CHECKOUT = [
   [/Who should we deliver to\? Please type the full name for the delivery\./, 'Order kis naam par deliver karna hai? Poora naam likh dein.'],
   [/Which mobile number should the courier call\? \(e\.g\. 0300 1234567\)/, 'Courier kis mobile number par call kare? (jaise 0300 1234567)'],
   [/Please type the delivery address — house, street and area\./, 'Delivery address likh dein — ghar, gali aur area.'],
+  [/To deliver this order I need a few details\./, 'Order deliver karne ke liye kuch details chahiye.'],
+  [/\(If you have a Stitchly account, you can get a code at (\S+) and send it here to use your saved details\.\)/, '(Agar aap ka Stitchly account hai to $1 se code le kar yahan bhej dein, phir saved details use ho jayengi.)'],
+  [/Which email address should we send the order confirmation to\?/, 'Order confirmation kis email address par bhejein?'],
   [/Which city should we deliver to\?/, 'Kis city mein deliver karna hai?'],
   [/^Here is your order summary: (.+?); delivery (.+?); total (Rs [\d,]+), Cash on Delivery\. Please check the details and tap "Confirm order" \(or tell me what to change\)\.$/,
     'Aap ka order summary: $1; delivery $2; total $3, Cash on Delivery. Details check kar ke "Confirm order" dabayein (ya batayein kya change karna hai).'],
+  [/^Your order is placed! 🎉 Order number (\S+) — total (Rs [\d,]+), Cash on Delivery\. .*here at any time\.$/, 'Aap ka order place ho gaya! 🎉 Order number $1 — total $2, Cash on Delivery. Confirmation email aa jayegi, aur order ke baare mein yahan kabhi bhi pooch sakte hain.'],
   [/^Your order is placed! 🎉 Order number (\S+) — total (Rs [\d,]+), Cash on Delivery\. .+$/, 'Aap ka order place ho gaya! 🎉 Order number $1 — total $2, Cash on Delivery. Confirmation email aa jayegi, aur "My Orders" mein order dekh sakte hain.'],
   [/^No problem — I've cancelled that\. No order was placed for (.+?)\. .+$/, 'Theek hai — cancel kar diya. $1 ka koi order place nahi hua. Aur kuch dhoondne mein help chahiye?'],
   [/^To place the order, please log in or create a free account — I've kept your choice \((.+?)\)\..*$/, 'Order place karne ke liye login kar lein ya free account bana lein — aap ki choice ($1) save hai. Login ke baad yahan "Continue" dabayein.'],
@@ -251,9 +255,29 @@ const endDraftQuietly = (session) =>
 
 const HANDOVER_OFF_TEXT = 'Chat with our team is not available right now — I can still help you find products here.';
 
+// The message itself answers the open delivery question (an address may contain words that mean something elsewhere)
+const answersDelivery = (awaiting, text) => {
+  if (/\?\s*$/.test(text)) return false;
+  if (parseDelivery(text).phone) return ['fullName', 'phone', 'street', 'city', 'email'].includes(awaiting);
+  if (awaiting === 'street') return /\d/.test(text) && text.trim().split(/\s+/).length > 2;
+  if (awaiting === 'phone') return text.replace(/\D/g, '').length >= 10;
+  return awaiting === 'email' && text.includes('@');
+};
+
 // `strictConfirm` (WhatsApp): an order is placed only by the explicit confirm action, never by a longer sentence
 export const aiReply = async ({ session, customerMsg, input, user, beforeProvider, provider, placer, outfitProvider, strictConfirm = false }) => {
   const text = input.text;
+  // A WhatsApp guest has orders, but no website account: cart and purchase history need one
+  const account = user?.guest ? undefined : user;
+  const asked = hasActiveCheckout(session) ? session.checkout.awaiting : '';
+  const given = !input.action && answersDelivery(asked, text);
+  if (given || (!input.action && (['fullName', 'phone', 'street', 'city', 'email'].includes(asked) || privateAnswer(session)))) {
+    await SupportMessage.updateOne({ _id: customerMsg._id }, { $set: { personal: true } });
+  }
+  if (given) {
+    const reply = await handleCheckoutTurn({ session, user, text, placer, strictConfirm });
+    if (reply) return replyLanguage('ok', session.lang) === 'roman_ur' ? romanCheckout(reply) : reply;
+  }
   const canHandover = isHandoverConfigured();
 
   if (!input.action && wantsHuman(text)) {
@@ -279,7 +303,7 @@ export const aiReply = async ({ session, customerMsg, input, user, beforeProvide
   // Not while a chat order (Milestone 1) is being collected, unless the message clearly asks to buy again.
   const isReorderAction = REORDER_ACTIONS.includes(type);
   if (isReorderAction || (!type && (!hasActiveCheckout(session) || session.focus === 'reorder' || /\b(?:again|repeat|reorder|bought|last time)\b/i.test(norm)))) {
-    const reorder = await handleReorderTurn({ session, user, norm, raw: text, lang, action: isReorderAction ? input.action : null });
+    const reorder = await handleReorderTurn({ session, user: account, norm, raw: text, lang, action: isReorderAction ? input.action : null });
     if (reorder) return reorder.handoverOffered && !canHandover ? { ...reorder, handoverOffered: false } : reorder;
   }
 
@@ -306,21 +330,21 @@ export const aiReply = async ({ session, customerMsg, input, user, beforeProvide
   const cartFirst = type.startsWith('cart_')
     || (!type && !placing && !(checkoutActive && session.focus !== 'cart'));
   if (cartFirst) {
-    const cart = await handleCartTurn({ session, user, norm, lang, action: input.action, pageProductId: input.productId, checkoutActive, outfitProvider, beforeProvider });
+    const cart = await handleCartTurn({ session, user: account, norm, lang, action: input.action, pageProductId: input.productId, checkoutActive, outfitProvider, beforeProvider });
     if (cart) {
       if (cart.endCheckout && checkoutActive) await endDraftQuietly(session);
       return cart;
     }
   } else if (checkoutActive && !type && !placing) {
     // An order is being collected, but the customer may also be asking about the cart ("mera cart dikhao")
-    const cart = await handleCartTurn({ session, user, norm, lang, pageProductId: input.productId, checkoutActive, outfitProvider, beforeProvider, onlyClearIntent: true });
+    const cart = await handleCartTurn({ session, user: account, norm, lang, pageProductId: input.productId, checkoutActive, outfitProvider, beforeProvider, onlyClearIntent: true });
     if (cart) return cart;
   }
 
   // Ordering comes before the policy/order rules: "No, cancel it" here means the draft, not a placed order.
   // Roman Urdu answers are read from the normalised text, except free-form address answers (kept as typed).
   const awaiting = session.checkout?.awaiting || '';
-  const freeForm = ['fullName', 'phone', 'street', 'city'].includes(awaiting);
+  const freeForm = ['fullName', 'phone', 'street', 'city', 'email'].includes(awaiting);
   const checkoutText = lang === 'roman_ur' && !freeForm ? norm : text;
   const checkout = await handleCheckoutTurn({ session, user, text: checkoutText, action: type.startsWith('cart_') ? null : input.action, pageProductId: input.productId, placer, strictConfirm });
   if (checkout) {
@@ -349,19 +373,31 @@ export const aiReply = async ({ session, customerMsg, input, user, beforeProvide
   }
 
   const history = await historyFor(session, customerMsg.seq);
-  const result = await answerQuestion({ message: text, history, ...(input.productId ? { productId: input.productId } : {}) }, { beforeProvider, lang, normalized: norm === text ? undefined : norm, normalizer: (t) => (detectLanguage(t) === 'en' ? t : normalize(t)), ...(provider ? { provider, aiEnabled: true } : {}) });
+  const result = await answerQuestion({ message: text, history, ...(input.productId ? { productId: input.productId } : {}) }, { beforeProvider, lang, memory: session.memory, normalized: norm === text ? undefined : norm, normalizer: (t) => (detectLanguage(t) === 'en' ? t : normalize(t)), ...(provider ? { provider, aiEnabled: true } : {}) });
+  if (result.memory) {
+    await SupportSession.updateOne({ _id: session._id }, { $set: { memory: result.memory } });
+    session.memory = result.memory;
+  }
+  // "I'll go for the velvet one": starts the order steps for a product it was shown. Nothing is ordered without the summary and a yes.
+  if (result.intent?.intent === 'place_order' && result.intent.productId && !type && !checkoutActive) {
+    const started = await handleCheckoutTurn({ session, user, text: norm, action: { type: 'order_product', value: result.intent.productId }, strictConfirm });
+    if (started) {
+      await SupportSession.updateOne({ _id: session._id }, { $set: { focus: 'checkout' } });
+      return lang === 'roman_ur' ? romanCheckout(started) : started;
+    }
+  }
   // Gemini may recognise a cart request the rules did not ("cart ko update kar dein, black wala nahi chahiye").
   // It only names the intent and one of the products it was shown; the cart service checks everything again.
   if (result.intent && !type && ['reorder', 'show_purchases'].includes(result.intent.intent)) {
-    const reorder = await handleReorderTurn({ session, user, norm, raw: text, lang, aiIntent: result.intent });
+    const reorder = await handleReorderTurn({ session, user: account, norm, raw: text, lang, aiIntent: result.intent });
     if (reorder) return reorder.handoverOffered && !canHandover ? { ...reorder, handoverOffered: false } : reorder;
   }
   if (result.intent && !type && ['track_order', 'cancel_order', 'modify_order'].includes(result.intent.intent)) {
     const orderReply = await handleOrderTurn({ session, user, norm, raw: text, lang, aiIntent: result.intent, otherPending: true });
     if (orderReply) return orderReply.handoverOffered && !canHandover ? { ...orderReply, handoverOffered: false } : orderReply;
   }
-  if (result.intent && !type) {
-    const cart = await handleCartTurn({ session, user, norm, lang, pageProductId: input.productId, aiIntent: result.intent, checkoutActive, outfitProvider, beforeProvider });
+  if (result.intent && !type && result.intent.intent !== 'place_order') {
+    const cart = await handleCartTurn({ session, user: account, norm, lang, pageProductId: input.productId, aiIntent: result.intent, checkoutActive, outfitProvider, beforeProvider });
     if (cart) return cart;
   }
   return {

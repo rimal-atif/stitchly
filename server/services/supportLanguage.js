@@ -18,7 +18,7 @@
 
 const URDU_SCRIPT = /[؀-ۿ]/;
 // Words that are (almost) never English. One strong word, or two weaker ones, means Roman Urdu.
-const STRONG = /\b(mujhe|mjhe|mujhy|muje|mjhy|krdo|kardo|kr\s?do|kar\s?do|karo|kro|krna|karna|kardein|kar\s?dein|chahiye|chaheye|chahye|chaiye|chahie|chahiyay|nahi|nhi|nahin|nae|haan|han\s?ji|jee|ji\s?haan|theek|thik|acha|accha|achha|dikhao|dikha\s?do|batao|btao|bata\s?do|kitna|kitne|kitni|hazar|hazaar|hzar|daal|dal\s?do|hata|hatao|htado|rehne|rehny|rehnay|rehn[ae]?\s?do|pasand|wala|wali|waly|walay|mera|meri|mere|mra|iski|iska|isko|isay|aur|koi|sasta|sasti|saste|mehnga|mehenga|abhi|sirf|rakhna|rakho|bana\s?do|bna\s?do|banao|kapr[ae]y?|jora|joda|shadi|shaadi|kya|kyun|kaise|kahan|lekin|bhi|wapis|nikal|hatado|barha|barhao|ghata|zyada|kam\s?kar|hain|hai\b|tha\b|thi\b|hoon|hun\b|aap|ap\s?ka|apka|shukriya|dusra|doosra|dusri|pehla|pehli|teesra|aakhri|kahan|kahaan|kidhar|kab|pohancha|pohncha|pahuncha|pohanch|pichla|pichle|pichli|krwana|karwana|krwani|karwani|rok|dobara|dubara|wohi|wahi|dafa|phir)\b/i;
+const STRONG = /\b(mujhe|mjhe|mujhy|muje|mjhy|krdo|kardo|kr\s?do|kar\s?do|karo|kro|krna|karna|kardein|kar\s?dein|chahiye|chaheye|chahye|chaiye|chahie|chahiyay|nahi|nhi|nahin|nae|haan|han\s?ji|jee|ji\s?haan|theek|thik|acha|accha|achha|dikhao|dikha\s?do|batao|btao|bata\s?do|kitna|kitne|kitni|hazar|hazaar|hzar|daal|dal\s?do|hata|hatao|htado|rehne|rehny|rehnay|rehn[ae]?\s?do|pasand|wala|wali|waly|walay|mera|meri|mere|mra|iski|iska|isko|isay|aur|koi|sasta|sasti|saste|mehnga|mehenga|abhi|sirf|rakhna|rakho|bana\s?do|bna\s?do|banao|kapr[ae]y?|jora|joda|shadi|shaadi|kya|kyun|kaise|kahan|lekin|bhi|wapis|nikal|hatado|barha|barhao|ghata|zyada|kam\s?kar|hain|hai\b|tha\b|thi\b|hoon|hun\b|aap|ap\s?ka|apka|shukriya|dusra|doosra|dusri|pehla|pehli|teesra|aakhri|kahan|kahaan|kidhar|kab|pohancha|pohncha|pahuncha|pohanch|pichla|pichle|pichli|krwana|karwana|krwani|karwani|rok|dobara|dubara|sardi|sardiyon|garmi|garmiyon|wohi|wahi|dafa|phir)\b/i;
 
 export const detectLanguage = (text = '') => {
   if (URDU_SCRIPT.test(text)) return 'ur';
@@ -123,6 +123,7 @@ const RULES = [
   [/\b(?:available|mil\s+(?:jaye|jayega|sakta)|stock\s+mein)\b/gi, ' available '],
   [/\b(?:sirf|bas|only)\b/gi, ' only '],
   [/\b(?:kapr[ae]y?|kapde|jora|joda|jorra)\b/gi, ' suit '],
+  [/\b(?:sardi|sardiyon|sardiyo|sardion|sardiyan|thand|thandi|garam\s+(?=kapr|kapde|suit|jor|libas|cheez))\b/gi, ' winter '], [/\b(?:garmi|garmiyon|garmiyo|garmion|garmiyan)\b/gi, ' summer '],
   [/\b(?:shadi|shaadi|barat|baraat|walima|mehndi|nikah)\b/gi, ' wedding '], [/\b(?:dawat|daawat)\b/gi, ' party '],
   [/\b(?:poora|pura|complete|mukammal)\s+outfit\b/gi, ' complete outfit '],
   [/\b(?:ke\s+sath|ke\s+saath|k\s+sath|sath|saath)\b/gi, ' with '],

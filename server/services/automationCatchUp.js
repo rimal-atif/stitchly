@@ -44,7 +44,7 @@ import { customerRegisteredEvent, orderCreatedEvent, orderStatusEvent, toEventRe
 import { gateFor } from './orderNotificationService.js';
 
 const PAGE_SIZE = 100;
-const CUSTOMER_FIELDS = 'name email phone role communication createdAt';
+const CUSTOMER_FIELDS = 'name email contactEmail phone role communication createdAt';
 
 // Per-process position for each source, so a run that hit the record limit continues where it stopped
 const cursors = { users: null, orders: null };
@@ -117,7 +117,7 @@ const run = async ({ now = new Date() } = {}) => {
   totals.examined += await scan({
     source: 'users',
     model: User,
-    filter: { role: 'customer', createdAt: { $gte: from, $lte: until } },
+    filter: { role: 'customer', guest: { $ne: true }, createdAt: { $gte: from, $lte: until } },
     dateField: 'createdAt',
     select: CUSTOMER_FIELDS,
     budget: Math.ceil(maxRecords / 2),

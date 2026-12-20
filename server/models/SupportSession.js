@@ -80,6 +80,7 @@ const supportSessionSchema = new mongoose.Schema(
         postalCode: { type: String, default: '' },
       },
       quote: { unitPrice: Number, subtotal: Number, deliveryFee: Number, total: Number, at: Date },
+      guest: { type: Boolean, default: false }, // ordered on WhatsApp without an account
       version: { type: Number, default: 0 }, // bumped on every change: a confirmation must name the current summary
       prompt: { type: mongoose.Schema.Types.Mixed, default: null }, // the pending question, shown again as a reminder
       placingAt: { type: Date, default: null },
@@ -111,6 +112,9 @@ const supportSessionSchema = new mongoose.Schema(
     reorderAction: { type: mongoose.Schema.Types.Mixed, default: null },
     reorderList: { type: mongoose.Schema.Types.Mixed, default: null },
     reorderFocus: { type: mongoose.Schema.Types.Mixed, default: null },
+    // The last catalogue search of this conversation and its result ({ filters, status, at }): what "are you sure?" and
+    // "under 5000?" refer to. No names, addresses or other personal details.
+    memory: { type: mongoose.Schema.Types.Mixed, default: null },
     lang: { type: String, enum: ['en', 'roman_ur'], default: 'en' }, // the language the customer writes in
     agentName: { type: String, default: '' },
     resolvedAt: { type: Date },

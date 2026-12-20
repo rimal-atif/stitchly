@@ -10,7 +10,10 @@ import { escapeRegex } from '../utils/validators.js';
  * Spending: the total of the customer's orders that are NOT cancelled.
  */
 
-const SAFE_FIELDS = { name: 1, email: 1, phone: 1, address: 1, createdAt: 1, updatedAt: 1 };
+// A customer who ordered on WhatsApp without an account is shown with the e-mail they gave, not the internal key
+const shown = ({ contactEmail, ...c }) => (contactEmail ? { ...c, email: contactEmail, viaWhatsApp: true } : c);
+
+const SAFE_FIELDS = { name: 1, email: 1, contactEmail: 1, phone: 1, address: 1, createdAt: 1, updatedAt: 1 };
 
 const SORTS = {
   newest: { createdAt: -1, _id: -1 },
@@ -69,7 +72,7 @@ export const listCustomers = async (query = {}) => {
   const term = String(search).trim().slice(0, 100);
   if (term) {
     const regex = new RegExp(escapeRegex(term), 'i');
-    match.$or = [{ name: regex }, { email: regex }, { phone: regex }];
+    match.$or = [{ name: regex }, { email: regex }, { contactEmail: regex }, { phone: regex }];
     const phone = phoneRegex(term);
     if (phone) match.$or.push({ phone });
   }
@@ -86,7 +89,7 @@ export const listCustomers = async (query = {}) => {
           { $skip: (page - 1) * limit },
           { $limit: limit },
           // Explicit allow-list: the password hash never leaves the database
-          { $project: { name: 1, email: 1, phone: 1, createdAt: 1, totalOrders: 1, cancelledOrders: 1, totalSpending: 1, lastOrderAt: 1 } },
+          { $project: { name: 1, email: 1, contactEmail: 1, phone: 1, createdAt: 1, totalOrders: 1, cancelledOrders: 1, totalSpending: 1, lastOrderAt: 1 } },
         ],
         total: [{ $count: 'count' }],
       },
@@ -95,7 +98,7 @@ export const listCustomers = async (query = {}) => {
 
   const total = result.total[0]?.count || 0;
   return {
-    customers: result.rows,
+    customers: result.rows.map(shown),
     pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
   };
 };
@@ -135,7 +138,7 @@ export const getCustomerById = async (id) => {
   });
 
   return {
-    customer,
+    customer: shown(customer),
     summary: {
       totalOrders: orders.length,
       cancelledOrders: byStatus.Cancelled || 0,

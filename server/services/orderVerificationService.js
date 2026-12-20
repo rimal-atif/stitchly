@@ -227,7 +227,7 @@ export const verifyOrder = async (orderId, { trigger = 'order_created', admin = 
         ).lean();
       }
       if (confirmed) {
-        const full = await Order.findById(orderId).populate('customer', 'name email phone communication').lean();
+        const full = await Order.findById(orderId).populate('customer', 'name email contactEmail phone communication').lean();
         const entry = [...(full.statusHistory || [])].reverse().find((h) => h.to === 'Confirmed' && h.changedByRole === 'system');
         if (full.customer && entry) await emitEvent(() => orderStatusEvent(full, full.customer, entry));
         if (confirmed.notificationPlan === 'combined') await resolveOrderGate(orderId).catch(() => {});

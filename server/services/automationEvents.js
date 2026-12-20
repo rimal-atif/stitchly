@@ -91,7 +91,7 @@ export const whatsappContactOf = (user) => {
 };
 
 const customerOf = (user) => {
-  const customer = { id: String(user._id), name: user.name, email: user.email };
+  const customer = { id: String(user._id), name: user.name, email: user.contactEmail || user.email };
   const whatsapp = whatsappContactOf(user);
   if (whatsapp) customer.whatsapp = whatsapp;
   return customer;
@@ -122,8 +122,9 @@ const orderSummaryOf = (order) => ({
   deliveryProvince: order.deliveryAddress?.province || '',
 });
 
-const orderLinks = (order) => ({
-  customerOrderUrl: `${clientUrl()}/my-orders/${order._id}`,
+// (a WhatsApp guest has no login, so "My Orders" would not open for them)
+const orderLinks = (order, customer) => ({
+  customerOrderUrl: customer?.contactEmail ? `${clientUrl()}/contact` : `${clientUrl()}/my-orders/${order._id}`,
   adminOrderUrl: `${clientUrl()}/admin/orders/${order._id}`,
 });
 
@@ -144,7 +145,7 @@ export const orderCreatedEvent = (order, customer) =>
   buildEvent(EVENT_TYPES.ORDER_CREATED, String(order._id), {
     customer: customerOf(customer),
     order: orderSummaryOf(order),
-    links: orderLinks(order),
+    links: orderLinks(order, customer),
   }, order.createdAt);
 
 /**
@@ -162,7 +163,7 @@ export const orderStatusEvent = (order, customer, change) => {
     customer: customerOf(customer),
     order: orderSummaryOf(order),
     change: { from: change.from, to: change.to, changedAt: iso(change.changedAt) },
-    links: orderLinks(order),
+    links: orderLinks(order, customer),
   };
   if (cancelled) data.cancellation = { reason: order.cancelReason || '', cancelledAt: iso(order.cancelledAt || change.changedAt) };
   else if (shippingOf(order)) data.shipping = shippingOf(order);
@@ -189,7 +190,7 @@ export const orderShippingUpdatedEvent = (order, customer, changedFields) => {
       updatedAt: iso(updatedAt),
       changedFields,
     },
-    links: orderLinks(order),
+    links: orderLinks(order, customer),
   }, updatedAt);
 };
 

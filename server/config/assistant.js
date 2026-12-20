@@ -111,7 +111,7 @@ export const TYPE_WORDS = [
   { re: /\bshirts?|tops?|tunics?|blouses?\b/, label: 'tops & shirts', categories: ['Tops & Shirts', 'Kurtas & Shirts'], name: ['shirt', 'top', 'tunic'] },
   { re: /\btrousers?|pants|palazzo|bottoms?\b/, label: 'trousers', categories: ['Trousers & Pants'], name: ['trouser', 'pants', 'palazzo'] },
   { re: /\bskirts?\b/, label: 'skirts', categories: ['Skirts'], name: ['skirt'] },
-  { re: /\bjackets?|sweaters?|cardigans?|pullovers?|outerwear|knitwear|jumpers?\b/, label: 'outerwear', categories: ['Jackets & Outerwear'], name: ['jacket', 'sweater', 'cardigan', 'pullover'] },
+  { re: /\bjackets?|sweaters?|sweatshirts?|hoodies?|coats?|cardigans?|pullovers?|outerwear|knitwear|jumpers?\b/, label: 'outerwear', categories: ['Jackets & Outerwear'], name: ['jacket', 'sweater', 'sweatshirt', 'hoodie', 'coat', 'cardigan', 'pullover'] },
   { re: /\blehenga(s)?|gharara(s)?|bridal\b/, label: 'bridal wear', categories: ['Bridal Wear'], name: ['lehenga', 'gharara', 'bridal'] },
   { re: /\bscarf|scarves|stole(s)?\b/, label: 'scarves', categories: ['Scarves'], name: ['scarf'] },
   { re: /\bdupatta(s)?|shawl(s)?\b/, label: 'dupattas & shawls', categories: ['Dupattas & Shawls'], name: ['dupatta', 'shawl'] },
@@ -122,6 +122,9 @@ export const TYPE_WORDS = [
   { re: /\beastern|desi|traditional|shalwar|kameez\b/, label: 'eastern wear', categories: ['Eastern Wear'], name: [] },
   { re: /\bwestern\b/, label: 'western wear', categories: ['Western Wear'], name: [] },
 ];
+
+// Categories that hold complete outfits ("winter dresses" in everyday Pakistani English)
+export const ANY_OUTFIT = ['Dresses & Maxis', 'Unstitched Suits', 'Ready to Wear', 'Formal & Festive Wear', 'Co-ord Sets', 'Western Co-ord Sets', 'Casual Wear', 'Kurtas & Shirts'];
 
 // Design words that narrow the search (matched in the product name or description)
 export const DESIGN_WORDS = ['embroidered', 'printed', 'solid', 'embellished', 'sequin', 'zari', 'gota', 'chikankari', 'pleated', 'floral',

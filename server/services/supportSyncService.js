@@ -66,7 +66,8 @@ export const contentForChatwoot = (m, session) => {
 const contactFor = async (session) => {
   const onWhatsApp = session.channel === 'whatsapp';
   if (session.user) {
-    const u = await User.findById(session.user).select('name email role').lean();
+    const u = await User.findById(session.user).select('name email role guest').lean();
+    if (u?.guest) return { kind: GUEST, name: u.name, email: '', user: u, label: `${u.name} (ordered on WhatsApp without a Stitchly account)` };
     return {
       kind: CUSTOMER,
       name: u?.name || 'Customer',

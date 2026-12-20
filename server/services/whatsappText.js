@@ -77,10 +77,16 @@ export const TEXT = {
     'Sorry, something went wrong on our side. Please send your message again, or type **agent** to talk to our team.',
     'Maazrat, hamari taraf se masla hua hai. Message dobara bhej dein, ya **agent** likh kar team se baat karein.'),
   badNumber: (lang, n) => t(lang, `Please reply with a number from 1 to ${n}.`, `1 se ${n} tak koi number bhej dein.`),
+  sayYes: (lang) => t(lang,
+    'Nothing has been ordered yet. To place the order please reply **YES**, or **NO** to cancel it.',
+    'Abhi koi order place nahi hua. Order place karne ke liye **YES**, cancel karne ke liye **NO** bhej dein.'),
+  cannotCheck: (lang) => t(lang,
+    'Sorry, I can\'t check our shop at the moment, so I can\'t tell you what is available. Please ask me again in a few minutes, or type **agent**.',
+    'Maazrat, main abhi shop check nahi kar pa raha, is liye availability nahi bata sakta. Thori der baad dobara poochein, ya **agent** likh dein.'),
   noAnswerOpen: (lang) => t(lang, 'Okay. How can I help you?', 'Theek hai. Main aap ki kya help kar sakta hoon?'),
   connect: (lang, url) => t(lang,
-    `For your cart and orders I need to know your Stitchly account. It takes a moment:\n1. Open ${url}/whatsapp and log in\n2. Send me the code you see there\n\nPlease never give that code to anyone else.`,
-    `Cart aur orders ke liye pehle aap ka Stitchly account connect karna hoga:\n1. ${url}/whatsapp kholein aur login karein\n2. Wahan jo code nazar aaye, mujhe yahan bhej dein\n\nYe code kisi aur ko na dein.`),
+    `You can order right here without an account: just tell me which piece you want to order.\n\nFor your website cart and orders placed on the website I need to know your Stitchly account. It takes a moment:\n1. Open ${url}/whatsapp and log in\n2. Send me the code you see there\n\nPlease never give that code to anyone else.`,
+    `Order aap yahin bina account ke kar sakte hain: bas bata dein kaunsa piece order karna hai.\n\nWebsite cart aur website ke orders ke liye pehle aap ka Stitchly account connect karna hoga:\n1. ${url}/whatsapp kholein aur login karein\n2. Wahan jo code nazar aaye, mujhe yahan bhej dein\n\nYe code kisi aur ko na dein.`),
   connected: (lang, who, days) => t(lang,
     `✅ This chat is now connected to your Stitchly account (${who}) for ${days} days. Type **disconnect** to end it.`,
     `✅ Ye chat ab aap ke Stitchly account (${who}) se ${days} din ke liye connect hai. Khatam karne ke liye **disconnect** likh dein.`),
@@ -123,9 +129,13 @@ const price = (p) => `${formatRs(p.price)}${p.originalPrice > p.price ? ` (was $
 
 const products = (m, reply) => {
   const adding = reply.cart?.step === 'choose'; // "which one should I add?"
+  const stock = (p) => {
+    if (p.orderable === false || p.stockStatus === 'out_of_stock') return ' · sold out';
+    return p.stockStatus === 'low_stock' ? t(m.lang, ' · only a few left', ' · thore bache hain') : t(m.lang, ' · in stock', ' · stock mein hai');
+  };
   for (const p of reply.products) {
     const n = m.option(adding ? 'cart_add_product' : 'product', p._id, p.name);
-    m.add(`${n ? `${n}. ` : ''}${bold(p.name)}`, `${price(p)}${p.orderable === false ? ' · sold out' : ''}`, p.matchNote ? plain(p.matchNote) : '', `${m.url}/products/${p._id}`);
+    m.add(`${n ? `${n}. ` : ''}${bold(p.name)}`, `${price(p)}${stock(p)}`, p.sizes?.length ? `Sizes: ${p.sizes.map(plain).join(', ')}` : '', p.colors?.length ? `Colours: ${p.colors.map(plain).join(', ')}` : '', p.matchNote ? plain(p.matchNote) : '', `${m.url}/products/${p._id}`);
   }
   if (m.options.length) m.add(adding
     ? t(m.lang, 'Reply with a number to add it to your cart.', 'Cart mein add karne ke liye number bhej dein.')
@@ -158,9 +168,20 @@ const checkout = (m, c, reminder) => {
       );
       m.add(t(lang, 'Deliver to:', 'Delivery address:'), address(c.delivery));
       return askYesNo(m, { type: 'confirm', value: String(c.version) }, { type: 'cancel', value: '' },
-        'Reply **YES** to place this order, or **NO** to cancel it. You can also tell me what to change (size, colour, quantity or address).',
-        'Order place karne ke liye **YES**, cancel karne ke liye **NO** bhej dein. Size, colour, quantity ya address change karna ho to likh dein.');
-    case 'placed': return m.add(`${m.url}/my-orders`);
+        'Would you like me to confirm this order? Reply **YES** to place this order, or **NO** to cancel it. You can also tell me what to change (size, colour, quantity or address).',
+        'Kya main ye order confirm kar dun? Order place karne ke liye **YES**, cancel karne ke liye **NO** bhej dein. Size, colour, quantity ya address change karna ho to likh dein.');
+    case 'placed':
+      if (!c.already) {
+        m.add(
+          `Order ID: ${bold(c.orderNumber)}`,
+          `Product: ${plain(c.name)}${variant(c.size, c.color) ? ` — ${variant(c.size, c.color)}` : ''}`,
+          `Quantity: ${c.quantity}`,
+          `Total: ${formatRs(c.total)}`,
+          `Payment: ${plain(c.paymentMethod)}`,
+        );
+        m.add(t(lang, 'Thank you for shopping with Stitchly!', 'Stitchly se shopping karne ka shukriya!'));
+      }
+      return c.link ? m.add(`${m.url}${c.link}`) : undefined;
     default: return undefined;
   }
 };
@@ -297,7 +318,7 @@ export const safeToSend = (text) => {
   return out.length > MAX_LENGTH ? `${out.slice(0, MAX_LENGTH - 1)}…` : out;
 };
 
-export const renderReply = (reply, { lang = 'en', url }) => {
+export const renderReply = (reply, { lang = 'en', url, guest = false }) => {
   const m = message(lang, url);
   if (reply.loginRequired) {
     m.add(TEXT.connect(lang, url));
@@ -320,15 +341,18 @@ export const renderReply = (reply, { lang = 'en', url }) => {
     }
     if (reply.handoverOffered && !/\*\*agent\*\*/.test(text)) m.add(t(lang, 'Type **agent** to talk to our team.', 'Team se baat karne ke liye **agent** likh dein.'));
   }
-  return { text: m.blocks.join('\n\n'), options: m.options, yes: m.yes, no: m.no };
+  // A guest cannot log in, so "My Orders" would not open for them
+  const text = m.blocks.join('\n\n');
+  return { text: guest ? text.replaceAll(`\n${url}/my-orders`, '').trim() : text, options: m.options, yes: m.yes, no: m.no };
 };
 
 /** One product after the customer picked its number. */
-export const renderProduct = (p, { lang, url }) => {
+export const renderProduct = (p, { lang, url, intro = '' }) => {
   const m = message(lang, url);
+  m.add(intro);
   m.add(
     bold(p.name),
-    `${price(p)}${p.stock > 0 ? (p.stock <= 5 ? ` · ${t(lang, `only ${p.stock} left`, `sirf ${p.stock} bache hain`)}` : '') : ' · sold out'}`,
+    `${price(p)}${p.stock > 0 ? (p.stock <= 5 ? ` · ${t(lang, `only ${p.stock} left`, `sirf ${p.stock} bache hain`)}` : t(lang, ' · in stock', ' · stock mein hai')) : ' · sold out'}`,
     p.fabric ? `Fabric: ${plain(p.fabric)}` : '',
     p.sizes?.length ? `Sizes: ${p.sizes.map(plain).join(', ')}` : '',
     p.colors?.length ? `Colours: ${p.colors.map(plain).join(', ')}` : '',

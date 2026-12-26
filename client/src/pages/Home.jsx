@@ -26,6 +26,7 @@ function useProducts(params) {
 
 // Hero photographs: for each slot, the first listed product that is still active in the store (never the same
 // product twice). A missing product is skipped; if a slot has none left it stays a plain chocolate panel.
+// A new installation has none of these products at all: it shows its own featured products instead.
 async function loadProductSlots(config) {
   const used = new Set();
   const slots = [];
@@ -41,6 +42,10 @@ async function loadProductSlots(config) {
       }
     }
     slots.push({ label: slot.label, product });
+  }
+  if (slots.every((slot) => !slot.product)) {
+    const { products = [] } = await getStoreProducts({ featured: 'true', limit: slots.length }).catch(() => ({}));
+    return slots.map((slot, i) => (products[i]?.images?.length ? { label: 'Featured', product: products[i] } : slot));
   }
   return slots;
 }

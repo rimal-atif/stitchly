@@ -1,6 +1,7 @@
 # Stitchly production stack on the Azure VM (/opt/stitchly). Contains no secrets: values come from /opt/stitchly/.env
 # (chmod 600, never committed — see env.example). Only Caddy publishes public ports (80/443).
 # MongoDB and n8n are published on the VM's loopback interface only, for admin access over an SSH tunnel.
+# What each service is for, its ports and its variables: ../../docker/README.md
 # Memory limits (2026-12-13, Phase 1) keep each service within a share of the 8 GB VM so one cannot starve the shop.
 # PostgreSQL and Redis sit on the internal "data" network (no internet access, no published ports).
 name: stitchly
@@ -18,7 +19,7 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data # TLS certificates (Let's Encrypt)
@@ -36,10 +37,10 @@ services:
     ports:
       - "127.0.0.1:27017:27017" # loopback only (SSH tunnel for migration/admin); never public
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?}
-      MONGO_APP_USER: ${MONGO_APP_USER:?}
-      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?Set MONGO_ROOT_USER in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}
+      MONGO_APP_USER: ${MONGO_APP_USER:?Set MONGO_APP_USER in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in .env}
     volumes:
       - mongo_data:/data/db
       - ./mongo-init:/docker-entrypoint-initdb.d:ro # creates the least-privilege app user on first start
@@ -62,15 +63,15 @@ services:
       PORT: "5000"
       MONGO_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongo:27017/boutique_db?authSource=boutique_db
       # Official storefront (Vercel): every page link in customer/admin e-mails, and allowed by CORS. Not the API address.
-      CLIENT_URL: ${STOREFRONT_URL:-https://stitchly-lyart.vercel.app}
+      CLIENT_URL: ${STOREFRONT_URL:-https://mystitchly.vercel.app}
       # Any further browser origins, exact https origins, comma separated; empty = none
       CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-}
-      JWT_SECRET: ${JWT_SECRET:?}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-} # "Continue with Google" for customers (scripts/set-google-login.sh); empty = off
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       BREVO_API_KEY: ${BREVO_API_KEY:-}
-      N8N_INBOUND_SECRET: ${N8N_INBOUND_SECRET:?}
+      N8N_INBOUND_SECRET: ${N8N_INBOUND_SECRET:?Set N8N_INBOUND_SECRET in .env}
       UPLOAD_STORAGE: gridfs # product/category images live in MongoDB (backed up with the database)
       TRUST_PROXY: "1" # exactly one proxy hop: Caddy
       TZ: Asia/Karachi # dates (admin "today" filters, reports) follow Pakistan time, as on the local server
@@ -126,7 +127,7 @@ services:
     ports:
       - "127.0.0.1:5678:5678" # editor reachable only through an SSH tunnel; Caddy exposes /webhook/* only
     environment:
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?} # same key as the original installation — never change it
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in .env} # same key as the original installation — never change it
       N8N_HOST: localhost
       N8N_PORT: "5678"
       N8N_PROTOCOL: http
@@ -141,7 +142,7 @@ services:
       N8N_PERSONALIZATION_ENABLED: "false"
       N8N_RUNNERS_MODE: external
       N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0
-      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?}
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?Set N8N_RUNNERS_AUTH_TOKEN in .env}
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: "336"
       EXECUTIONS_DATA_PRUNE_MAX_COUNT: "10000"
@@ -164,7 +165,7 @@ services:
     restart: unless-stopped
     environment:
       N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
-      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?}
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?Set N8N_RUNNERS_AUTH_TOKEN in .env}
       N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT: "15"
       GENERIC_TIMEZONE: Asia/Karachi
       TZ: Asia/Karachi
@@ -182,9 +183,9 @@ services:
     networks: [data]
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?Set POSTGRES_SUPERUSER_PASSWORD in .env}
       POSTGRES_DB: postgres
-      CHATWOOT_DB_PASSWORD: ${CHATWOOT_DB_PASSWORD:?}
+      CHATWOOT_DB_PASSWORD: ${CHATWOOT_DB_PASSWORD:?Set CHATWOOT_DB_PASSWORD in .env}
     command: ["postgres", "-c", "shared_buffers=128MB", "-c", "effective_cache_size=384MB", "-c", "work_mem=4MB",
               "-c", "maintenance_work_mem=64MB", "-c", "max_connections=60", "-c", "password_encryption=scram-sha-256"]
     volumes:
@@ -207,8 +208,8 @@ services:
     restart: unless-stopped
     networks: [data]
     environment:
-      REDIS_ADMIN_PASSWORD: ${REDIS_ADMIN_PASSWORD:?}
-      REDIS_CHATWOOT_PASSWORD: ${REDIS_CHATWOOT_PASSWORD:?}
+      REDIS_ADMIN_PASSWORD: ${REDIS_ADMIN_PASSWORD:?Set REDIS_ADMIN_PASSWORD in .env}
+      REDIS_CHATWOOT_PASSWORD: ${REDIS_CHATWOOT_PASSWORD:?Set REDIS_CHATWOOT_PASSWORD in .env}
     # Chatwoot's Redis. ACL users: default user disabled; "admin" for health checks/backups; "chatwoot" cannot run
     # admin commands. WAHA has NO login here: it uses its own instance (redis-waha) on a network Chatwoot can't reach.
     command:
@@ -240,8 +241,8 @@ services:
     restart: unless-stopped
     networks: [waha-redis]
     environment:
-      REDIS_WAHA_ADMIN_PASSWORD: ${REDIS_WAHA_ADMIN_PASSWORD:?}
-      REDIS_WAHA_PASSWORD: ${REDIS_WAHA_PASSWORD:?}
+      REDIS_WAHA_ADMIN_PASSWORD: ${REDIS_WAHA_ADMIN_PASSWORD:?Set REDIS_WAHA_ADMIN_PASSWORD in .env}
+      REDIS_WAHA_PASSWORD: ${REDIS_WAHA_PASSWORD:?Set REDIS_WAHA_PASSWORD in .env}
     command:
       - sh
       - -c
@@ -275,15 +276,15 @@ services:
       TZ: Asia/Karachi
       NODE_OPTIONS: "--max-old-space-size=320 --network-family-autoselection-attempt-timeout=2000" # image default allows 16 GB
       WHATSAPP_DEFAULT_ENGINE: GOWS
-      WAHA_API_KEY: ${WAHA_API_KEY:?} # sha512:<hash> — only the hash is given to WAHA's API check
-      WAHA_API_KEY_PLAIN: ${WAHA_API_KEY_PLAIN:?} # required by WAHA's Chatwoot app to call its own API
+      WAHA_API_KEY: ${WAHA_API_KEY:?Set WAHA_API_KEY in .env} # sha512:<hash> — only the hash is given to WAHA's API check
+      WAHA_API_KEY_PLAIN: ${WAHA_API_KEY_PLAIN:?Set WAHA_API_KEY_PLAIN in .env} # required by WAHA's Chatwoot app to call its own API
       WAHA_API_KEY_EXCLUDE_PATH: ping # only the liveness probe is unauthenticated
       WAHA_DASHBOARD_ENABLED: "true"
       WAHA_DASHBOARD_USERNAME: stitchly-admin
-      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?}
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?Set WAHA_DASHBOARD_PASSWORD in .env}
       WHATSAPP_SWAGGER_ENABLED: "false"
       WHATSAPP_SWAGGER_USERNAME: stitchly-admin # set explicitly: otherwise WAHA generates one and prints it to the log
-      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?}
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?Set WAHA_DASHBOARD_PASSWORD in .env}
       WAHA_WORKER_ID: stitchly # Redis queue prefix becomes "waha-stitchly:" (matches the Redis ACL)
       WAHA_PRINT_QR: "false" # never print QR codes into logs
       WAHA_LOG_FORMAT: JSON
@@ -293,7 +294,7 @@ services:
       WHATSAPP_FILES_LIFETIME: "180"
       WHATSAPP_HOOK_URL: http://n8n:5678/webhook/waha-events
       WHATSAPP_HOOK_EVENTS: session.status # n8n gets no messages: it would keep their text in its execution history
-      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:?}
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:?Set WAHA_WEBHOOK_HMAC_KEY in .env}
       WHATSAPP_HOOK_RETRIES_POLICY: exponential
       WHATSAPP_HOOK_RETRIES_ATTEMPTS: "6"
       WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "2"
@@ -361,7 +362,7 @@ services:
       NODE_ENV: production
       INSTALLATION_ENV: docker
       TZ: Asia/Karachi
-      SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY_BASE:?}
+      SECRET_KEY_BASE: ${CHATWOOT_SECRET_KEY_BASE:?Set CHATWOOT_SECRET_KEY_BASE in .env}
       FRONTEND_URL: https://${SITE_ADDRESS}:8443
       FORCE_SSL: "true" # Caddy terminates TLS and sends X-Forwarded-Proto: https
       ENABLE_ACCOUNT_SIGNUP: "false"
@@ -370,7 +371,7 @@ services:
       POSTGRES_PORT: "5432"
       POSTGRES_DATABASE: chatwoot
       POSTGRES_USERNAME: chatwoot
-      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASSWORD:?}
+      POSTGRES_PASSWORD: ${CHATWOOT_DB_PASSWORD:?Set CHATWOOT_DB_PASSWORD in .env}
       REDIS_URL: redis://chatwoot:${REDIS_CHATWOOT_PASSWORD}@redis:6379 # dedicated ACL user (not WAHA's)
       ACTIVE_STORAGE_SERVICE: local # uploads in the chatwoot_storage volume (backed up)
       RAILS_LOG_TO_STDOUT: "true"
@@ -383,10 +384,10 @@ services:
       DISABLE_TELEMETRY: "true" # no usage metrics; the daily version check is blocked by extra_hosts below
       # Active Record encryption (encrypts 2FA secrets/backup codes and integration tokens). Required for 2FA.
       # Losing these keys makes encrypted fields unreadable: they are in .env and in every config.tgz backup.
-      ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY: ${CHATWOOT_AR_PRIMARY_KEY:?}
-      ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY: ${CHATWOOT_AR_DETERMINISTIC_KEY:?}
-      ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: ${CHATWOOT_AR_KEY_DERIVATION_SALT:?}
-      MAILER_SENDER_EMAIL: Stitchly <${ALERT_SENDER:?}> # same verified Brevo sender + name as the n8n customer emails
+      ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY: ${CHATWOOT_AR_PRIMARY_KEY:?Set CHATWOOT_AR_PRIMARY_KEY in .env}
+      ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY: ${CHATWOOT_AR_DETERMINISTIC_KEY:?Set CHATWOOT_AR_DETERMINISTIC_KEY in .env}
+      ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: ${CHATWOOT_AR_KEY_DERIVATION_SALT:?Set CHATWOOT_AR_KEY_DERIVATION_SALT in .env}
+      MAILER_SENDER_EMAIL: Stitchly <${ALERT_SENDER:?Set ALERT_SENDER in .env}> # same verified Brevo sender + name as the n8n customer emails
       # Brevo SMTP relay. Inactive while CHATWOOT_SMTP_ADDRESS is empty (Chatwoot then sends nothing).
       # The password is a Brevo SMTP key (Brevo -> SMTP & API -> SMTP), never the Brevo API key.
       SMTP_ADDRESS: ${CHATWOOT_SMTP_ADDRESS:-}
@@ -454,8 +455,8 @@ services:
     ports:
       - "8443:8443"
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:?}
-      SERVER_PUBLIC_IP: ${SERVER_PUBLIC_IP:?} # the only address the WAHA callback route accepts
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
+      SERVER_PUBLIC_IP: ${SERVER_PUBLIC_IP:?Set SERVER_PUBLIC_IP in .env} # the only address the WAHA callback route accepts
     volumes:
       - ./Caddyfile.chat:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

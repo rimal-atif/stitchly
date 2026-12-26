@@ -1,0 +1,25 @@
+# MongoDB for LOCAL DEVELOPMENT, if it is not installed on your computer. Needs no settings.
+#
+#   docker compose -f compose.mongo.yaml up -d --wait        (in this folder)
+#
+# The Express API and the React app run with npm on your computer, see ../README.md. Production uses another file:
+# ../deploy/azure/compose.yaml
+name: stitchly-local-mongo
+
+services:
+  mongo:
+    image: mongo:9.0.9 # same version as production
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017" # no login: for local development data only
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  mongo_data:

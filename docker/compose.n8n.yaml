@@ -1,0 +1,67 @@
+# n8n workflow automation for LOCAL DEVELOPMENT and tests (optional). Guide: ../automation/n8n/README.md
+#
+#   cp .env.example .env                                     (in this folder; fill in the two empty values)
+#   docker compose -f compose.n8n.yaml up -d --wait
+#
+# Contains no secrets: values come from docker/.env, which Git ignores. Ports are open to your computer only.
+# Production uses another file: ../deploy/azure/compose.yaml
+name: stitchly-local-n8n
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  n8n:
+    image: n8nio/n8n:3.5.4 # same version as production; must match task-runners
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # lets n8n call the API on your computer (also on Linux)
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in docker/.env}
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      N8N_EDITOR_BASE_URL: http://localhost:${N8N_PORT:-5678}/
+      N8N_WEBHOOK_URL: http://localhost:${N8N_PORT:-5678}/ # base address of all webhook URLs
+      GENERIC_TIMEZONE: Asia/Karachi
+      TZ: Asia/Karachi
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true" # workflows cannot read environment variables: secrets live in n8n credentials
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_RUNNERS_MODE: external
+      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0 # private Compose network only, not published
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?Set N8N_RUNNERS_AUTH_TOKEN in docker/.env}
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"
+    volumes:
+      - n8n_data:/home/node/.n8n # workflows, encrypted credentials, execution history
+      - ../automation/n8n:/stitchly:ro # the workflow files, for the import commands
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz/readiness').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 90s # the first start prepares the database; "healthy" means it is finished
+    logging: *logging
+
+  task-runners: # runs the JavaScript of n8n's Code nodes outside the n8n container
+    image: n8nio/runners:3.5.4
+    restart: unless-stopped
+    environment:
+      N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?Set N8N_RUNNERS_AUTH_TOKEN in docker/.env}
+      N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT: "15"
+      GENERIC_TIMEZONE: Asia/Karachi
+      TZ: Asia/Karachi
+    depends_on:
+      n8n: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+volumes:
+  n8n_data:

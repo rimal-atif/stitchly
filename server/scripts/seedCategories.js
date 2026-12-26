@@ -26,6 +26,8 @@ const STARTER_CATEGORIES = [
   { name: 'Formal & Festive Wear', parent: 'Eastern Wear', description: 'Embellished and embroidered outfits for formal and festive occasions.' },
   { name: 'Kurtas & Shirts', parent: 'Eastern Wear', description: 'Kurtas, kurtis and shirts to pair with trousers or palazzos.' },
   { name: 'Co-ord Sets', parent: 'Eastern Wear', description: 'Matching eastern shirt and trouser sets.' },
+  { name: 'Trousers & Shalwars', parent: 'Eastern Wear', description: 'Stitched eastern bottoms: trousers, shalwars, culottes and shararas to pair with kurtas.' },
+  { name: 'Abayas & Modest Wear', parent: 'Eastern Wear', description: 'Abayas, kaftan abaya sets and modest wear.' },
   { name: 'Tops & Shirts', parent: 'Western Wear', description: 'Tops, blouses, shirts and kaftan tops.' },
   { name: 'Trousers & Pants', parent: 'Western Wear', description: 'Trousers, jeans, culottes and pants.' },
   { name: 'Dresses & Maxis', parent: 'Western Wear', description: 'Dresses, maxis and gowns.' },

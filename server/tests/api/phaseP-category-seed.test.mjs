@@ -20,12 +20,10 @@ const base = new URL(process.env.MONGO_URI);
 if (!['127.0.0.1', 'localhost'].includes(base.hostname)) throw new Error('This test only runs against a local MongoDB');
 const RETIRED = /^(bridal wear|jewell?ery|new arrivals|sale|skirts \(retired\))$/i;
 const TREE = {
-  'Eastern Wear': ['Casual Wear', 'Co-ord Sets', 'Formal & Festive Wear', 'Kurtas & Shirts', 'Ready to Wear', 'Unstitched Suits'],
+  'Eastern Wear': ['Abayas & Modest Wear', 'Casual Wear', 'Co-ord Sets', 'Formal & Festive Wear', 'Kurtas & Shirts', 'Ready to Wear', 'Trousers & Shalwars', 'Unstitched Suits'],
   'Western Wear': ['Dresses & Maxis', 'Jackets & Outerwear', 'Skirts', 'Tops & Shirts', 'Trousers & Pants', 'Western Co-ord Sets'],
   Accessories: ['Dupattas & Shawls', 'Footwear & Khussa', 'Handbags & Clutches', 'Scarves'],
 };
-// The live shop has these two as well (added by the catalogue import)
-const LIVE_TREE = { ...TREE, 'Eastern Wear': [...TREE['Eastern Wear'], 'Abayas & Modest Wear', 'Trousers & Shalwars'].sort() };
 
 const demoDir = path.join(SERVER, 'uploads', 'demo');
 const demoFiles = () => (fs.existsSync(demoDir) ? fs.readdirSync(demoDir) : []);
@@ -57,10 +55,10 @@ try {
   const a = await tempDb();
   let out = a.run('seedCategories.js');
   const cats = await a.all('categories');
-  check('creates the 19 starter categories under the right parents', cats.length === 19 && same(treeOf(cats), TREE), out);
+  check('creates the 21 starter categories under the right parents', cats.length === 21 && same(treeOf(cats), TREE), out);
   check('Bridal Wear, Jewellery and the other retired categories are not created', !cats.some((c) => RETIRED.test(c.name)), out);
   out = a.run('seedCategories.js');
-  check('running it again changes nothing', /0 created, 19 already existed/.test(out) && JSON.stringify(cats) === JSON.stringify(await a.all('categories')), out);
+  check('running it again changes nothing', /0 created, 21 already existed/.test(out) && JSON.stringify(cats) === JSON.stringify(await a.all('categories')), out);
 
   console.log('\n--- Demo products');
   out = a.run('seedDemoProducts.js');
@@ -76,14 +74,14 @@ try {
 
   console.log('\n--- A shop that already has the 21 live categories');
   const b = await tempDb();
-  for (const [root, subs] of Object.entries(LIVE_TREE)) {
+  for (const [root, subs] of Object.entries(TREE)) {
     const { insertedId } = await b.db.collection('categories').insertOne({ name: root, description: 'Edited by the admin', image: '/uploads/categories/x.jpg', parentCategory: null, isActive: true });
     await b.db.collection('categories').insertMany(subs.map((name) => ({ name, description: 'Edited by the admin', image: '/uploads/categories/x.jpg', parentCategory: insertedId, isActive: true })));
   }
   const live = await b.all('categories');
   out = b.run('seedCategories.js');
   const after = await b.all('categories');
-  check('nothing is created', live.length === 21 && after.length === 21 && /0 created, 19 already existed/.test(out), out);
+  check('nothing is created', live.length === 21 && after.length === 21 && /0 created, 21 already existed/.test(out), out);
   check('all 21 categories keep every field and parent', JSON.stringify(live) === JSON.stringify(after));
 } catch (err) {
   fail++;

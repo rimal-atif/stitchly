@@ -8,7 +8,13 @@
     "dev": "concurrently -n server,client -c yellow,cyan \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
     "server": "npm run dev --prefix server",
     "client": "npm run dev --prefix client",
-    "build": "npm run build --prefix client"
+    "build": "npm run build --prefix client",
+    "test:api": "npm run test:api --prefix server",
+    "check:workflows": "node automation/n8n/scripts/check-workflows.mjs",
+    "check:compose": "node docker/check-compose.mjs"
+  },
+  "engines": {
+    "node": ">=22.12"
   },
   "license": "ISC",
   "devDependencies": {

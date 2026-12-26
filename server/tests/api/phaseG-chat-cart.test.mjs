@@ -496,7 +496,8 @@ const { answerQuestion } = await import(new URL('../../services/assistantService
 const hist = [{ role: 'user', text: 'PG lawn suits dikhao' }, { role: 'assistant', text: 'Here you go.', productIds: [String(G1._id)] }];
 const ask = (message) => answerQuestion({ message, history: hist }, { aiEnabled: false, lang: 'roman_ur', normalized: N(message), normalizer: N });
 let ans = await ask('Sasta wala suggest kro');
-check('"Sasta wala suggest kro" → only pieces cheaper than the one shown, never the same one', ans.products.every((p) => p.price < 4200 && String(p._id) !== String(G1._id)), JSON.stringify(ans.products.map((p) => [p.name, p.price])));
+// (A small catalogue may have none: then the closest pieces are shown, and each says that it misses the budget.)
+check('"Sasta wala suggest kro" → only pieces cheaper than the one shown, never the same one', ans.products.every((p) => (p.price < 4200 || /budget/i.test(p.matchNote || '')) && String(p._id) !== String(G1._id)), JSON.stringify(ans.products.map((p) => [p.name, p.price])));
 check('…catalogue reply in Roman Urdu', /mile|mila|nahi mila|dekhein/.test(ans.text), ans.text);
 ans = await ask('Koi aur dikhao');
 check('"Koi aur dikhao" → the piece already shown is not repeated', ans.products.length > 0 && ans.products.every((p) => String(p._id) !== String(G1._id)), JSON.stringify(ans.products.map((p) => p.name)));

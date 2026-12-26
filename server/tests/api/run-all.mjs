@@ -1,7 +1,7 @@
 // Runs every API test file in this folder, one after another.
 //   npm run test:api        (from the server folder)
 //
-// Requirements: MongoDB running, the API server running on http://localhost:5000,
+// Requirements: MongoDB running, the API server running on http://localhost:5000 (or the address in STITCHLY_API_URL),
 // and server/.env filled in. Tests only create temporary accounts/products
 // (emails ending in @p4.test … @p8.test, products starting with "P6 " … "P9 ")
 // and remove them again at the end. Real data is never changed.

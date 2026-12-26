@@ -11,7 +11,7 @@ const ADMIN = { email: process.env.TEST_ADMIN_EMAIL || process.env.ADMIN_EMAIL, 
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 
-const B = 'http://localhost:5000/api';
+const B = (process.env.STITCHLY_API_URL || 'http://localhost:5000') + '/api';
 let pass = 0, fail = 0;
 const check = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`); };
 const call = async (method, url, { token, json, form } = {}) => {

@@ -4,7 +4,7 @@
 // Part 2 starts a SECOND copy of the API on a spare port, configured to send its events to a local stand-in
 // receiver (a tiny HTTP server in this file that plays the n8n webhook), and runs the real flows through it:
 // register -> order -> status change -> cancel. It also checks that a failing, unreachable or slow receiver never
-// breaks registration or checkout. The main API on :5000 (n8n not configured) is used for the "not connected" case.
+// breaks registration or checkout. The running API (http://localhost:5000, or STITCHLY_API_URL; n8n not configured) is used for the "not connected" case.
 //
 // Only temporary records are created (emails @pc.test, products/categories starting "PC ") and all are removed
 // again; a fingerprint of every real document is compared before and after.
@@ -183,13 +183,13 @@ const startApi = async (port, extraEnv) => {
   child.kill();
   throw new Error(`test API on :${port} did not start:\n${log}`);
 };
-const api = (port) => async (method, url, { token, json, form } = {}) => {
+const api = (base) => async (method, url, { token, json, form } = {}) => {
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   let b;
   if (json !== undefined) { headers['Content-Type'] = 'application/json'; b = JSON.stringify(json); }
   if (form) b = form;
   const t1 = Date.now();
-  const r = await fetch(`http://localhost:${port}/api${url}`, { method, headers, body: b });
+  const r = await fetch(`${base}/api${url}`, { method, headers, body: b });
   return { status: r.status, data: await r.json().catch(() => null), ms: Date.now() - t1 };
 };
 const formOf = (o) => { const f = new FormData(); Object.entries(o).forEach(([k, v]) => f.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))); return f; };
@@ -201,9 +201,9 @@ let A, B;
 try {
   A = await startApi(PORT_A, { N8N_WEBHOOK_BASE_URL: RECEIVER_URL, N8N_WEBHOOK_SECRET: SECRET, N8N_EMAIL_WORKFLOW_WEBHOOK_PATH: '/webhook/stitchly-events', N8N_WEBHOOK_TIMEOUT_MS: '1000' });
   B = await startApi(PORT_B, { N8N_WEBHOOK_BASE_URL: 'http://127.0.0.1:1', N8N_WEBHOOK_SECRET: SECRET });
-  const callA = api(PORT_A);
-  const callB = api(PORT_B);
-  const callMain = api(5000);
+  const callA = api(`http://localhost:${PORT_A}`);
+  const callB = api(`http://localhost:${PORT_B}`);
+  const callMain = api(process.env.STITCHLY_API_URL || 'http://localhost:5000');
   received.length = 0;
 
   console.log('\n--- Registration');
@@ -277,7 +277,7 @@ try {
   await sleep(500);
   check('unreachable n8n is logged without the secret', /could not be delivered to n8n/.test(B.log()) && !B.log().includes(SECRET));
 
-  console.log('\n--- n8n not configured (main API on :5000)');
+  console.log('\n--- n8n not configured (the running API)');
   const main = await callMain('POST', '/auth/register', { json: { name: 'Noor Test', email: 'noor@pc.test', password: 'Secret123', phone: '0300 1112227' } });
   check('registration on the unconfigured API works', main.status === 201);
   const health = await callMain('GET', '/health');

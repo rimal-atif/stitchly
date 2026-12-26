@@ -539,7 +539,9 @@ try {
     eq(`${name} can do nothing`, answers.map((x) => x.status), Array(5).fill(status));
   }
   eq('nothing was stored', await BusinessReport.countDocuments(), 0);
-  eq('a poll with a wrong signature is refused', [await signedPoll('wrong'.repeat(8)), await BusinessReport.countDocuments()], [401, 0]);
+  let refused = await signedPoll('wrong'.repeat(8));
+  for (let k = 0; k < 50 && refused === 503; k++) { await sleep(100); refused = await signedPoll('wrong'.repeat(8)); } // 503 = just restarted, indexes not ready yet
+  eq('a poll with a wrong signature is refused', [refused, await BusinessReport.countDocuments()], [401, 0]);
   eq('n8n polls', await signedPoll(), 200);
   const settled = async () => (await BusinessReport.countDocuments({ type: 'weekly' })) === 1 && !(await BusinessReport.countDocuments({ 'delivery.status': { $nin: ['sent', 'failed'] } }));
   for (let k = 0; k < 60 && !(await settled()); k++) await sleep(100);

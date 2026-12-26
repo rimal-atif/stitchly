@@ -343,7 +343,7 @@ try {
   check('16. admin JWT without signature -> 401', adminJwt.status === 401);
   check('    customer JWT without signature -> 401', customerJwt.status === 401);
   check('    admin JWT plus a bad signature -> 401', (await signed('GET', '/automation/events/pending', undefined, { bearer: T, secret: 'x'.repeat(64) })).status === 401);
-  const unconfigured = await fetch('http://localhost:5000/api/automation/events/pending');
+  const unconfigured = await fetch(`${process.env.STITCHLY_API_URL || 'http://localhost:5000'}/api/automation/events/pending`);
   // The main API either has no inbound secret (automation API off -> 503) or has one (unsigned call -> 401); never 200
   const unconfiguredMsg = (await unconfigured.json()).message || '';
   check('    main API: unsigned call refused (503 when N8N_INBOUND_SECRET is unset, 401 when set)',

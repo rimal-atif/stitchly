@@ -33,7 +33,10 @@ const CHAT = ['adminchatsessions', 'adminchatmessages', 'adminactionconfirmation
 const hashDb = async (database, { only, skip = [] } = {}) => {
   const names = (only || (await database.listCollections().toArray()).map((c) => c.name)).filter((c) => !skip.includes(c)).sort();
   const out = {};
-  for (const c of names) out[c] = crypto.createHash('sha256').update(mongoose.mongo.BSON.EJSON.stringify(await database.collection(c).find().sort({ _id: 1 }).toArray())).digest('hex').slice(0, 16);
+  for (const c of names) {
+    const docs = await database.collection(c).find().sort({ _id: 1 }).toArray();
+    if (docs.length) out[c] = crypto.createHash('sha256').update(mongoose.mongo.BSON.EJSON.stringify(docs)).digest('hex').slice(0, 16); // Mongoose may create an empty collection at any time
+  }
   return out;
 };
 const REAL = ['users', 'products', 'categories', 'orders', 'carts', 'reviews', 'auditlogs', 'automationevents', 'orderalerts', 'adminsettings', ...CHAT];

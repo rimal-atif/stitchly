@@ -13,7 +13,7 @@ const mongoose = require('mongoose');
 const { default: User } = await import(new URL('../../models/User.js', import.meta.url));
 const stylist = await import(new URL('../../services/stylistService.js', import.meta.url));
 
-const B = 'http://localhost:5000/api';
+const B = (process.env.STITCHLY_API_URL || 'http://localhost:5000') + '/api';
 let pass = 0, fail = 0;
 const check = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`); };
 const call = async (method, url, { token, json, form } = {}) => {
@@ -81,7 +81,8 @@ const RETIRED = {
 };
 const retiredIds = Object.keys(RETIRED).map(oid);
 const presentIds = await db.collection('categories').find({ _id: { $in: Object.keys(PRESERVED).map(oid) } }).toArray();
-check('all 8 original category ids still in use preserved with their new names', presentIds.length === 8 && presentIds.every((c) => PRESERVED[String(c._id)] === c.name));
+// (A new installation, filled by seed:categories, has its own ids: then there is nothing to preserve.)
+check('all 8 original category ids still in use preserved with their new names', [0, 8].includes(presentIds.length) && presentIds.every((c) => PRESERVED[String(c._id)] === c.name), presentIds.length ? '' : 'new installation');
 check('no retired category is active, and no active product or subcategory uses one',
   (await db.collection('categories').countDocuments({ $or: [{ _id: { $in: retiredIds } }, { name: { $in: Object.values(RETIRED) } }], isActive: true })) === 0
   && (await db.collection('products').countDocuments({ category: { $in: retiredIds }, isActive: true })) === 0

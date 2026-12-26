@@ -10,7 +10,7 @@ const SERVER = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(SERVER + 'package.json');
 require('dotenv').config({ path: SERVER + '.env', quiet: true });
 const mongoose = require('mongoose');
-const SHOP = 'https://stitchly-lyart.vercel.app';
+const SHOP = 'https://mystitchly.vercel.app';
 const API_HOST = 'https://stitchly-api.southindia.cloudapp.azure.com';
 const EXTRA = 'https://extra.example';
 const RETIRED_HOST = 'stitchly.southindia' + '.cloudapp.azure.com'; // retired 2026-12-15, must not come back
@@ -68,7 +68,7 @@ const origins = async (extra) => {
     for (let i = 0; i < 200 && !up && child.exitCode === null; i++) { await new Promise((r) => setTimeout(r, 150)); up = await fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.ok, () => false); }
     if (!up) throw new Error(`test API did not start (exit ${child.exitCode}):\n${log}`);
     const out = {};
-    for (const o of [SHOP, API_HOST, EXTRA, `https://${RETIRED_HOST}`, 'https://evil.example', 'https://stitchly-lyart.vercel.app.evil.example']) {
+    for (const o of [SHOP, API_HOST, EXTRA, `https://${RETIRED_HOST}`, 'https://evil.example', 'https://mystitchly.vercel.app.evil.example']) {
       const r = await fetch(`http://127.0.0.1:${PORT}/api/auth/me`, { method: 'OPTIONS', headers: { Origin: o, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' } });
       out[o] = r.headers.get('access-control-allow-origin');
     }
@@ -76,7 +76,7 @@ const origins = async (extra) => {
   } finally { const done = new Promise((r) => child.once('exit', r)); child.kill(); await done; }
 };
 const w = await origins(EXTRA);
-check('an extra origin is allowed only when listed exactly', w[SHOP] === SHOP && w[EXTRA] === EXTRA && !w['https://evil.example'] && !w['https://stitchly-lyart.vercel.app.evil.example'], JSON.stringify(w));
+check('an extra origin is allowed only when listed exactly', w[SHOP] === SHOP && w[EXTRA] === EXTRA && !w['https://evil.example'] && !w['https://mystitchly.vercel.app.evil.example'], JSON.stringify(w));
 const a = await origins('');
 check('production setting: only Vercel allowed', a[SHOP] === SHOP && !a[API_HOST] && !a[EXTRA] && !a[`https://${RETIRED_HOST}`] && !a['https://evil.example'], JSON.stringify(a));
 

@@ -7,7 +7,7 @@ The login and registration pages show Google's own button once the API knows a G
 1. [Google Cloud Console](https://console.cloud.google.com/) → choose or create a project (free, no billing needed).
 2. **Google Auth Platform** (OAuth consent screen): app name `Stitchly`, support email, audience **External**. Only the basic scopes `openid`, `email` and `profile` are used. Then **Publish app**; while it is in "Testing", only listed test users can sign in.
 3. **Clients → Create client → Web application**.
-   - **Authorized JavaScript origins**: `https://stitchly-lyart.vercel.app`. For local work also `http://localhost` and `http://localhost:5173`.
+   - **Authorized JavaScript origins**: `https://mystitchly.vercel.app`. For local work also `http://localhost` and `http://localhost:5173`.
    - **Authorized redirect URIs**: leave empty. The sign-in runs in Google's popup and hands over an ID token; there is no redirect.
 4. Copy the **client ID** (`…apps.googleusercontent.com`). The client secret is not needed anywhere; do not store it.
 5. On the server: `sudo bash /opt/stitchly/scripts/set-google-login.sh <client ID>` (`off` removes the button). Locally: `GOOGLE_CLIENT_ID` in `server/.env`. The frontend asks the API, so it needs no new build.

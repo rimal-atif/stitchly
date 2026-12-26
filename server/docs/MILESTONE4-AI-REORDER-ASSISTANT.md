@@ -144,7 +144,7 @@ phaseB 79, phaseC 62, phaseD 142, phaseE 95, phaseF 92, phaseG 171, phaseH 134, 
 ## 15. Production verification (2026-12-14)
 
 - Health: api healthy, site / API / Chatwoot 200, `health.sh` OK; other containers not restarted.
-- Live smoke (inside the api container; controlled users `rimalatif7+m4smoke…@gmail.com` and their orders backdated
+- Live smoke (inside the api container; controlled test users and their orders backdated
   at once; temporary "ZZ M4" products): **18/18** — Roman Urdu purchase history with live availability, whole-order
   summary (today's price, inactive piece listed), "Nahi rehny do", confirmation → real cart line at the current
   price with the not-added piece named, double confirmation blocked, website `/api/cart` shows the same line, one

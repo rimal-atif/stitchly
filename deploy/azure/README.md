@@ -1,9 +1,10 @@
 # Stitchly on Microsoft Azure
 
 Production **backend** of Stitchly: Express API, MongoDB, Chatwoot and its n8n email automation on a single Ubuntu VM running Docker Compose.
-This file contains no secrets.
+This file contains no secrets. Services, ports and variables at a glance, and how to run things locally with Docker:
+[docker/README.md](../../docker/README.md).
 
-**Storefront:** https://stitchly-lyart.vercel.app (Vercel only, see `../vercel/README.md`)
+**Storefront:** https://mystitchly.vercel.app (Vercel only, see `../vercel/README.md`)
 **API host:** https://stitchly-api.southindia.cloudapp.azure.com (`/api`, `/uploads`, `/webhook`; Chatwoot on `:8443`; every other path is 404)
 
 ## Architecture
@@ -159,7 +160,7 @@ subscription is disabled unless it is upgraded to pay-as-you-go (a decision only
 | Database | Existing PostgreSQL, database `chatwoot`, role `chatwoot` (no superuser/createdb/createrole), 114 tables |
 | Redis | Existing Redis (`redis`), ACL user `chatwoot` (no admin/`FLUSHALL`/`FLUSHDB`/`DEBUG`/`SHUTDOWN`). Used only by Chatwoot: WAHA has its own instance `redis-waha` (see below) |
 | Files | Volume `stitchly_chatwoot_storage` (attachments, avatars) — in the daily backup as `chatwoot-storage.tgz` |
-| Secrets | `CHATWOOT_SECRET_KEY_BASE`, `CHATWOOT_DB_PASSWORD`, `REDIS_CHATWOOT_PASSWORD` in `.env`. Original admin sign-in in `/root/stitchly-secrets/chatwoot-admin.env` (VM, root only) and `C:\Users\user\stitchly-automation\azure-prod\chatwoot-admin.env` (password since changed by the owner; 2FA on); admin API token in `/root/stitchly-secrets/chatwoot-api-token` |
+| Secrets | `CHATWOOT_SECRET_KEY_BASE`, `CHATWOOT_DB_PASSWORD`, `REDIS_CHATWOOT_PASSWORD` in `.env`. Original admin sign-in in `/root/stitchly-secrets/chatwoot-admin.env` (VM, root only) and the owner's offline copy (password since changed by the owner; 2FA on); admin API token in `/root/stitchly-secrets/chatwoot-api-token` |
 | Sign-up | Public sign-up disabled. Telemetry disabled (Chatwoot still sends a version check to chatwoot.com) |
 
 **Hardening after Phase 3 (2026-12-13):**
@@ -254,7 +255,7 @@ WhatsApp client, so WhatsApp can restrict the number; the assistant only ever re
 | Stitchly AI Chatbot | Website "Ask Stitchly" chat, from the first message | AI; a person after a handover or when an agent replies |
 | Stitchly Website | Contact Us page: live chat and contact form | Agents |
 | Stitchly WhatsApp | WhatsApp through WAHA | AI; a person after a handover or when an agent replies |
-| Stitchly Email | Dedicated support Gmail account (not connected yet) | Agents |
+| Stitchly Email | Dedicated support Gmail account (connected 2026-12-16) | Agents |
 
 **Why a separate chatbot inbox:** the website inbox sends a greeting, asks guests for an e-mail address and assigns (and
 e-mails) an agent for every new conversation. That is right for people who want a person, wrong for every AI chat. An API
@@ -300,8 +301,8 @@ shown to the customer.
 - Unattended security upgrades, automatic reboot at 03:30 PKT if a kernel update needs it.
 - Docker logs rotate (10 MB × 5). Containers run with `no-new-privileges`; all have `restart: unless-stopped`.
 - MongoDB requires authentication; the API uses a least-privilege user (`readWrite` + `dbAdmin` on `boutique_db`).
-- Secrets live only in `/opt/stitchly/.env` on the VM (mode 600) and in the admin's private copy
-  `C:\Users\user\stitchly-automation\azure-prod\.env`. `env.example` lists the names.
+- Secrets live only in `/opt/stitchly/.env` on the VM (mode 600) and in the admin's private copy outside the
+  repository. `env.example` lists the names.
 - The n8n editor is not public. Open it with `scripts/n8n-tunnel.ps1`, then browse to http://localhost:5680.
 
 > **MongoDB version note:** MongoDB 9.0.0–9.0.3 refuse to start on Ubuntu's 7.0 kernels (SERVER-121912). Keep
@@ -368,7 +369,7 @@ Never run a plain `docker compose up -d` for an update: it can also recreate Mon
 
 | Name | Azure resource | Purpose |
 |---|---|---|
-| `stitchly-api.southindia.cloudapp.azure.com` | `stitchly-ip` (20.235.162.236, the VM) | API, images, webhooks, Chatwoot (`:8443`), SSH |
+| `stitchly-api.southindia.cloudapp.azure.com` | `stitchly-ip` (the VM) | API, images, webhooks, Chatwoot (`:8443`), SSH |
 | `stitchly.southindia…` (retired 2026-12-15) | `stitchly-ip2` (not attached to anything) | Serves nothing. The name is only kept reserved so nobody else can claim it and impersonate the shop in old e-mail links (about $3.65/month). Deleting `stitchly-ip2` releases it |
 
 `SITE_ADDRESS` in `.env` is the API host; `STOREFRONT_URL` is the Vercel site (e-mail links, CORS). Do not mix them.
@@ -429,7 +430,8 @@ database owner and all five extensions came back; Redis marker came back. Marker
 
 ## Email automation (LIVE since 2026-12-12T22:53:56Z)
 
-The hosted n8n is a copy of the local installation: same 14 workflows and IDs, both credentials, owner account and
+All workflows are exported, without credentials, in [automation/n8n](../../automation/n8n/README.md); that guide lists
+what each one does. The hosted n8n started as a copy of the local installation: same workflows and IDs, both credentials, owner account and
 encryption key. Settings: `MODE=live`, `AUTOMATION_START=2026-12-12T22:53:56.098Z` (go-live; nothing that happened
 before it is emailed to customers), `RECOVERY_MAX_AGE_MINUTES=120`, `STITCHLY_API_BASE=http://api:5000`.
 The hosted event poller is published (every 2 minutes). **The local poller must stay unpublished permanently** —
@@ -452,5 +454,5 @@ Unprocessed events stay queued in MongoDB.
 | Storefront | desktop and mobile: 0 broken images, 0 console errors, no horizontal overflow |
 | n8n | 14 workflows (same IDs), 2 credentials decrypt, owner account; poller unpublished, MODE=test |
 | HMAC | n8n → `http://api:5000` signed requests accepted (pending + ack) |
-| Brevo end to end | temporary customer `rimalatif7+azure@gmail.com` → welcome email sent, public links only; fixtures removed by exact IDs |
+| Brevo end to end | temporary customer with a test address → welcome email sent, public links only; fixtures removed by exact IDs |
 | Backup → Blob → restore into a throwaway MongoDB | counts, 42 indexes and image bytes identical; n8n SQLite integrity ok |

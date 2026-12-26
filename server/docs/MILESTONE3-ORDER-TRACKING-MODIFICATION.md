@@ -167,7 +167,7 @@ Client production build OK.
 ## 14. Production verification (2026-12-14)
 
 - Health: api healthy, site/API/Chatwoot 200, `health.sh` OK; all 12 containers up, untouched ones not restarted.
-- Live smoke (inside the api container, controlled user `rimalatif7+m3smoke…@gmail.com` and orders/products,
+- Live smoke (inside the api container, a controlled test user and orders/products,
   backdated at once): **25/25** — Roman Urdu and English tracking, specific order with stored courier/tracking,
   history + View details, cross-customer blocked, "Nahi abhi cancel nahi karna" kept, "Haan ji confirm" cancelled
   (stock +1 once, exactly one `order.cancelled` event — deleted by exact eventId with the test order 0.1 s later,

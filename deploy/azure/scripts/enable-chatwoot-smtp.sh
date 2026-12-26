@@ -6,7 +6,7 @@
 # only the two Chatwoot containers and sends one test email to ALERT_EMAIL (the admin's own address).
 set -euo pipefail
 KEY_FILE="${KEY_FILE:-$HOME/stitchly-automation/azure-prod/brevo-smtp-key.txt}"
-SSH="ssh -i $HOME/.ssh/stitchly_azure -o BatchMode=yes azureuser@20.235.162.236"
+SSH="ssh -i $HOME/.ssh/stitchly_azure -o BatchMode=yes azureuser@stitchly-api.southindia.cloudapp.azure.com"
 [ -s "$KEY_FILE" ] || { echo "Missing $KEY_FILE"; exit 1; }
 tr -d '\r\n ' < "$KEY_FILE" | $SSH 'sudo bash -c '"'"'
 set -euo pipefail; cd /opt/stitchly; umask 077

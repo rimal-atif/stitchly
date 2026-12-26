@@ -1,11 +1,13 @@
 # Stitchly — communication automation (events → n8n → Brevo / WAHA)
 
-**Status (Phase 1, backend reliability):** Stitchly stores every business event in MongoDB and pushes it to n8n.
-n8n, Brevo and WAHA are **not connected yet**:
+**Status:** live since 2026-12-12. Stitchly stores every business event in MongoDB; the hosted n8n collects new events every
+2 minutes and sends the e-mails through Brevo. The workflows and how to run them yourself: [automation/n8n](../../automation/n8n/README.md).
 
-- Pushing to n8n stays off until `N8N_WEBHOOK_BASE_URL` and `N8N_WEBHOOK_SECRET` are set.
 - The n8n → Stitchly automation API answers `503` until `N8N_INBOUND_SECRET` is set.
+- Pushing events to an n8n webhook is optional and not used: it stays off until `N8N_WEBHOOK_BASE_URL` and `N8N_WEBHOOK_SECRET` are set.
 - Events are stored either way, so nothing is lost while n8n is missing.
+- WhatsApp conversations do not use this path; they run through WAHA and Chatwoot (`deploy/azure/README.md`). The WhatsApp
+  sender in n8n is prepared but switched off.
 
 ## 1. Who does what
 
@@ -14,7 +16,7 @@ n8n, Brevo and WAHA are **not connected yet**:
 | **Stitchly** (Express + MongoDB) | Runs the business logic. After a change has been **saved**, it stores one event (`automationevents`) and pushes it once, signed, to n8n. It answers n8n's signed requests for missed events and records delivery results. | Send email or WhatsApp, call Brevo or WAHA, schedule anything, run a queue worker or retry on a timer. |
 | **n8n** | Receives events, verifies signatures, drops duplicates by event id, decides channels and content, retries, and collects missed events on its own schedule. It reports results back. | Hold business rules about orders or stock. |
 | **Brevo** | Delivers email. Called only by n8n, with the Brevo credential stored in n8n. | Talk to Stitchly or the browser. |
-| **WAHA** (later phase) | Delivers WhatsApp messages. Called only by n8n, and only for customers who opted in. | Talk to Stitchly or the browser. |
+| **WAHA** | Connects WhatsApp. Used by Chatwoot for support conversations; n8n's own WhatsApp sender is switched off. | Talk to Stitchly or the browser. |
 
 ```
 Customer / admin ─► Stitchly API ─► save business change ─► emitEvent(): INSERT automationevents (status pending)
@@ -451,7 +453,10 @@ Generate secrets with `node -e "console.log(require('crypto').randomBytes(32).to
 
 There are deliberately **no** `BREVO_*` or `WAHA_*` variables in Stitchly, and nothing in `client/.env`. Those credentials live in n8n.
 
-## 10. How n8n will use this (later phase, not built yet)
+## 10. Design notes for the n8n side
+
+Written before the workflows existed. What was built (polling instead of an ingress webhook) is described in
+[automation/n8n](../../automation/n8n/README.md).
 
 1. **Ingress workflow.** Webhook (raw body) → verify signature → claim the event `id` in a data table (stop if seen) → answer 2xx (event becomes `accepted`) → route on `type` → when the workflow has finished, POST `/ack` `{"status":"completed"}`.
 2. **Catch-up workflow.** (Apply the recovered-event policy, section 3c, to every `origin: "catch-up"` event before any customer message.) Schedule Trigger (for example every 10 minutes) → sign → `GET /pending` → for each event, run the same steps as the ingress after the signature check → POST `/ack` `{"status":"completed"}` when finished (or `{"status":"received"}` first, if the work continues asynchronously).

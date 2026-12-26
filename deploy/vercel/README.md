@@ -11,7 +11,7 @@ no Vercel functions and no Vercel `/api`.
 | | |
 |---|---|
 | Vercel team / project | `bisma-85b1` / `stitchly` (Hobby plan, free) |
-| Production URL | https://stitchly-lyart.vercel.app |
+| Production URL | https://mystitchly.vercel.app (since 2026-12-23; the first address, `stitchly-lyart.vercel.app`, still opens the same site) |
 | API used by the build | https://stitchly-api.southindia.cloudapp.azure.com/api |
 | Root directory | `client` (deploy from that folder) |
 | Framework / install / build / output | Vite / `npm ci` / `npm run build` / `dist` (also pinned in `client/vercel.json`) |
@@ -41,7 +41,7 @@ stops with an error if `VITE_API_BASE_URL` is missing, not https, or points at l
 
 ## Azure side (CORS)
 
-`STOREFRONT_URL` in `/opt/stitchly/.env` (default in `compose.yaml`: `https://stitchly-lyart.vercel.app`) becomes the API's
+`STOREFRONT_URL` in `/opt/stitchly/.env` (default in `compose.yaml`: `https://mystitchly.vercel.app`) becomes the API's
 `CLIENT_URL`: the address of every page link in customer/admin e-mails, and always allowed by CORS.
 `CORS_EXTRA_ORIGINS` (normally empty) lists any further exact https origins. No wildcards; Vercel's per-deployment preview URLs are deliberately **not** allowed. After changing a value: `cd /opt/stitchly && sudo docker compose up -d --no-deps api`.
 
@@ -66,13 +66,13 @@ to Vercel; links in the few e-mails sent before 2026-12-15 11:00 UTC no longer o
 
 Not configured. Adding one needs a DNS change at the domain owner and then the new address in `STOREFRONT_URL` (keep the old Vercel origin in `CORS_EXTRA_ORIGINS` for a while).
 
-## Live verification (2026-12-15, before the API host name changed)
+## Live verification (2026-12-15, before the API host name and the storefront address changed)
 
 - Build on Vercel: `npm ci` + `vite build`, Ready; bundle contains only the Azure API and Chatwoot addresses.
-- Browser on https://stitchly-lyart.vercel.app: home (31 product images, all from Azure, none broken), Eastern/Western
+- Browser on the storefront: home (31 product images, all from Azure, none broken), Eastern/Western
   bands, product page refresh, protected `/admin/orders` and `/account` → sign-in pages, unknown path → 404 page,
   Chatwoot widget iframe from `:8443`; no console errors, no mixed content, no request to Vercel `/api`.
-- API with `Origin: https://stitchly-lyart.vercel.app` (22/22): health, 194 products (56 Beechtree, 138 Sapphire),
+- API with the storefront as `Origin` (22/22): health, 194 products (56 Beechtree, 138 Sapphire),
   categories, Eastern filter, images, guest 401 / customer 403 / admin 200, wrong login 401 with CORS, multipart
   image upload (GridFS) by a temporary admin, cart → checkout → order (Cash on Delivery) → My Orders → admin order
   page, AI stylist, AI assistant, support-chat order tracking. Preflight with Authorization + Content-Type allowed

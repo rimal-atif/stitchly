@@ -1,0 +1,127 @@
+{
+  "id": "P6xYdcPwrUf5leoI",
+  "name": "Stitchly - Error alert (error workflow)",
+  "nodes": [
+    {
+      "id": "8c0a7ace-03a0-4bc0-ada7-22942a676683",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "66f50aa5-d967-41db-acc9-1224041c0fd8",
+      "name": "Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_settings"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "47cafcad-a876-44b5-a1ec-bf78a9344141",
+      "name": "Build alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, String(i.json.value ?? '')]));\nconst e = $('Error Trigger').first().json; const ex = e.execution || {}; const wf = e.workflow || {};\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst msg = String(ex.error?.message || e.trigger?.error?.message || 'Unknown error').replace(/(sha256=)?[0-9a-f]{40,}/gi, '[redacted]').replace(/xkeysib-[A-Za-z0-9-]+/g, '[redacted]').slice(0, 500);\nconst html = '<div style=\"font-family:Arial,sans-serif;color:#33251f\"><h2 style=\"color:#6b422f\">Stitchly automation error</h2><p>A Stitchly workflow in n8n failed. Events that were not acknowledged are offered again automatically; nothing is lost.</p><p><b>Workflow:</b> ' + esc(wf.name) + '<br><b>Failed node:</b> ' + esc(ex.lastNodeExecuted || '-') + '<br><b>Error:</b> ' + esc(msg) + '<br><b>Execution:</b> ' + esc(ex.id || '-') + ' (' + esc(ex.mode || '') + ')</p><p style=\"font-size:12px;color:#6a574a\">Open n8n → Executions for details.</p></div>';\nreturn [{ json: { payload: { sender: { name: S.SENDER_NAME || 'Stitchly', email: S.SENDER_EMAIL }, to: [{ email: S.ADMIN_ALERT_EMAIL }], subject: '[Stitchly] Automation error in ' + String(wf.name || 'a workflow').slice(0, 80), htmlContent: html, tags: ['stitchly', 'automation-error'] } } }];"
+      }
+    },
+    {
+      "id": "db040a41-7c85-416c-bd64-612c1ce893e4",
+      "name": "Brevo - Send alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.brevo.com/v3/smtp/email",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "sendInBlueApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "sendInBlueApi": {
+          "id": "rp4BPhiKhGIH63Nb",
+          "name": "Brevo account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Build alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build alert": {
+      "main": [
+        [
+          {
+            "node": "Brevo - Send alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

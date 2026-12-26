@@ -1,0 +1,311 @@
+{
+  "id": "Chbq42dPGVKeaL1L",
+  "name": "Stitchly - Signed API request",
+  "nodes": [
+    {
+      "id": "04dea59f-fb74-40f1-8cab-1c7176c3b1d7",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "0174994c-9f89-40c8-bb15-7d5c41e75c58",
+      "name": "Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_settings"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "9051ef3f-8e6d-4c61-b3ea-071e65de4954",
+      "name": "Prepare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, String(i.json.value ?? '')]));\nconst input = $('Start').first().json;\nconst method = String(input.method || 'GET').toUpperCase();\nconst path = String(input.path || '');\nif (!path.startsWith('/api/automation/')) throw new Error('Refusing to sign a path outside /api/automation/: ' + path);\nconst body = input.body === undefined || input.body === null ? '' : (typeof input.body === 'string' ? input.body : JSON.stringify(input.body));\nconst timestamp = String(Math.floor(Date.now() / 1000));\nconst nonce = (Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);\nreturn [{ json: { method, path, body, timestamp, nonce, url: S.STITCHLY_API_BASE.replace(/\\/+$/, '') + path, stringToSign: timestamp + '.' + nonce + '.' + method + '.' + path + '.' + body } }];"
+      }
+    },
+    {
+      "id": "62946cea-dab6-4671-bf4e-6051d4cbde81",
+      "name": "Sign (HMAC-SHA256)",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.stringToSign }}",
+        "dataPropertyName": "signature",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "StitchlyHmacCred1",
+          "name": "Stitchly automation API (HMAC)"
+        }
+      }
+    },
+    {
+      "id": "55ea7413-519d-4cb2-9dc2-61e9e534eb42",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $input.first().json; const p = $('Prepare').first().json;\nlet body = r.body ?? r.data; if (typeof body === 'string') { try { body = JSON.parse(body); } catch {} }\nreturn [{ json: { ok: r.statusCode >= 200 && r.statusCode < 300, statusCode: r.statusCode, method: p.method, path: p.path, body } }];"
+      }
+    },
+    {
+      "id": "2ddba565-9836-4281-ac42-f347fed25137",
+      "name": "Is POST?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fd591b86-0aa7-4deb-ab09-33d6ee5db869",
+              "leftValue": "={{ $json.method }}",
+              "rightValue": "POST",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e1b5b6d4-efe0-4a29-8093-a991880ad69c",
+      "name": "POST to Stitchly",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stitchly-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-Stitchly-Nonce",
+              "value": "={{ $json.nonce }}"
+            },
+            {
+              "name": "X-Stitchly-Signature",
+              "value": "=sha256={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "2dd26d43-6971-4be8-9293-99028c84bb5d",
+      "name": "GET from Stitchly",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stitchly-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-Stitchly-Nonce",
+              "value": "={{ $json.nonce }}"
+            },
+            {
+              "name": "X-Stitchly-Signature",
+              "value": "=sha256={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Prepare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare": {
+      "main": [
+        [
+          {
+            "node": "Sign (HMAC-SHA256)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign (HMAC-SHA256)": {
+      "main": [
+        [
+          {
+            "node": "Is POST?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is POST?": {
+      "main": [
+        [
+          {
+            "node": "POST to Stitchly",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "GET from Stitchly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST to Stitchly": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET from Stitchly": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "P6xYdcPwrUf5leoI",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

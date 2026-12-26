@@ -1,0 +1,98 @@
+{
+  "id": "OxsuIDl7oDoOveEC",
+  "name": "Stitchly - Brevo connection test",
+  "nodes": [
+    {
+      "id": "baca0c0b-fdc9-4f34-8dbf-6a1d54474e46",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4ce963bf-12db-468a-b135-40203562dee0",
+      "name": "Brevo - Get account",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "sendInBlueApi": {
+          "id": "rp4BPhiKhGIH63Nb",
+          "name": "Brevo account"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.brevo.com/v3/account",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "sendInBlueApi",
+        "options": {}
+      }
+    },
+    {
+      "id": "5a98c4e5-015e-4973-96f4-67741eb0b782",
+      "name": "Brevo - Send test email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "sendInBlueApi": {
+          "id": "rp4BPhiKhGIH63Nb",
+          "name": "Brevo account"
+        }
+      },
+      "retryOnFail": false,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.brevo.com/v3/smtp/email",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "sendInBlueApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ sender: { name: \"Stitchly\", email: \"verified-sender@example.com\" }, to: [{ email: \"your-inbox@example.com\" }], subject: \"Stitchly test email (n8n + Brevo)\", htmlContent: \"<div style=\\\"font-family:Arial,sans-serif;color:#33251f\\\"><h2 style=\\\"color:#6b422f\\\">Stitchly test email</h2><p>This is a one-off test sent by n8n through Brevo to confirm the email connection works.</p><p>No action is needed.</p><p style=\\\"color:#6a574a;font-size:12px\\\">Sent \" + $now.toISO() + \" from the local Stitchly automation (n8n).</p></div>\", tags: [\"stitchly-test\"] }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Brevo - Get account",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brevo - Get account": {
+      "main": [
+        [
+          {
+            "node": "Brevo - Send test email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

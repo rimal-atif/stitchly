@@ -1,0 +1,380 @@
+{
+  "id": "7uin4mw82sqi2Uo6",
+  "name": "Stitchly - Send email (Brevo)",
+  "nodes": [
+    {
+      "id": "ee1ee0ee-e776-4d76-b88a-c0724c0c2cb4",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "34f3e601-6af0-4071-9149-660a283f7d3b",
+      "name": "Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_settings"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "f5e10ec9-d27d-4c4a-9e6e-f51891a916b8",
+      "name": "Guard",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, String(i.json.value ?? '')]));\nconst allowedRecipient = (email, S) => { const list = String(S.TEST_ALLOWED_RECIPIENTS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean); const e = String(email || '').trim().toLowerCase(); if (!e) return false; if (list.includes(e)) return true; const m = e.match(/^([^+@]+)\\+[^@]*@(gmail\\.com|googlemail\\.com)$/); return !!m && list.includes(m[1] + '@' + m[2]); };\nconst m = $('Start').first().json;\nconst kind = m.kind === 'admin' ? 'admin' : 'customer';\nconst to = kind === 'admin' ? S.ADMIN_ALERT_EMAIL : String(m.to || '').trim();\nconst validEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to);\nlet action = 'send', reason = '';\nif (!validEmail) { action = 'skip'; reason = 'no valid recipient address'; }\nelse if (kind === 'customer' && String(S.MODE).toLowerCase() !== 'live' && !allowedRecipient(to, S)) { action = 'held'; reason = 'test mode: recipient is not on TEST_ALLOWED_RECIPIENTS'; }\nif (!m.subject || !m.html) throw new Error('Email subject and html are required');\nconst brevoPayload = { sender: { name: S.SENDER_NAME || 'Stitchly', email: S.SENDER_EMAIL }, to: [{ email: to, ...(m.toName ? { name: String(m.toName).slice(0, 70) } : {}) }],\n  subject: String(m.subject).slice(0, 200), htmlContent: m.html, tags: ['stitchly', ...(Array.isArray(m.tags) ? m.tags : [])].slice(0, 10),\n  headers: { 'X-Mailin-custom': 'stitchly-event:' + (m.eventId || 'none') } };\nreturn [{ json: { action, reason, kind, to, eventId: m.eventId || null, reportDelivery: m.reportDelivery !== false && !!m.eventId, brevoPayload } }];"
+      }
+    },
+    {
+      "id": "ae3acb37-57fc-4dac-9533-eb360522c487",
+      "name": "Send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6b7adebc-b463-4f4c-a0b6-77e2f990e6fb",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "send",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "593d316b-2a2e-4f6a-8f15-737f4e467690",
+      "name": "Brevo - Send email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.brevo.com/v3/smtp/email",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "sendInBlueApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.brevoPayload) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "sendInBlueApi": {
+          "id": "rp4BPhiKhGIH63Nb",
+          "name": "Brevo account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "0dbd100f-201f-479b-9b82-18a55daaa949",
+      "name": "Outcome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        -100
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const g = $('Guard').first().json; const r = $input.first().json;\nconst sent = !!r.messageId;\nconst error = sent ? '' : String(r.error?.message || r.error?.description || r.message || 'Brevo did not return a messageId').slice(0, 280);\nreturn [{ json: { status: sent ? 'sent' : 'failed', messageId: sent ? r.messageId : '', error, to: g.to, kind: g.kind, eventId: g.eventId, reportDelivery: g.reportDelivery } }];"
+      }
+    },
+    {
+      "id": "56b76194-9b99-4138-b07c-c720c6adb748",
+      "name": "Not sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        820,
+        120
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const g = $('Guard').first().json; return [{ json: { status: g.action === 'held' ? 'held' : 'skipped', messageId: '', error: g.reason, to: g.to, kind: g.kind, eventId: g.eventId, reportDelivery: g.reportDelivery && g.action === 'skip' } }];"
+      }
+    },
+    {
+      "id": "c107cca8-bf6b-4a43-9d58-10a5c74eb8bc",
+      "name": "Report?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1240,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6b5852bb-3f93-460a-a7ee-a9c1395a2a89",
+              "leftValue": "={{ $json.reportDelivery }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "98919068-278a-4e10-88d0-9222d1227dd1",
+      "name": "Build delivery report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -100
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const o = $input.first().json;\nconst body = { channel: 'email', status: o.status === 'sent' ? 'sent' : (o.status === 'failed' ? 'failed' : 'skipped'), ...(o.messageId ? { providerMessageId: o.messageId.replace(/[^A-Za-z0-9<>@._:+=\\/-]/g, '').slice(0, 200) } : {}), ...(o.status === 'failed' ? { error: o.error.slice(0, 300) } : {}) };\nreturn [{ json: { method: 'POST', path: '/api/automation/events/' + encodeURIComponent(o.eventId) + '/delivery', body: JSON.stringify(body) } }];"
+      }
+    },
+    {
+      "id": "a9018377-6421-481a-8476-34856e9fbd8b",
+      "name": "Report delivery",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1640,
+        -100
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Chbq42dPGVKeaL1L"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "05b0bba0-1da6-4041-9a74-50294f50dcbb",
+      "name": "Return",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1860,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const pick = (n) => { try { return $(n).isExecuted ? $(n).first().json : null; } catch { return null; } };\nconst o = pick('Outcome') || pick('Not sent');\nif (!o) throw new Error('Send email: no outcome found');\nconst r = pick('Report delivery');\nreturn [{ json: { ...o, deliveryReport: r ? { statusCode: r.statusCode, applied: r.body?.applied ?? null } : null } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Guard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guard": {
+      "main": [
+        [
+          {
+            "node": "Send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send?": {
+      "main": [
+        [
+          {
+            "node": "Brevo - Send email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brevo - Send email": {
+      "main": [
+        [
+          {
+            "node": "Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome": {
+      "main": [
+        [
+          {
+            "node": "Report?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Not sent": {
+      "main": [
+        [
+          {
+            "node": "Report?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report?": {
+      "main": [
+        [
+          {
+            "node": "Build delivery report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build delivery report": {
+      "main": [
+        [
+          {
+            "node": "Report delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report delivery": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "P6xYdcPwrUf5leoI",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

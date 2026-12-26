@@ -1,6 +1,10 @@
 # Store text files with LF line endings in the repository (Windows checkouts still get CRLF)
 * text=auto
 
+# These run inside Linux containers and on the server, also when they come from a Windows checkout
+*.sh text eol=lf
+automation/n8n/** text eol=lf
+
 # Images and fonts are binary
 *.png binary
 *.jpg binary

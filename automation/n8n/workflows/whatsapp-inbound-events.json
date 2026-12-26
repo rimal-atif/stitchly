@@ -1,0 +1,749 @@
+{
+  "id": "JyXh6scUCeO2qAEc",
+  "name": "Stitchly - WhatsApp: Inbound events (WAHA webhook)",
+  "nodes": [
+    {
+      "id": "84f58738-8dbc-4e5d-bc56-e94f2da55aab",
+      "name": "WAHA webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "waha-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "58030acb-5ece-4594-92ee-48546ff9d27f"
+    },
+    {
+      "id": "55f20b01-1978-4c2e-ad42-38b508e588e7",
+      "name": "Raw body",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "operation": "text",
+        "binaryPropertyName": "data",
+        "destinationKey": "rawBody",
+        "options": {
+          "keepSource": "json"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "e23ff95f-833b-4247-964e-3fb74eb4b913",
+      "name": "HMAC-SHA512",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA512",
+        "value": "={{ $json.rawBody ?? '' }}",
+        "dataPropertyName": "expected",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "WahaHookHmacCred1",
+          "name": "WAHA webhook HMAC (SHA-512)"
+        }
+      }
+    },
+    {
+      "id": "cccd56fd-e60d-4b1f-bd16-0afd89f7d8c8",
+      "name": "Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const req = $('WAHA webhook').first().json;\nconst h = Object.fromEntries(Object.entries(req.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));\nconst raw = String($('Raw body').first().json.rawBody ?? '');\nconst expected = String($input.first().json.expected || '');\nconst got = (h['x-webhook-hmac'] || '').toLowerCase();\nconst algo = (h['x-webhook-hmac-algorithm'] || 'sha512').toLowerCase();\nconst fail = (code, reason) => [{ json: { ok: false, code, reason } }];\nconst same = (a, b) => { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; };\nif (!got) return fail(401, 'missing signature');\nif (algo !== 'sha512') return fail(401, 'unsupported signature algorithm');\nif (!/^[0-9a-f]{128}$/.test(got) || !same(got, expected)) return fail(401, 'invalid signature');\nconst ts = Number(h['x-webhook-timestamp']);\nif (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60 * 1000) return fail(401, 'missing or stale timestamp');\nlet body; try { body = JSON.parse(raw); } catch { return fail(400, 'invalid JSON'); }\nconst handled = ['session.status', 'message', 'message.ack'];\nif (!body || typeof body !== 'object' || typeof body.id !== 'string' || typeof body.event !== 'string' || typeof body.session !== 'string') return fail(400, 'id, event and session are required');\nif (!handled.includes(body.event)) return fail(400, 'event not handled: ' + body.event.slice(0, 40));\nconst p = body.payload || {};\nif (body.event !== 'session.status' && typeof p.id !== 'string') return fail(400, 'payload.id is required');\nif (body.event === 'session.status' && typeof p.status !== 'string') return fail(400, 'payload.status is required');\nconst mask = (s) => { const d = String(s || '').split('@')[0].replace(/\\D/g, ''); return d.length > 6 ? d.slice(0, 4) + '*'.repeat(d.length - 7) + d.slice(-3) : (d ? '***' : ''); };\n// WhatsApp message ids are stable across WAHA retries/duplicate deliveries; other events use the envelope id\nconst dedupKey = body.event === 'message' ? 'in:msg:' + p.id : body.event === 'message.ack' ? 'in:ack:' + p.id + ':' + String(p.ack ?? '') : 'in:evt:' + body.id;\nconst status = body.event === 'session.status' ? p.status : body.event === 'message.ack' ? String(p.ackName ?? p.ack) : 'received';\nreturn [{ json: { ok: true, dedupKey, direction: 'inbound', event: body.event, eventId: body.id, session: body.session,\n  chat: mask(p.from || p.to), status, wahaMessageId: String(p.id || ''), mode: '',\n  detail: JSON.stringify({ requestId: h['x-webhook-request-id'] || '', fromMe: !!p.fromMe, hasMedia: !!p.hasMedia }), attempts: 1 } }];"
+      }
+    },
+    {
+      "id": "42d6d11d-c711-4037-93aa-cb7957eae208",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cb8cb1cf-5caa-4716-baf6-87cc446ececd",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "68f81594-aa2d-451d-8e3e-f482ec5ab493",
+      "name": "Reject",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        480
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.reason }) }}",
+        "options": {
+          "responseCode": "={{ $json.code }}"
+        }
+      }
+    },
+    {
+      "id": "389864d6-5d9b-4091-a9f7-2314b7f1ec39",
+      "name": "Find duplicate",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "dedupKey",
+              "condition": "eq",
+              "keyValue": "={{ $json.dedupKey }}"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "4715fe61-da09-468b-81a7-cb0aa8169bc1",
+      "name": "Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b3848069-6a5d-477f-9c88-de135dd064f3",
+              "leftValue": "={{ !!$json.dedupKey }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "54ce5275-e429-4c1c-a848-1b9988f1e826",
+      "name": "Count duplicate",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        80
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "dedupKey",
+              "condition": "eq",
+              "keyValue": "={{ $json.dedupKey }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "attempts": "={{ Number($json.attempts || 1) + 1 }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "type": "number",
+              "display": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "a953e990-47cf-44c3-b948-977dc6ba2167",
+      "name": "Respond duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        80
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, duplicate: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "0a6eb0f4-e086-4eb2-9ccb-bce7d245275e",
+      "name": "New event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const v = $('Validate').first().json; const { ok, ...row } = v; return [{ json: row }];"
+      }
+    },
+    {
+      "id": "541e6bf8-119b-46fd-ba71-50f58bc83703",
+      "name": "Log event",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "12c0ab67-0c1d-406e-a5d0-1527795a92d3",
+      "name": "Delivery ack?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b0e18111-7a33-47d1-995b-f8ce58ba50ab",
+              "leftValue": "={{ $('Validate').first().json.event }}",
+              "rightValue": "message.ack",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9adbe15a-8f6e-4415-944d-5eba89718461",
+      "name": "Update outbound status",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2860,
+        200
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "direction",
+              "condition": "eq",
+              "keyValue": "outbound"
+            },
+            {
+              "keyName": "wahaMessageId",
+              "condition": "eq",
+              "keyValue": "={{ $('Validate').first().json.wahaMessageId }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "={{ 'ack:' + $('Validate').first().json.status }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "display": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "eabdbc60-6e78-447c-a361-6dabb82902c2",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3080,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, event: $('Validate').first().json.event }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "1330a1b8-81f0-429e-af6b-948f1e4ee117",
+      "name": "Recheck duplicates",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "dedupKey",
+              "condition": "eq",
+              "keyValue": "={{ $('Validate').first().json.dedupKey }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "45c6953e-9ec5-41db-a0d2-eac72ef98c09",
+      "name": "First copy?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Concurrent identical deliveries can both pass the first lookup; only the earliest stored row proceeds.\nconst mine = Number($('Log event').first().json.id);\nconst ids = $input.all().map((i) => Number(i.json.id)).filter((n) => Number.isFinite(n) && n > 0);\nconst first = ids.length ? Math.min(...ids) : mine;\nreturn [{ json: { first: first === mine, mine, firstId: first } }];"
+      }
+    },
+    {
+      "id": "2dbda9e6-0db9-4e90-a69d-ac10b8e74f64",
+      "name": "Is first?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d5affbc1-8fb7-48da-b981-839efeb22835",
+              "leftValue": "={{ $json.first }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8a92c9c6-237e-4c6b-a3df-4d50bc553904",
+      "name": "Mark race duplicate",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2640,
+        480
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.mine }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "duplicate"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "display": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "WAHA webhook": {
+      "main": [
+        [
+          {
+            "node": "Raw body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Raw body": {
+      "main": [
+        [
+          {
+            "node": "HMAC-SHA512",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HMAC-SHA512": {
+      "main": [
+        [
+          {
+            "node": "Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Find duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find duplicate": {
+      "main": [
+        [
+          {
+            "node": "Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Count duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "New event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count duplicate": {
+      "main": [
+        [
+          {
+            "node": "Respond duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New event": {
+      "main": [
+        [
+          {
+            "node": "Log event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log event": {
+      "main": [
+        [
+          {
+            "node": "Recheck duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery ack?": {
+      "main": [
+        [
+          {
+            "node": "Update outbound status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update outbound status": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recheck duplicates": {
+      "main": [
+        [
+          {
+            "node": "First copy?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First copy?": {
+      "main": [
+        [
+          {
+            "node": "Is first?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is first?": {
+      "main": [
+        [
+          {
+            "node": "Delivery ack?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark race duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark race duplicate": {
+      "main": [
+        [
+          {
+            "node": "Respond duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

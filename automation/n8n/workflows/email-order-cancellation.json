@@ -1,0 +1,97 @@
+{
+  "id": "FgnqYDX9rkZblWlN",
+  "name": "Stitchly - Email: Order cancellation",
+  "nodes": [
+    {
+      "id": "794da3a6-74bf-45f9-bada-f43dcceb9694",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "15b3080b-f9bf-4219-a3e9-0c6bbbb760a7",
+      "name": "Build email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst money = (n, cur) => (cur || 'PKR') + ' ' + Number(n || 0).toLocaleString('en-US');\nconst when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };\nconst firstName = (n) => String(n || '').trim().split(/\\s+/)[0] || 'there';\nconst safeUrl = (u) => /^https?:\\/\\//i.test(String(u || '')) ? String(u) : '';\nconst button = (url, label) => safeUrl(url) ? '<p style=\"margin:24px 0\"><a href=\"' + esc(safeUrl(url)) + '\" style=\"background:#6b422f;color:#fffdf9;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold\">' + esc(label) + '</a></p>' : '';\nconst row = (k, v) => '<tr><td style=\"padding:6px 12px 6px 0;color:#6a574a\">' + esc(k) + '</td><td style=\"padding:6px 0;font-weight:bold\">' + esc(v) + '</td></tr>';\nconst layout = (title, inner, footer) => '<!doctype html><html><body style=\"margin:0;background:#f8f4ee;font-family:Arial,Helvetica,sans-serif;color:#33251f\"><div style=\"max-width:600px;margin:0 auto;padding:24px\"><div style=\"font-family:Georgia,serif;font-size:26px;color:#3e2723;padding:8px 0 16px\">Stitchly</div><div style=\"background:#fffdf9;border:1px solid #eadfd3;border-radius:10px;padding:28px\"><h1 style=\"font-family:Georgia,serif;font-size:22px;color:#3e2723;margin:0 0 16px\">' + esc(title) + '</h1>' + inner + '</div><p style=\"font-size:12px;color:#6a574a;padding:12px 4px\">' + (footer || 'You are receiving this email because of activity on your Stitchly account. This is a service message, not marketing.') + '</p></div></body></html>';\nconst itemsTable = (o) => '<table style=\"width:100%;border-collapse:collapse;margin:12px 0\">' + (o.items || []).map(i => '<tr style=\"border-bottom:1px solid #eadfd3\"><td style=\"padding:8px 0\">' + esc(i.name) + '<div style=\"font-size:12px;color:#6a574a\">' + esc([i.size && 'Size ' + i.size, i.color].filter(Boolean).join(' · ')) + ' × ' + esc(i.quantity) + '</div></td><td style=\"padding:8px 0;text-align:right;white-space:nowrap\">' + esc(money(i.lineTotal, o.currency)) + '</td></tr>').join('') + '</table>';\nconst ev = $input.first().json.event; const d = ev.data || {}; const c = d.customer || {}; const o = d.order || {}; const L = d.links || {};\nconst out = (m) => [{ json: { eventId: ev.id, reportDelivery: true, tags: [ev.type], ...m } }];\nif (ev.type !== 'order.cancelled') throw new Error('Wrong event type ' + ev.type);\nconst cx = d.cancellation || {};\nreturn out({ kind: 'customer', to: c.email, toName: c.name, subject: 'Order ' + o.orderNumber + ' has been cancelled',\n  html: layout('Your order has been cancelled', '<p>Hi ' + esc(firstName(c.name)) + ',</p><p>Your order <strong>' + esc(o.orderNumber) + '</strong> has been cancelled' + (cx.cancelledAt ? ' on ' + esc(when(cx.cancelledAt)) : '') + '.</p>' + (cx.reason ? '<table style=\"width:100%\">' + row('Reason', cx.reason) + '</table>' : '') + '<p>No payment was taken for this Cash on Delivery order. If you did not expect this, please reply to this email.</p>' + button(L.customerOrderUrl, 'View your order')) });"
+      }
+    },
+    {
+      "id": "45d06be0-fc00-4d60-abd9-699bebc46134",
+      "name": "Send email",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7uin4mw82sqi2Uo6"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Build email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build email": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "P6xYdcPwrUf5leoI",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

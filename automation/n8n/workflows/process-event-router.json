@@ -1,0 +1,637 @@
+{
+  "id": "BJXglQNqH4jACc0k",
+  "name": "Stitchly - Process event (router)",
+  "nodes": [
+    {
+      "id": "4f10ac82-76d3-4cfc-a7ea-74ed8edfd821",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "14ee4d48-5eb4-4d34-821f-de556f0b7b8e",
+      "name": "Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_settings"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "77aa0ba9-e71f-4bb1-aed6-d51a45f5a88d",
+      "name": "Look up event",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_event_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "eventId",
+              "condition": "eq",
+              "keyValue": "={{ $('Start').first().json.event.id }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "4b2f9a78-9fd4-4ae6-9fcd-a365af848baa",
+      "name": "Policy",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, String(i.json.value ?? '')]));\nconst allowedRecipient = (email, S) => { const list = String(S.TEST_ALLOWED_RECIPIENTS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean); const e = String(email || '').trim().toLowerCase(); if (!e) return false; if (list.includes(e)) return true; const m = e.match(/^([^+@]+)\\+[^@]*@(gmail\\.com|googlemail\\.com)$/); return !!m && list.includes(m[1] + '@' + m[2]); };\nconst WORKFLOWS = {\"customer.registered\":\"ncfIlyPVD22Tg3nn\",\"order.created\":\"OAcYvYVUVEn4FrwO\",\"order.status_changed\":\"Hi6U4tf8zwi6gFOQ\",\"order.cancelled\":\"FgnqYDX9rkZblWlN\",\"order.shipping_updated\":\"2ga5cFcy5jQn1SJt\",\"inventory.low_stock\":\"cWF76GUaUEXkfJlF\",\"inventory.out_of_stock\":\"kPM2XrLAbyTCdwID\"};\nconst REVIEW_WORKFLOW = \"YMvbBSF0GkFV2nzy\";\nconst NOTIFY_STATUSES = ['Confirmed', 'Shipped', 'Delivered'];\nconst DONE = ['sent', 'excluded', 'reviewed', 'no_message', 'acked'];\nconst input = $('Start').first().json; const ev = input.event;\nif (!ev || !ev.id || !ev.type) throw new Error('Process event: input has no event envelope');\nconst prevRow = $('Look up event').first().json; const prev = prevRow && prevRow.eventId === ev.id ? prevRow : null;\nconst d = ev.data || {}; const origin = ev.origin === 'catch-up' ? 'catch-up' : 'live';\nconst isAdminType = ev.type.startsWith('inventory.');\nlet action = 'send', detail = '', workflowId = WORKFLOWS[ev.type] || null;\nconst decide = (a, why) => { action = a; detail = why; };\nif (!workflowId) decide('review', 'unknown event type ' + ev.type);\nif (prev && DONE.includes(prev.status)) decide('ack_only', 'duplicate: already ' + prev.status + ' (not sent again)');\nelse if (prev && prev.status === 'processing') decide('review', 'a previous attempt stopped mid-way; delivery unknown, not resent automatically');\nelse if (origin === 'catch-up') {\n  const start = Date.parse(S.AUTOMATION_START); if (!(start > 0)) throw new Error('AUTOMATION_START setting is missing or invalid');\n  const occ = Date.parse(ev.occurredAt); const rec = Date.parse(ev.recoveredAt || ev.occurredAt);\n  const maxAgeMs = (Number(S.RECOVERY_MAX_AGE_MINUTES) || 120) * 60000;\n  if (occ < start) decide('exclude', 'excluded: before automation start');\n  else if (rec - occ > maxAgeMs) decide('review', 'recovered ' + Math.round((rec - occ) / 60000) + ' min after it happened (limit ' + Math.round(maxAgeMs / 60000) + ')');\n  else if (ev.type === 'order.created' && d.order?.status !== 'Pending') decide('exclude', 'excluded: order has moved on to ' + d.order?.status + '; a later status message applies');\n  else if (ev.type === 'order.status_changed' && d.order?.status !== d.change?.to) decide('exclude', 'excluded: superseded change (' + d.change?.to + ', order is now ' + d.order?.status + ')');\n  else if (!['customer.registered', 'order.created', 'order.status_changed', 'order.cancelled'].includes(ev.type)) decide('review', 'type ' + ev.type + ' is never rebuilt; unexpected catch-up event');\n}\nif (action === 'send' && ev.type === 'order.status_changed' && !NOTIFY_STATUSES.includes(d.change?.to)) decide('no_message', 'no customer email for status ' + d.change?.to);\n// LIVE-event guard: a live event that would email a customer is only sent if it happened after AUTOMATION_START and\n// is at most RECOVERY_MAX_AGE_MINUTES old. Otherwise it goes to admin review (never silently dropped, never sent to the customer).\nconst nowMs = Date.now(); const occMs = Date.parse(ev.occurredAt);\nconst ageMinutes = Number.isFinite(occMs) ? Math.max(0, Math.round((nowMs - occMs) / 60000)) : null;\nconst liveMaxAgeMin = Number(S.RECOVERY_MAX_AGE_MINUTES) || 120;\nif (action === 'send' && origin === 'live' && !isAdminType) {\n  const liveStart = Date.parse(S.AUTOMATION_START); if (!(liveStart > 0)) throw new Error('AUTOMATION_START setting is missing or invalid');\n  if (!Number.isFinite(occMs)) decide('review', 'live event has no valid occurredAt; not sent to the customer automatically');\n  else if (occMs < liveStart) decide('review', 'live event happened before automation start (' + S.AUTOMATION_START + '); age ' + ageMinutes + ' min; not sent to the customer');\n  else if (nowMs - occMs > liveMaxAgeMin * 60000) decide('review', 'live event is ' + ageMinutes + ' min old (limit ' + liveMaxAgeMin + ' min); not sent to the customer');\n}\nconst kind = (action === 'review' || isAdminType) ? 'admin' : 'customer';\nconst recipient = kind === 'admin' ? S.ADMIN_ALERT_EMAIL : String(d.customer?.email || '');\nif (['send', 'review'].includes(action) && kind === 'customer' && String(S.MODE).toLowerCase() !== 'live' && !allowedRecipient(recipient, S)) decide('hold', 'test mode: customer address is not on TEST_ALLOWED_RECIPIENTS (held, not acknowledged)');\nif (action === 'review') workflowId = REVIEW_WORKFLOW;\nreturn [{ json: { action, detail, workflowId, kind, recipient, eventId: ev.id, type: ev.type, origin, occurredAt: ev.occurredAt, prevStatus: prev ? prev.status : null, attempts: (Number(prev?.attempts) || 0) + 1, ageMinutes, prevDetail: prev ? String(prev.detail || '') : '', prevMessageId: prev ? String(prev.messageId || '') : '', dryRun: !!input.dryRun, event: ev } }];"
+      }
+    },
+    {
+      "id": "9d60a88f-c2e6-4660-8b8b-811221aa184f",
+      "name": "Dry run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "27ec77e8-0c64-4e3e-b35d-2bd111c0ee7f",
+              "leftValue": "={{ $json.dryRun }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "672ef64b-baf7-4fc9-a606-219ed8a71724",
+      "name": "Claim row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        100
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p = $('Policy').first().json; const status = p.action === 'ack_only' ? p.prevStatus : (p.action === 'hold' ? 'held' : 'processing'); const messageId = p.action === 'ack_only' ? (p.prevMessageId || '') : ''; const detail = p.action === 'ack_only' && p.prevDetail ? (p.prevDetail.replace(/ \\| offered again.*$/, '') + ' | offered again: ' + p.detail) : p.detail;\nreturn [{ json: { eventId: p.eventId, type: p.type, origin: p.origin, occurredAt: p.occurredAt, decision: p.action, status, recipient: p.recipient, messageId: messageId || '', detail: String(detail || p.detail || '').slice(0, 300), attempts: p.attempts } }];"
+      }
+    },
+    {
+      "id": "66806d67-dff5-4aa9-9393-124ad4f4e6fd",
+      "name": "Record claim",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_event_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "eventId",
+              "condition": "eq",
+              "keyValue": "={{ $json.eventId }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "dc9926b8-f335-4fd2-a046-96134a75e8b6",
+      "name": "Route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        100
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $('Policy').all();"
+      }
+    },
+    {
+      "id": "8aedfe7f-d89f-43f7-84d8-6c16c3867982",
+      "name": "Has message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "91afddd2-1daf-4378-b397-caf69889da13",
+              "leftValue": "={{ ['send','review'].includes($json.action) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7f47fc6e-f0e3-4dd8-bf2c-2277440b6799",
+      "name": "Run message workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1820,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.workflowId }}"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "2b4cf6cc-2def-46c1-8f07-a587d4296962",
+      "name": "Finalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        100
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p = $('Policy').first().json; const r = $input.first().json || {};\nlet status, ack, messageId = '', detail = p.detail;\nswitch (p.action) {\n  case 'send': status = r.status === 'sent' ? 'sent' : (r.status === 'held' ? 'held' : (r.status === 'skipped' ? 'no_message' : 'failed')); messageId = r.messageId || ''; if (r.error) detail = r.error; ack = ['sent', 'no_message'].includes(status); break;\n  case 'review': status = r.status === 'sent' ? 'reviewed' : 'failed'; messageId = r.messageId || ''; if (r.error) detail = 'review alert: ' + r.error; ack = status === 'reviewed'; break;\n  case 'exclude': status = 'excluded'; ack = true; break;\n  case 'no_message': status = 'no_message'; ack = true; break;\n  case 'ack_only': status = p.prevStatus; ack = true; messageId = p.prevMessageId || ''; if (p.prevDetail) detail = p.prevDetail.replace(/ \\| offered again.*$/, '') + ' | offered again: ' + p.detail; break;\n  default: status = 'held'; ack = false;\n}\nreturn [{ json: { eventId: p.eventId, type: p.type, origin: p.origin, occurredAt: p.occurredAt, decision: p.action, status, recipient: p.recipient, messageId, detail: String(detail || '').slice(0, 300), attempts: p.attempts, ack } }];"
+      }
+    },
+    {
+      "id": "8fea10a8-d19e-4fcd-9a01-c0d577a11678",
+      "name": "Final row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        100
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const f = $input.first().json; const { ack, ...row } = f; return [{ json: row }];"
+      }
+    },
+    {
+      "id": "79de09aa-ba20-48f3-b8f7-5353291197a0",
+      "name": "Record outcome",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2440,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_event_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "eventId",
+              "condition": "eq",
+              "keyValue": "={{ $json.eventId }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "a1906d58-8ba9-4d18-abdb-e4c2586e8f52",
+      "name": "Ack?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "aa0a398d-1f2d-402c-8728-a248b39d10b4",
+              "leftValue": "={{ $('Finalize').first().json.ack }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cf0b49b7-dd35-42c1-a63a-fe2faa077bca",
+      "name": "Build ack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2840,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const f = $('Finalize').first().json; return [{ json: { method: 'POST', path: '/api/automation/events/' + encodeURIComponent(f.eventId) + '/ack', body: JSON.stringify({ status: 'completed' }) } }];"
+      }
+    },
+    {
+      "id": "67057c29-07fb-480c-97a8-f9a68711f7cc",
+      "name": "Ack completed",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3040,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Chbq42dPGVKeaL1L"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "2fe6b805-0832-42f7-93b9-87fe212a14fb",
+      "name": "Return",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3260,
+        100
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const f = $('Finalize').first().json;\nlet ack = null;\nif ($('Ack completed').isExecuted) { const a = $('Ack completed').first().json; ack = { statusCode: a.statusCode, ok: a.ok, changed: a.body?.changed ?? null }; if (!a.ok) throw new Error('Ack failed for ' + f.eventId + ': HTTP ' + a.statusCode + ' ' + (a.body?.message || '')); }\nreturn [{ json: { ...f, ackResult: ack } }];"
+      }
+    },
+    {
+      "id": "7631257f-abb4-4796-a26f-ae5c04c07dd6",
+      "name": "Return decision (dry run)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        -120
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const { event, ...p } = $('Policy').first().json; return [{ json: p }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Look up event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Look up event": {
+      "main": [
+        [
+          {
+            "node": "Policy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Policy": {
+      "main": [
+        [
+          {
+            "node": "Dry run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dry run?": {
+      "main": [
+        [
+          {
+            "node": "Return decision (dry run)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claim row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim row": {
+      "main": [
+        [
+          {
+            "node": "Record claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record claim": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Has message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has message?": {
+      "main": [
+        [
+          {
+            "node": "Run message workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run message workflow": {
+      "main": [
+        [
+          {
+            "node": "Finalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize": {
+      "main": [
+        [
+          {
+            "node": "Final row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final row": {
+      "main": [
+        [
+          {
+            "node": "Record outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record outcome": {
+      "main": [
+        [
+          {
+            "node": "Ack?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ack?": {
+      "main": [
+        [
+          {
+            "node": "Build ack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build ack": {
+      "main": [
+        [
+          {
+            "node": "Ack completed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ack completed": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "P6xYdcPwrUf5leoI",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

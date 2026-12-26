@@ -1,0 +1,329 @@
+{
+  "id": "StitchlySetup0001",
+  "name": "Stitchly - Setup: Create data tables (run once)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c1a5e7d0-0000-4000-8000-000000000000",
+      "name": "Run once",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "stitchly_settings",
+        "columns": {
+          "column": [
+            {
+              "name": "key",
+              "type": "string"
+            },
+            {
+              "name": "value",
+              "type": "string"
+            },
+            {
+              "name": "note",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "c1a5e7d0-0000-4000-8000-000000000001",
+      "name": "Create stitchly_settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        300
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "stitchly_event_log",
+        "columns": {
+          "column": [
+            {
+              "name": "eventId",
+              "type": "string"
+            },
+            {
+              "name": "type",
+              "type": "string"
+            },
+            {
+              "name": "origin",
+              "type": "string"
+            },
+            {
+              "name": "occurredAt",
+              "type": "string"
+            },
+            {
+              "name": "decision",
+              "type": "string"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "recipient",
+              "type": "string"
+            },
+            {
+              "name": "messageId",
+              "type": "string"
+            },
+            {
+              "name": "detail",
+              "type": "string"
+            },
+            {
+              "name": "attempts",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "c1a5e7d0-0000-4000-8000-000000000002",
+      "name": "Create stitchly_event_log",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        300
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "stitchly_whatsapp_log",
+        "columns": {
+          "column": [
+            {
+              "name": "dedupKey",
+              "type": "string"
+            },
+            {
+              "name": "direction",
+              "type": "string"
+            },
+            {
+              "name": "event",
+              "type": "string"
+            },
+            {
+              "name": "eventId",
+              "type": "string"
+            },
+            {
+              "name": "session",
+              "type": "string"
+            },
+            {
+              "name": "chat",
+              "type": "string"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "wahaMessageId",
+              "type": "string"
+            },
+            {
+              "name": "mode",
+              "type": "string"
+            },
+            {
+              "name": "detail",
+              "type": "string"
+            },
+            {
+              "name": "attempts",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "c1a5e7d0-0000-4000-8000-000000000003",
+      "name": "Create stitchly_whatsapp_log",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        300
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Default settings for a new installation. Existing rows are never changed, so this workflow can be run again safely.\nconst rows = [\n  [\n    \"MODE\",\n    \"test\",\n    \"test = customer e-mails only to TEST_ALLOWED_RECIPIENTS (others are held, not sent). live = send to real customers.\"\n  ],\n  [\n    \"TEST_ALLOWED_RECIPIENTS\",\n    \"\",\n    \"Comma-separated addresses that may receive customer e-mails in test mode. A +tag version of a listed Gmail address is allowed too.\"\n  ],\n  [\n    \"ADMIN_ALERT_EMAIL\",\n    \"admin@example.com\",\n    \"CHANGE THIS. Receives stock, review and error alerts, also in test mode.\"\n  ],\n  [\n    \"SENDER_EMAIL\",\n    \"verified-sender@example.com\",\n    \"CHANGE THIS. A sender address verified in your Brevo account.\"\n  ],\n  [\n    \"SENDER_NAME\",\n    \"Stitchly\",\n    \"Sender name shown to customers.\"\n  ],\n  [\n    \"STITCHLY_API_BASE\",\n    \"http://host.docker.internal:5000\",\n    \"The Stitchly API as seen from the n8n container, without /api.\"\n  ],\n  [\n    \"AUTOMATION_START\",\n    \"__NOW__\",\n    \"Events that happened before this time are never e-mailed to customers.\"\n  ],\n  [\n    \"RECOVERY_MAX_AGE_MINUTES\",\n    \"120\",\n    \"Older events go to the admin for review instead of the customer.\"\n  ],\n  [\n    \"POLL_LIMIT\",\n    \"25\",\n    \"Events collected per poll (1-100).\"\n  ],\n  [\n    \"WHATSAPP_MODE\",\n    \"off\",\n    \"off = log only | test = mock WAHA workflow | live is refused in the sender code.\"\n  ],\n  [\n    \"WAHA_API_BASE\",\n    \"http://waha:3000\",\n    \"WAHA on the private Docker network (production only).\"\n  ],\n  [\n    \"WAHA_SESSION\",\n    \"default\",\n    \"WAHA session name.\"\n  ],\n  [\n    \"WHATSAPP_TEST_URL\",\n    \"http://n8n:5678/webhook/waha-mock/api/sendText\",\n    \"Mock WAHA used while WHATSAPP_MODE=test.\"\n  ]\n];\nreturn rows.map(([key, value, note]) => ({ json: { key, value: value === '__NOW__' ? new Date().toISOString() : value, note } }));"
+      },
+      "id": "c1a5e7d0-0000-4000-8000-000000000004",
+      "name": "Default settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_settings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "key",
+              "condition": "eq",
+              "keyValue": "={{ $json.key }}"
+            }
+          ]
+        }
+      },
+      "id": "c1a5e7d0-0000-4000-8000-000000000005",
+      "name": "Only missing settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_settings"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "c1a5e7d0-0000-4000-8000-000000000006",
+      "name": "Add settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Run once": {
+      "main": [
+        [
+          {
+            "node": "Create stitchly_settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create stitchly_settings": {
+      "main": [
+        [
+          {
+            "node": "Create stitchly_event_log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create stitchly_event_log": {
+      "main": [
+        [
+          {
+            "node": "Create stitchly_whatsapp_log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create stitchly_whatsapp_log": {
+      "main": [
+        [
+          {
+            "node": "Default settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default settings": {
+      "main": [
+        [
+          {
+            "node": "Only missing settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only missing settings": {
+      "main": [
+        [
+          {
+            "node": "Add settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

@@ -1,0 +1,277 @@
+{
+  "id": "1vs9l9XuHXTV2jdP",
+  "name": "Stitchly - WhatsApp: Mock WAHA (test only)",
+  "nodes": [
+    {
+      "id": "5faa95b2-6f65-4800-ae96-4946f83947df",
+      "name": "Mock sendText",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "waha-mock/api/sendText",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "ae588362-239b-413f-a1b9-aea735bc2931",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "WahaApiKeyCred01",
+          "name": "WAHA API key (X-Api-Key)"
+        }
+      }
+    },
+    {
+      "id": "ca64560c-9fbe-4499-80dd-314dbea021f9",
+      "name": "Scenario",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const b = $json.body || {}; const text = String(b.text || '');\nconst m = text.match(/\\[mock:(\\w+)\\]/); const scenario = m ? m[1] : 'ok';\nconst eventId = String(($json.headers || {})['x-stitchly-event-id'] || '');\nconst valid = typeof b.chatId === 'string' && /^\\d{10,15}@c\\.us$/.test(b.chatId) && typeof b.session === 'string' && text.length > 0;\nreturn [{ json: { scenario, key: 'mock:' + eventId + ':' + scenario, valid } }];"
+      }
+    },
+    {
+      "id": "2647b776-413b-4225-8bcc-49d19b728bb3",
+      "name": "Attempts so far",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "dedupKey",
+              "condition": "eq",
+              "keyValue": "={{ $json.key }}"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "ae93f182-7d51-43bb-818f-7a988be7a969",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const s = $('Scenario').first().json; const prev = $input.first().json;\nconst count = Number(prev.attempts || 0) + 1;\nlet status = 201;\nif (!s.valid || s.scenario === 'bad') status = 422; else if (s.scenario === 'fail') status = 500; else if (s.scenario === 'flaky' && count <= 2) status = 503;\nconst body = status === 201 ? { id: 'true_mock_' + Date.now().toString(36) + '_' + count, _data: { mock: true } } : { statusCode: status, message: 'mock ' + s.scenario + ' attempt ' + count };\nreturn [{ json: { dedupKey: s.key, direction: 'mock', event: 'sendText', eventId: '', session: '', chat: '', status: String(status), wahaMessageId: body.id || '', mode: 'test', detail: s.scenario, attempts: count, _status: status, _body: body } }];"
+      }
+    },
+    {
+      "id": "4edbc9e7-07b1-4278-af21-9f4eefd279ea",
+      "name": "Count attempt",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "dedupKey",
+              "condition": "eq",
+              "keyValue": "={{ $json.dedupKey }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "dedupKey": "={{ $('Decide').first().json.dedupKey }}",
+            "direction": "={{ $('Decide').first().json.direction }}",
+            "event": "={{ $('Decide').first().json.event }}",
+            "status": "={{ $('Decide').first().json.status }}",
+            "wahaMessageId": "={{ $('Decide').first().json.wahaMessageId }}",
+            "mode": "={{ $('Decide').first().json.mode }}",
+            "detail": "={{ $('Decide').first().json.detail }}",
+            "attempts": "={{ $('Decide').first().json.attempts }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "dedupKey",
+              "displayName": "dedupKey",
+              "type": "string",
+              "display": true,
+              "removed": false
+            },
+            {
+              "id": "direction",
+              "displayName": "direction",
+              "type": "string",
+              "display": true,
+              "removed": false
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "type": "string",
+              "display": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "type": "string",
+              "display": true,
+              "removed": false
+            },
+            {
+              "id": "wahaMessageId",
+              "displayName": "wahaMessageId",
+              "type": "string",
+              "display": true,
+              "removed": false
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "type": "string",
+              "display": true,
+              "removed": false
+            },
+            {
+              "id": "detail",
+              "displayName": "detail",
+              "type": "string",
+              "display": true,
+              "removed": false
+            },
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "type": "number",
+              "display": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "42427540-eea2-4e49-a60b-564b4e29f261",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Decide').first().json._body) }}",
+        "options": {
+          "responseCode": "={{ $('Decide').first().json._status }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Mock sendText": {
+      "main": [
+        [
+          {
+            "node": "Scenario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scenario": {
+      "main": [
+        [
+          {
+            "node": "Attempts so far",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attempts so far": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Count attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count attempt": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

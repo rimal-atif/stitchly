@@ -1,0 +1,550 @@
+{
+  "id": "oWHzUJ0OFE9B0IUK",
+  "name": "Stitchly - WhatsApp: Send message",
+  "nodes": [
+    {
+      "id": "05e67fb6-e566-457a-81a6-1fdb2d2fba81",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "497a62d1-a37f-4503-b195-562198c29dbb",
+      "name": "Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_settings"
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "bc211e46-efcd-4332-b955-70b476a7dd8f",
+      "name": "Prepare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const S = Object.fromEntries($('Settings').all().map((i) => [i.json.key, String(i.json.value ?? '')]));\nconst input = $('Start').first().json;\nconst mode = (S.WHATSAPP_MODE || 'off').trim().toLowerCase();\nconst eventId = String(input.eventId || '').trim();\nconst mask = (s) => { const d = String(s || '').split('@')[0].replace(/\\D/g, ''); return d.length > 6 ? d.slice(0, 4) + '*'.repeat(d.length - 7) + d.slice(-3) : (d ? '***' : ''); };\nconst out = (action, extra = {}) => [{ json: { action, mode, eventId, dedupKey: 'out:' + eventId, direction: 'outbound', event: 'send', ...extra } }];\nif (!['off', 'test', 'live'].includes(mode)) return out('reject', { reason: 'invalid WHATSAPP_MODE' });\n// HARD STOP for Phase 2: real WhatsApp sending stays disabled until it is explicitly approved and this line is changed.\nif (mode === 'live') return out('reject', { reason: 'live WhatsApp sending is disabled in this phase' });\nif (!/^[A-Za-z0-9._:-]{6,120}$/.test(eventId)) return out('reject', { reason: 'eventId missing or invalid' });\nconst digits = String(input.to || '').split('@')[0].replace(/\\D/g, '');\nif (digits.length < 10 || digits.length > 15) return out('reject', { reason: 'recipient number invalid' });\nconst text = String(input.text ?? '');\nif (!text.trim() || text.length > 4096) return out('reject', { reason: 'text empty or longer than 4096 characters' });\nif (mode === 'off') return out('blocked', { chat: mask(digits), reason: 'WHATSAPP_MODE=off' });\nconst url = S.WHATSAPP_TEST_URL;\nif (!url) return out('reject', { reason: 'WHATSAPP_TEST_URL not set' });\nreturn out('send', { chat: mask(digits), url, body: { session: S.WAHA_SESSION || 'default', chatId: digits + '@c.us', text } });"
+      }
+    },
+    {
+      "id": "7bd6b42c-13a7-4acc-9a2d-c9f6a4a43c9d",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ddd4dc2e-a3d0-423b-9c26-3ac4a5de8275",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "send",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "send"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "1e1d87d6-6eef-4c45-883a-09ffd0aab123",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "blocked",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "blocked"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "4c1a1028-3a60-4baa-904a-7c25df0922a0",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "reject",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reject"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ff5be2aa-433a-4092-95da-077c4c9f461a",
+      "name": "Find previous send",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "dedupKey",
+              "condition": "eq",
+              "keyValue": "={{ $json.dedupKey }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "simulated"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a2b863b0-e449-4536-b8cd-d565a3fe8652",
+      "name": "Already sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d3ac6235-31fd-4ebb-8ce8-294e79cc95d0",
+              "leftValue": "={{ !!$json.dedupKey }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "afbea735-2f87-41e1-aecb-341eced0c932",
+      "name": "Skip duplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p = $('Prepare').first().json; return [{ json: { ok: true, skipped: 'duplicate', eventId: p.eventId, mode: p.mode } }];"
+      }
+    },
+    {
+      "id": "ec0c63fd-544d-4247-aa0a-614836c63ddb",
+      "name": "Send to WAHA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare').first().json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Stitchly-Event-Id",
+              "value": "={{ $('Prepare').first().json.eventId }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($('Prepare').first().json.body) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "WahaApiKeyCred01",
+          "name": "WAHA API key (X-Api-Key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1c51c0ba-ec4e-4561-87cd-5d78d8aea071",
+      "name": "Sent row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        140
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p = $('Prepare').first().json;\nreturn [{ json: { dedupKey: p.dedupKey, direction: 'outbound', event: 'send', eventId: p.eventId, session: p.body?.session || '', chat: p.chat || '',\n  status: p.mode === 'test' ? 'simulated' : 'sent', wahaMessageId: String((() => { const b = $input.first().json.body ?? $input.first().json; const o = typeof b === 'string' ? (() => { try { return JSON.parse(b); } catch { return {}; } })() : b; return o?.id?.id || o?.id?._serialized || o?.id || ''; })()),\n  mode: p.mode, detail: 'HTTP ' + ($input.first().json.statusCode ?? ''), attempts: 1 } }];"
+      }
+    },
+    {
+      "id": "0bdf2711-70cf-4698-9940-3c30bac0870e",
+      "name": "Failed row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p = $('Prepare').first().json;\nreturn [{ json: { dedupKey: p.dedupKey, direction: 'outbound', event: 'send', eventId: p.eventId, session: p.body?.session || '', chat: p.chat || '',\n  status: 'failed', wahaMessageId: '',\n  mode: p.mode, detail: String($input.first().json.error?.message || $input.first().json.message || 'request failed').slice(0, 300), attempts: 1 } }];"
+      }
+    },
+    {
+      "id": "d47c4b75-f942-4206-8f70-4d64eada2894",
+      "name": "Blocked row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        380
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p = $json; return [{ json: { dedupKey: p.dedupKey, direction: 'outbound', event: 'send', eventId: p.eventId, session: '', chat: p.chat || '', status: 'blocked', wahaMessageId: '', mode: p.mode, detail: p.reason, attempts: 0 } }];"
+      }
+    },
+    {
+      "id": "1a0a9cee-fa49-47e9-9304-c8344af56718",
+      "name": "Rejected row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        540
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p = $json; return [{ json: { dedupKey: p.dedupKey, direction: 'outbound', event: 'send', eventId: p.eventId, session: '', chat: '', status: 'rejected', wahaMessageId: '', mode: p.mode, detail: p.reason, attempts: 0 } }];"
+      }
+    },
+    {
+      "id": "a82fb96b-d31b-4a60-aea6-d47c23017206",
+      "name": "Log send",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_whatsapp_log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "a22859d0-9b37-4b0f-8ff3-9f79269f7089",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $input.first().json; return [{ json: { ok: ['sent', 'simulated'].includes(r.status), status: r.status, eventId: r.eventId, mode: r.mode, wahaMessageId: r.wahaMessageId || '', detail: r.detail || '' } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Prepare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Find previous send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Blocked row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find previous send": {
+      "main": [
+        [
+          {
+            "node": "Already sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already sent?": {
+      "main": [
+        [
+          {
+            "node": "Skip duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send to WAHA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to WAHA": {
+      "main": [
+        [
+          {
+            "node": "Sent row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failed row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sent row": {
+      "main": [
+        [
+          {
+            "node": "Log send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed row": {
+      "main": [
+        [
+          {
+            "node": "Log send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Blocked row": {
+      "main": [
+        [
+          {
+            "node": "Log send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rejected row": {
+      "main": [
+        [
+          {
+            "node": "Log send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log send": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

@@ -1,0 +1,97 @@
+{
+  "id": "YMvbBSF0GkFV2nzy",
+  "name": "Stitchly - Admin alert: Recovery review",
+  "nodes": [
+    {
+      "id": "df0c30e7-1782-450b-8879-908a50c723a5",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "9b632602-00c1-4480-8da3-d36ba8e3243e",
+      "name": "Build email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst money = (n, cur) => (cur || 'PKR') + ' ' + Number(n || 0).toLocaleString('en-US');\nconst when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };\nconst firstName = (n) => String(n || '').trim().split(/\\s+/)[0] || 'there';\nconst safeUrl = (u) => /^https?:\\/\\//i.test(String(u || '')) ? String(u) : '';\nconst button = (url, label) => safeUrl(url) ? '<p style=\"margin:24px 0\"><a href=\"' + esc(safeUrl(url)) + '\" style=\"background:#6b422f;color:#fffdf9;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold\">' + esc(label) + '</a></p>' : '';\nconst row = (k, v) => '<tr><td style=\"padding:6px 12px 6px 0;color:#6a574a\">' + esc(k) + '</td><td style=\"padding:6px 0;font-weight:bold\">' + esc(v) + '</td></tr>';\nconst layout = (title, inner, footer) => '<!doctype html><html><body style=\"margin:0;background:#f8f4ee;font-family:Arial,Helvetica,sans-serif;color:#33251f\"><div style=\"max-width:600px;margin:0 auto;padding:24px\"><div style=\"font-family:Georgia,serif;font-size:26px;color:#3e2723;padding:8px 0 16px\">Stitchly</div><div style=\"background:#fffdf9;border:1px solid #eadfd3;border-radius:10px;padding:28px\"><h1 style=\"font-family:Georgia,serif;font-size:22px;color:#3e2723;margin:0 0 16px\">' + esc(title) + '</h1>' + inner + '</div><p style=\"font-size:12px;color:#6a574a;padding:12px 4px\">' + (footer || 'You are receiving this email because of activity on your Stitchly account. This is a service message, not marketing.') + '</p></div></body></html>';\nconst itemsTable = (o) => '<table style=\"width:100%;border-collapse:collapse;margin:12px 0\">' + (o.items || []).map(i => '<tr style=\"border-bottom:1px solid #eadfd3\"><td style=\"padding:8px 0\">' + esc(i.name) + '<div style=\"font-size:12px;color:#6a574a\">' + esc([i.size && 'Size ' + i.size, i.color].filter(Boolean).join(' · ')) + ' × ' + esc(i.quantity) + '</div></td><td style=\"padding:8px 0;text-align:right;white-space:nowrap\">' + esc(money(i.lineTotal, o.currency)) + '</td></tr>').join('') + '</table>';\nconst ev = $input.first().json.event; const d = ev.data || {}; const c = d.customer || {}; const o = d.order || {}; const L = d.links || {};\nconst out = (m) => [{ json: { eventId: ev.id, reportDelivery: true, tags: [ev.type], ...m } }];\nconst pol = $input.first().json; const who = c.name ? c.name + ' <' + (c.email || '') + '>' : (c.email || '-');\nreturn out({ kind: 'admin', reportDelivery: false, subject: '[Stitchly] Review needed: ' + ev.type + (o.orderNumber ? ' ' + o.orderNumber : ''),\n  html: layout((ev.origin === 'catch-up' ? 'Recovered event' : 'Delayed event') + ' needs your review', '<p>' + (ev.origin === 'catch-up' ? 'Stitchly recovered an event' : 'Stitchly received an event too late (or from before the automation start)') + ' that the automation will <strong>not</strong> send to the customer automatically. Please contact the customer personally if needed.</p><table style=\"width:100%\">' + row('Reason', pol.detail || '') + row('Event', ev.type) + row('Origin', ev.origin) + row('Happened', when(ev.occurredAt)) + (pol.ageMinutes != null ? row('Event age', pol.ageMinutes + ' min') : '') + (ev.recoveredAt ? row('Recovered', when(ev.recoveredAt)) : '') + (o.orderNumber ? row('Order', o.orderNumber + (o.status ? ' (' + o.status + ')' : '')) : '') + (d.change ? row('Change', (d.change.from || '') + ' → ' + (d.change.to || '')) : '') + row('Customer', who) + row('Event id', ev.id) + '</table>' + button(L.adminOrderUrl, 'Open order in admin'), 'Stitchly shop-owner alert (automatic).') });"
+      }
+    },
+    {
+      "id": "7270137c-2427-4f07-a743-0586eecc7149",
+      "name": "Send email",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7uin4mw82sqi2Uo6"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Build email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build email": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "P6xYdcPwrUf5leoI",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

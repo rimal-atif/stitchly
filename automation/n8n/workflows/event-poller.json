@@ -1,0 +1,252 @@
+{
+  "id": "YynXp3SAiHqwsAIw",
+  "name": "Stitchly - Event poller (schedule)",
+  "nodes": [
+    {
+      "id": "62c59ce8-d20d-498c-a09b-b665e2e39ba6",
+      "name": "Every 2 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "677530a0-7b67-4a70-a404-b0ddafb921e3",
+      "name": "Run now (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4892b875-ae7f-4621-8cd7-654354a4c2c5",
+      "name": "Settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "stitchly_settings"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "0eddfad6-e4b7-4da4-bcf7-5b7e34e8dbc1",
+      "name": "Build poll request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, String(i.json.value ?? '')]));\nconst limit = Math.min(100, Math.max(1, parseInt(S.POLL_LIMIT, 10) || 25));\nreturn [{ json: { method: 'GET', path: '/api/automation/events/pending?limit=' + limit, body: '' } }];"
+      }
+    },
+    {
+      "id": "b5441571-0be7-4388-94ba-06ab76f31ab5",
+      "name": "Poll pending events",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Chbq42dPGVKeaL1L"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "af640ee6-8b3c-4972-aa0d-866a1c5a6271",
+      "name": "Split events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $input.first().json;\nif (!r.ok) throw new Error('Pending poll failed: HTTP ' + r.statusCode + ' ' + (r.body?.message || ''));\nconst b = r.body || {}; const events = Array.isArray(b.events) ? b.events : [];\nreturn events.map(e => ({ json: { event: e.event, claimedAttempt: e.attempts } }));"
+      }
+    },
+    {
+      "id": "18e4b790-2a25-402e-aae6-908eb33c92e4",
+      "name": "Process each event",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "BJXglQNqH4jACc0k"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "e7dc2de9-26c2-42c7-936b-dde8dd5a3e92",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const rows = $input.all().map(i => i.json); const poll = $('Poll pending events').first().json.body || {};\nconst by = {}; for (const r of rows) by[r.status] = (by[r.status] || 0) + 1;\nreturn [{ json: { polledAt: new Date().toISOString(), claimed: poll.count ?? rows.length, rebuiltByCatchUp: poll.rebuilt ?? 0, markedFailed: poll.markedFailed ?? 0, outcomes: by, events: rows.map(r => ({ eventId: r.eventId, type: r.type, origin: r.origin, decision: r.decision, status: r.status, acked: !!r.ackResult?.ok })) } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Every 2 minutes": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual)": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Build poll request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build poll request": {
+      "main": [
+        [
+          {
+            "node": "Poll pending events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll pending events": {
+      "main": [
+        [
+          {
+            "node": "Split events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split events": {
+      "main": [
+        [
+          {
+            "node": "Process each event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process each event": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "errorWorkflow": "P6xYdcPwrUf5leoI",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

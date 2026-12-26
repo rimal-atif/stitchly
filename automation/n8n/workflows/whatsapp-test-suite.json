@@ -1,0 +1,120 @@
+{
+  "id": "8DuFFSnjfnHIsdjg",
+  "name": "Stitchly - WhatsApp: Test suite (manual, mock only)",
+  "nodes": [
+    {
+      "id": "0a516a83-c312-435d-97f6-79ee7054afe3",
+      "name": "Run tests",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "803dc458-c7ca-4466-b48c-cbaef4839d05",
+      "name": "Cases",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const run = Date.now().toString(36);\nconst n = '923001234567'; // fictitious test number — the mock never contacts WhatsApp\nreturn [\n  { name: 'ok', eventId: 'p2test-' + run + '-ok', to: n, text: 'Stitchly mock test [mock:ok]' },\n  { name: 'duplicate (same eventId again)', eventId: 'p2test-' + run + '-ok', to: n, text: 'Stitchly mock test [mock:ok]' },\n  { name: 'flaky: 503, 503, then 201', eventId: 'p2test-' + run + '-flaky', to: n, text: 'Stitchly mock test [mock:flaky]' },\n  { name: 'server error after 3 tries', eventId: 'p2test-' + run + '-fail', to: n, text: 'Stitchly mock test [mock:fail]' },\n  { name: 'WAHA rejects (422)', eventId: 'p2test-' + run + '-bad', to: n, text: 'Stitchly mock test [mock:bad]' },\n  { name: 'invalid number', eventId: 'p2test-' + run + '-num', to: '12345', text: 'x' },\n  { name: 'empty text', eventId: 'p2test-' + run + '-txt', to: n, text: '   ' },\n  { name: 'missing eventId', eventId: '', to: n, text: 'x' },\n].map((c) => ({ json: c }));"
+      }
+    },
+    {
+      "id": "a2c6f0bc-d888-4aee-b774-1240ce841e9d",
+      "name": "Send message",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "oWHzUJ0OFE9B0IUK"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "b8936099-2282-4f1b-afdb-e31d52753fb3",
+      "name": "Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const c = $('Cases').all(); return $input.all().map((r, i) => ({ json: { case: c[i]?.json.name, ...r.json } }));"
+      }
+    }
+  ],
+  "connections": {
+    "Run tests": {
+      "main": [
+        [
+          {
+            "node": "Cases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cases": {
+      "main": [
+        [
+          {
+            "node": "Send message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send message": {
+      "main": [
+        [
+          {
+            "node": "Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}
